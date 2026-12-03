@@ -1,6 +1,6 @@
 "use client";
 
-import { Edges, OrbitControls, useGLTF, useTexture } from "@react-three/drei";
+import { Edges, Html, OrbitControls, useGLTF, useTexture } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import {
@@ -30,8 +30,9 @@ export type PartState = "pending" | "sourced" | "late";
 
 /** Rendered board artwork and the board's rectangle in placement coordinates (mm). */
 export interface BoardArt {
-  top: string;
-  bottom: string;
+  /** Top and bottom renders of the Gerbers. Without them only the outline is known. */
+  top?: string;
+  bottom?: string;
   x: number;
   y: number;
   width: number;
@@ -144,7 +145,7 @@ function Part({
 }
 
 /** The real board: copper, solder mask and silkscreen rendered from its Gerbers. */
-function Artwork({ art }: { art: BoardArt }) {
+function Artwork({ art }: { art: BoardArt & { top: string; bottom: string } }) {
   const [top, bottom] = useTexture([art.top, art.bottom]);
   useMemo(() => {
     for (const texture of [top, bottom]) {
@@ -517,7 +518,13 @@ export default function BoardView({
       <directionalLight position={[40, 80, 30]} intensity={2.2} />
       <directionalLight position={[-30, -60, -20]} intensity={0.8} color="#7fe3d6" />
       {art?.model ? (
-        <Suspense fallback={<>{plainBoard}{boxes(placements)}</>}>
+        <Suspense
+          fallback={
+            <Html center>
+              <div className="spinner" role="status" aria-label="Loading the 3D model" />
+            </Html>
+          }
+        >
           <ModelBoard
             url={art.model}
             placements={placements}
@@ -534,9 +541,9 @@ export default function BoardView({
           {boxes(placements)}
         </>
       )}
-      {art && (
+      {art?.top && art.bottom && (
         <Suspense fallback={null}>
-          <Artwork art={art} />
+          <Artwork art={{ ...art, top: art.top, bottom: art.bottom }} />
         </Suspense>
       )}
       {art?.model && <RoomLight />}
