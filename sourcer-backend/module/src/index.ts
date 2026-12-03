@@ -3,6 +3,7 @@
 import { schema, table, t, SenderError, Router, SyncResponse } from 'spacetimedb/server';
 import { assembleRunDoc } from './assemble';
 import { parseBomCsv, CsvError } from './csv';
+import { opsTables, DEFAULT_SETTINGS, RISK_SCOPES, RISK_SEVERITIES, RISK_CATEGORIES } from './ops_tables';
 
 // ---------------------------------------------------------------- nested types
 const Evidence = t.object('Evidence', { url: t.string(), raw: t.option(t.string()), quote: t.option(t.string()) });
@@ -314,7 +315,7 @@ const runDoc = table(
 );
 
 const spacetimedb = schema(
-  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc },
+  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables },
   { env: { INGEST_IDENTITIES: t.string() } }
 );
 export default spacetimedb;
@@ -932,4 +933,226 @@ export const getDocLive = spacetimedb.httpHandler((ctx, req) => {
   return body ? json(body) : json('{"error":"unknown run"}', 404);
 });
 
-export const routes = spacetimedb.httpRouter(new Router().get('/doc', getDoc).get('/doc-live', getDocLive));
+// ---------------------------------------------------------------- dashboard (tables in ops_tables.ts)
+const MAX_INPUT_JSON = 60_000; // characters of caller input per analysis
+const MAX_QUEUED_ANALYSES = 20; // callers are anonymous: bound what they can make the worker spend
+const MAX_FINDINGS = 60;
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+const iso = (v: any): string | null => (v === undefined || v === null ? null : typeof v.toISOString === 'function' ? v.toISOString() : String(v));
+
+// The rules of the System page. Anyone may set them (the dashboard has no login in front of this
+// database); values are clamped to the ranges of the page.
+export const set_settings = spacetimedb.reducer(
+  { marginPct: t.f64(), onTimeTarget: t.f64(), minLines: t.u32(), autoRescueDays: t.u32() },
+  (ctx, a) => {
+    for (const v of [a.marginPct, a.onTimeTarget]) if (!Number.isFinite(v)) throw new SenderError('settings must be numbers');
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+    const row = {
+      id: 0,
+      marginPct: clamp(a.marginPct, 0, 50),
+      onTimeTarget: clamp(a.onTimeTarget, 50, 100),
+      minLines: clamp(a.minLines, 1, 100),
+      autoRescueDays: clamp(a.autoRescueDays, 1, 14),
+      updatedAt: ctx.timestamp,
+    };
+    if (ctx.db.opsSettings.id.find(0)) ctx.db.opsSettings.id.update(row);
+    else ctx.db.opsSettings.insert(row);
+  }
+);
+
+// Record that late order lines are reordered by express. Keys are `<orderId>:<lineIndex>`; a key
+// that is already rescued is left as it is.
+export const rescue_lines = spacetimedb.reducer({ keys: t.array(t.string()) }, (ctx, { keys }) => {
+  if (keys.length === 0 || keys.length > 200) throw new SenderError('keys must hold 1..200 entries');
+  const parsed = keys.map((key) => {
+    const m = /^(.{1,120}):(\d{1,6})$/.exec(key);
+    if (!m) throw new SenderError(`bad key ${clip(key, 40)}: expected <orderId>:<lineIndex>`);
+    return { key, orderId: m[1], lineIndex: Number(m[2]) };
+  });
+  for (const r of parsed) if (!ctx.db.rescue.key.find(r.key)) ctx.db.rescue.insert({ ...r, createdAt: ctx.timestamp });
+});
+
+export const unrescue_line = spacetimedb.reducer({ key: t.string() }, (ctx, { key }) => {
+  ctx.db.rescue.key.delete(key);
+});
+
+// Ask the risk worker for an analysis: callable by any identity. `id` is chosen by the caller and
+// identifies the result rows; asking again with an existing id does nothing.
+//   scope run:        subject = run id, inputJson = ''
+//   scope orders:     subject = '', inputJson = {"today": ISO date, "lines": [...]}        (see CONTRACT.md)
+//   scope suppliers:  subject = '', inputJson = {"settings": {...}, "suppliers": [...]}
+export const request_risk_analysis = spacetimedb.reducer(
+  { id: t.string(), scope: t.string(), subject: t.string(), inputJson: t.string() },
+  (ctx, { id, scope, subject, inputJson }) => {
+    if (!/^[\w.:-]{1,160}$/.test(id)) throw new SenderError('id must be 1..160 characters of letters, digits, _ . : -');
+    if (!RISK_SCOPES.includes(scope)) throw new SenderError(`scope must be one of ${RISK_SCOPES.join(', ')}`);
+    if (ctx.db.riskAnalysis.id.find(id)) return;
+    if (scope === 'run') {
+      mustRun(ctx, subject);
+      if (inputJson !== '') throw new SenderError('scope run takes no input_json: the worker reads the run');
+    } else {
+      if (subject !== '') throw new SenderError(`scope ${scope} takes an empty subject`);
+      if (inputJson.length > MAX_INPUT_JSON) throw new SenderError(`input_json is longer than ${MAX_INPUT_JSON} characters`);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(inputJson);
+      } catch {
+        throw new SenderError('input_json is not JSON');
+      }
+      const list = (parsed as any)?.[scope === 'orders' ? 'lines' : 'suppliers'];
+      if (!Array.isArray(list) || list.length === 0)
+        throw new SenderError(`input_json needs a non-empty "${scope === 'orders' ? 'lines' : 'suppliers'}" array`);
+    }
+    let waiting = 0;
+    for (const a of ctx.db.riskAnalysis.iter()) if (a.status === 'queued' || a.status === 'running') waiting++;
+    if (waiting >= MAX_QUEUED_ANALYSES) throw new SenderError('too many analyses are waiting, try again later');
+    ctx.db.riskAnalysis.insert({
+      id, scope, subject, status: 'queued', inputJson, requestedAt: ctx.timestamp, startedAt: undefined, finishedAt: undefined,
+      model: '', summary: '', error: '', nFindings: 0, inputTokens: 0, outputTokens: 0,
+    });
+  }
+);
+
+function mustAnalysis(ctx: any, id: string) {
+  const a = ctx.db.riskAnalysis.id.find(id);
+  if (!a) throw new SenderError(`unknown analysis ${id}`);
+  return a;
+}
+
+// Worker: take a queued analysis. Fails unless it is queued, so two workers cannot both take it.
+// A running analysis can be claimed again once it is older than ten minutes (the worker died).
+export const claim_analysis = spacetimedb.reducer({ id: t.string(), model: t.string() }, (ctx, { id, model }) => {
+  requireWriter(ctx);
+  const a = mustAnalysis(ctx, id);
+  const stale =
+    a.status === 'running' && a.startedAt &&
+    ctx.timestamp.microsSinceUnixEpoch - a.startedAt.microsSinceUnixEpoch > 600_000_000n;
+  if (a.status !== 'queued' && !stale) throw new SenderError(`analysis ${id} is ${a.status}, not queued`);
+  ctx.db.riskAnalysis.id.update({ ...a, status: 'running', model, startedAt: ctx.timestamp, error: '' });
+});
+
+const FindingIn = t.object('FindingIn', {
+  ref: t.string(),
+  title: t.string(),
+  category: t.string(),
+  severity: t.string(),
+  score: t.u32(),
+  headline: t.string(),
+  detail: t.string(),
+  action: t.string(),
+  needsAttention: t.bool(),
+  evidence: t.array(t.string()),
+});
+
+// Worker: store the findings of a running analysis and finish it. The findings of older analyses
+// of the same scope and subject are removed; findings the team dismissed stay dismissed when the
+// new analysis reports the same ref and category again.
+export const ingest_findings = spacetimedb.reducer(
+  { id: t.string(), summary: t.string(), findings: t.array(FindingIn), inputTokens: t.u32(), outputTokens: t.u32() },
+  (ctx, { id, summary, findings, inputTokens, outputTokens }) => {
+    requireWriter(ctx);
+    const a = mustAnalysis(ctx, id);
+    if (a.status !== 'running') throw new SenderError(`analysis ${id} is ${a.status}, not running`);
+    if (findings.length > MAX_FINDINGS) throw new SenderError(`more than ${MAX_FINDINGS} findings`);
+    for (const f of findings) {
+      if (!RISK_SEVERITIES.includes(f.severity)) throw new SenderError(`severity ${clip(f.severity, 20)} is not one of ${RISK_SEVERITIES.join(', ')}`);
+      if (!RISK_CATEGORIES.includes(f.category)) throw new SenderError(`unknown category ${clip(f.category, 40)}`);
+      if (f.score > 100) throw new SenderError('score must be 0..100');
+    }
+    const dismissed = new Set<string>();
+    const old = [...ctx.db.riskFinding.scope.filter(a.scope)].filter((f: any) => f.subject === a.subject);
+    for (const f of old) {
+      if (f.status === 'dismissed') dismissed.add(`${f.ref}|${f.category}`);
+      ctx.db.riskFinding.id.delete(f.id);
+    }
+    const sorted = [...findings].sort((x, y) => y.score - x.score);
+    let rank = 0;
+    sorted.forEach((f, n) => {
+      ctx.db.riskFinding.insert({
+        id: `${id}:${n}`, analysisId: id, scope: a.scope, subject: a.subject,
+        ref: clip(f.ref, 200), title: clip(f.title, 120), category: f.category, severity: f.severity, score: f.score,
+        headline: clip(f.headline, 160), detail: clip(f.detail, 1200), action: clip(f.action, 400),
+        needsAttention: f.needsAttention, rank: f.needsAttention ? ++rank : 0,
+        evidence: f.evidence.slice(0, 8).map((e) => clip(e, 400)),
+        status: dismissed.has(`${f.ref}|${f.category}`) ? 'dismissed' : 'open', createdAt: ctx.timestamp,
+      });
+    });
+    ctx.db.riskAnalysis.id.update({
+      ...a, status: 'done', finishedAt: ctx.timestamp, summary: clip(summary, 600), error: '',
+      nFindings: findings.length, inputTokens, outputTokens, inputJson: '',
+    });
+  }
+);
+
+export const fail_analysis = spacetimedb.reducer({ id: t.string(), error: t.string() }, (ctx, { id, error }) => {
+  requireWriter(ctx);
+  const a = mustAnalysis(ctx, id);
+  if (a.status === 'done') return;
+  ctx.db.riskAnalysis.id.update({ ...a, status: 'failed', finishedAt: ctx.timestamp, error: clip(error, 400), inputJson: '' });
+});
+
+// Take a finding out of the "Needs attention" queue, or put it back.
+export const set_finding_status = spacetimedb.reducer({ id: t.string(), status: t.string() }, (ctx, { id, status }) => {
+  if (status !== 'open' && status !== 'dismissed') throw new SenderError('status must be open or dismissed');
+  const f = ctx.db.riskFinding.id.find(id);
+  if (!f) throw new SenderError(`unknown finding ${clip(id, 60)}`);
+  ctx.db.riskFinding.id.update({ ...f, status });
+});
+
+// Worker: report the state of an integration for the System page.
+export const report_status = spacetimedb.reducer(
+  { name: t.string(), state: t.string(), detail: t.string() },
+  (ctx, { name, state, detail }) => {
+    requireWriter(ctx);
+    if (!/^[a-z0-9_]{1,40}$/.test(name)) throw new SenderError('name must be 1..40 characters of a-z, 0-9, _');
+    if (!['on', 'off', 'error'].includes(state)) throw new SenderError('state must be on, off or error');
+    const row = { name, state, detail: clip(detail, 300), checkedAt: ctx.timestamp };
+    if (ctx.db.integrationStatus.name.find(name)) ctx.db.integrationStatus.name.update(row);
+    else ctx.db.integrationStatus.insert(row);
+  }
+);
+
+// Everything the dashboard needs in one document, for consumers that poll instead of subscribing.
+// Optional `?run=<id>` limits the run findings to that run.
+export const getOps = spacetimedb.httpHandler((ctx, req) => {
+  const runId = runParam(req);
+  const body = ctx.withTx((tx) => {
+    const db: any = tx.db;
+    const s = db.opsSettings.id.find(0);
+    const analyses = [...db.riskAnalysis.iter()]
+      .sort((x: any, y: any) => (x.requestedAt.microsSinceUnixEpoch < y.requestedAt.microsSinceUnixEpoch ? 1 : -1))
+      .slice(0, 50)
+      .map((a: any) => ({
+        id: a.id, scope: a.scope, subject: a.subject, status: a.status, model: a.model, summary: a.summary, error: a.error,
+        n_findings: a.nFindings, input_tokens: a.inputTokens, output_tokens: a.outputTokens,
+        requested_at: iso(a.requestedAt), started_at: iso(a.startedAt), finished_at: iso(a.finishedAt),
+      }));
+    const findings = [...db.riskFinding.iter()]
+      .filter((f: any) => !runId || f.scope !== 'run' || f.subject === runId)
+      .sort((x: any, y: any) => y.score - x.score)
+      .map((f: any) => ({
+        id: f.id, analysis_id: f.analysisId, scope: f.scope, subject: f.subject, ref: f.ref, title: f.title,
+        category: f.category, severity: f.severity, score: f.score, headline: f.headline, detail: f.detail, action: f.action,
+        needs_attention: f.needsAttention, rank: f.rank, evidence: f.evidence, status: f.status, created_at: iso(f.createdAt),
+      }));
+    return JSON.stringify({
+      settings: {
+        margin_pct: s?.marginPct ?? DEFAULT_SETTINGS.marginPct,
+        on_time_target: s?.onTimeTarget ?? DEFAULT_SETTINGS.onTimeTarget,
+        min_lines: s?.minLines ?? DEFAULT_SETTINGS.minLines,
+        auto_rescue_days: s?.autoRescueDays ?? DEFAULT_SETTINGS.autoRescueDays,
+        updated_at: iso(s?.updatedAt),
+      },
+      rescues: [...db.rescue.iter()].map((r: any) => ({ key: r.key, order_id: r.orderId, line_index: r.lineIndex, created_at: iso(r.createdAt) })),
+      needs_attention: findings.filter((f: any) => f.needs_attention && f.status === 'open'),
+      findings,
+      analyses,
+      integrations: [...db.integrationStatus.iter()].map((i: any) => ({ name: i.name, state: i.state, detail: i.detail, checked_at: iso(i.checkedAt) })),
+    });
+  });
+  return json(body);
+});
+
+export const routes = spacetimedb.httpRouter(
+  new Router().get('/doc', getDoc).get('/doc-live', getDocLive).get('/ops', getOps)
+);

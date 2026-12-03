@@ -113,6 +113,28 @@ export const Evidence = __t.object("Evidence", {
 });
 export type Evidence = __Infer<typeof Evidence>;
 
+export const FindingIn = __t.object("FindingIn", {
+  ref: __t.string(),
+  title: __t.string(),
+  category: __t.string(),
+  severity: __t.string(),
+  score: __t.u32(),
+  headline: __t.string(),
+  detail: __t.string(),
+  action: __t.string(),
+  needsAttention: __t.bool(),
+  evidence: __t.array(__t.string()),
+});
+export type FindingIn = __Infer<typeof FindingIn>;
+
+export const IntegrationStatus = __t.object("IntegrationStatus", {
+  name: __t.string(),
+  state: __t.string(),
+  detail: __t.string(),
+  checkedAt: __t.timestamp(),
+});
+export type IntegrationStatus = __Infer<typeof IntegrationStatus>;
+
 export const LineStage = __t.object("LineStage", {
   lsId: __t.string(),
   runId: __t.string(),
@@ -255,6 +277,16 @@ export const OfferIn = __t.object("OfferIn", {
 });
 export type OfferIn = __Infer<typeof OfferIn>;
 
+export const OpsSettings = __t.object("OpsSettings", {
+  id: __t.u32(),
+  marginPct: __t.f64(),
+  onTimeTarget: __t.f64(),
+  minLines: __t.u32(),
+  autoRescueDays: __t.u32(),
+  updatedAt: __t.timestamp(),
+});
+export type OpsSettings = __Infer<typeof OpsSettings>;
+
 export const PageMeta = __t.object("PageMeta", {
   pageNo: __t.u32(),
   offset: __t.u32(),
@@ -350,6 +382,53 @@ export const Query = __t.object("Query", {
   lastSentAtMs: __t.f64(),
 });
 export type Query = __Infer<typeof Query>;
+
+export const Rescue = __t.object("Rescue", {
+  key: __t.string(),
+  orderId: __t.string(),
+  lineIndex: __t.u32(),
+  createdAt: __t.timestamp(),
+});
+export type Rescue = __Infer<typeof Rescue>;
+
+export const RiskAnalysis = __t.object("RiskAnalysis", {
+  id: __t.string(),
+  scope: __t.string(),
+  subject: __t.string(),
+  status: __t.string(),
+  inputJson: __t.string(),
+  requestedAt: __t.timestamp(),
+  startedAt: __t.option(__t.timestamp()),
+  finishedAt: __t.option(__t.timestamp()),
+  model: __t.string(),
+  summary: __t.string(),
+  error: __t.string(),
+  nFindings: __t.u32(),
+  inputTokens: __t.u32(),
+  outputTokens: __t.u32(),
+});
+export type RiskAnalysis = __Infer<typeof RiskAnalysis>;
+
+export const RiskFinding = __t.object("RiskFinding", {
+  id: __t.string(),
+  analysisId: __t.string(),
+  scope: __t.string(),
+  subject: __t.string(),
+  ref: __t.string(),
+  title: __t.string(),
+  category: __t.string(),
+  severity: __t.string(),
+  score: __t.u32(),
+  headline: __t.string(),
+  detail: __t.string(),
+  action: __t.string(),
+  needsAttention: __t.bool(),
+  rank: __t.u32(),
+  evidence: __t.array(__t.string()),
+  status: __t.string(),
+  createdAt: __t.timestamp(),
+});
+export type RiskFinding = __Infer<typeof RiskFinding>;
 
 export const Run = __t.object("Run", {
   runId: __t.string(),
