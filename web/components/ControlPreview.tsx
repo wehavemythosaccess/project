@@ -9,6 +9,7 @@ const VIEWS = [
   ["Tracking", "/dashboard/tracking", "Every late line, with a rescue order one click away."],
   ["Spending", "/dashboard/spending", "Volume, margin and what rescues cost."],
   ["Suppliers", "/dashboard/suppliers", "On-time share and lead times per supplier."],
+  ["Advice", "/dashboard/insights", "What we tell each supplier to change."],
 ] as const;
 
 /** Pinned while scrolling: walks through the real control center pages in a frame. */

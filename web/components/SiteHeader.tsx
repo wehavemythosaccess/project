@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 const NAV = [
   ["How it works", "#how"],
   ["Demo", "#demo"],
+  ["For suppliers", "#suppliers"],
   ["Why Sourcery", "#why"],
   ["Control center", "/dashboard"],
 ] as const;
