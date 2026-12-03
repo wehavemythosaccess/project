@@ -12,6 +12,15 @@ const VIEWS = [
   ["Advice", "/dashboard/insights", "What we tell each supplier to change."],
 ] as const;
 
+const FADE_MS = 170;
+const FADE_ID = "preview-fade";
+// Injected into the preview frame, so the dashboard's own styles stay untouched.
+const FADE_CSS = `
+  .app .content { transition: opacity ${FADE_MS}ms ease, transform 260ms cubic-bezier(0.16, 1, 0.3, 1); }
+  html[data-switching] .app .content { opacity: 0; transform: translateY(10px); }
+  .side a { transition: background-color 200ms ease, color 200ms ease; }
+`;
+
 /** Pinned while scrolling: walks through the real control center pages in a frame. */
 export default function ControlPreview() {
   const { track, active, go } = usePinnedSteps(VIEWS.length);
@@ -37,12 +46,60 @@ export default function ControlPreview() {
   }, [track]);
 
   // Switch pages by clicking the menu inside the frame: an in-app navigation, not a reload.
+  // The page content fades out first and back in once the new page is there, so the
+  // app's top bar and menu stay put and only the content changes.
   useEffect(() => {
-    const doc = frame.current?.contentDocument;
-    if (!doc || doc.location.pathname === href) return;
-    const link = doc.querySelector<HTMLAnchorElement>(`.side a[href="${href}"]`);
-    if (link) link.click();
-    else if (frame.current) frame.current.src = href;
+    const iframe = frame.current;
+    const doc = iframe?.contentDocument;
+    if (!iframe || !doc?.documentElement) return;
+    const root = doc.documentElement;
+    const at = () => iframe.contentDocument?.location.pathname;
+    if (at() === href) {
+      delete root.dataset.switching;
+      return;
+    }
+
+    const navigate = () => {
+      const link = doc.querySelector<HTMLAnchorElement>(`.side a[href="${href}"]`);
+      if (link) link.click();
+      else iframe.src = href;
+    };
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      navigate();
+      return;
+    }
+
+    if (!doc.getElementById(FADE_ID)) {
+      const style = doc.createElement("style");
+      style.id = FADE_ID;
+      style.textContent = FADE_CSS;
+      doc.head.appendChild(style);
+    }
+    root.dataset.switching = "";
+
+    let poll = 0;
+    let giveUp = 0;
+    const reveal = () => {
+      window.clearInterval(poll);
+      window.clearTimeout(giveUp);
+      // After a full reload the document is new and carries no fade state.
+      const now = iframe.contentDocument?.documentElement;
+      if (now) delete now.dataset.switching;
+    };
+    const out = window.setTimeout(() => {
+      navigate();
+      poll = window.setInterval(() => {
+        if (at() === href) reveal();
+      }, 30);
+      giveUp = window.setTimeout(reveal, 1500);
+    }, FADE_MS);
+
+    // A newer step took over while this one was still fading: it keeps the content hidden.
+    return () => {
+      window.clearTimeout(out);
+      window.clearInterval(poll);
+      window.clearTimeout(giveUp);
+    };
   }, [href]);
 
   return (
