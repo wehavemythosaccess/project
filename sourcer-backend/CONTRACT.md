@@ -357,7 +357,7 @@ exist; the numbers inside `headline` and `detail` are the model's wording and ar
 | Variable | Meaning | Default |
 |---|---|---|
 | `VERDA_INFERENCE_API_KEY` | inference API key (not a Cloud API credential); never logged | – |
-| `VERDA_INFERENCE_MODEL` | model id | first enabled of `kimi-k3-1-pro`, `glm-5-4`, `deepseek-4-1-flash-1017` |
+| `VERDA_INFERENCE_MODEL` | model id | first enabled of `deepseek-4-1-flash-1017`, `glm-5-4`, `kimi-k3-1-pro` |
 | `VERDA_INFERENCE_BASE_URL` | API host | `https://inference.verda.com` |
 | `VERDA_REASONING_EFFORT` | `reasoning_effort` sent with each request | the model's default |
 | `RISK_MAX_TOKENS` | `max_tokens`, reasoning included | `32000` |

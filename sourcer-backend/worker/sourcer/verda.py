@@ -19,7 +19,7 @@ log = logging.getLogger("sourcer.verda")
 
 DEFAULT_BASE = "https://inference.verda.com"
 # Used when VERDA_INFERENCE_MODEL is unset: the first of these that the project has enabled.
-PREFERRED_MODELS = ("kimi-k3-1-pro", "glm-5-4", "deepseek-4-1-flash-1017")
+PREFERRED_MODELS = ("deepseek-4-1-flash-1017", "glm-5-4", "kimi-k3-1-pro")
 RETRY_STATUS = (429, 500, 502, 503, 504)
 
 
