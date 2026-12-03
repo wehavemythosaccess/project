@@ -188,7 +188,7 @@ export default function Demo() {
           unitPrice: offer.unitPrice,
           leadDays: offer.leadDays,
           // Mock rule, same as the tracking view: unreliable offers slip by a few days.
-          delayDays: offer.reliability < LATE_BELOW ? 3 : 0,
+          delayDays: (offer.reliability ?? 100) < LATE_BELOW ? 3 : 0,
           rescued: rescued.includes(line.id),
         };
       }),
@@ -460,15 +460,28 @@ export default function Demo() {
                         {line.refs.length > 3 && ` +${line.refs.length - 3}`}
                       </td>
                       <td>
-                        {offer.supplier}
+                        {offer.url ? (
+                          <a href={offer.url} target="_blank" rel="noreferrer">
+                            {offer.supplier} ↗
+                          </a>
+                        ) : (
+                          offer.supplier
+                        )}
                         {sourced[line.id]?.source === "live" && <span className="live">Live</span>}
                         <span className="sub">{offer.carrier}</span>
                       </td>
                       <td>{offer.origin}</td>
-                      <td className="num">{eur(offer.unitPrice)}</td>
+                      <td className="num">
+                        {eur(offer.unitPrice)}
+                        {offer.quoted && (
+                          <span className="sub">
+                            {offer.quoted.currency} {offer.quoted.price.toFixed(3)}
+                          </span>
+                        )}
+                      </td>
                       <td className="num">{eur(offer.unitPrice * line.qty)}</td>
                       <td>{dateIn(today, offer.leadDays)}</td>
-                      <td className="num">{offer.reliability}</td>
+                      <td className="num">{offer.reliability ?? "–"}</td>
                       {phase === "ordered" && (
                         <td>
                           {late ? (
@@ -522,7 +535,7 @@ export default function Demo() {
           </div>
           <p className="notice label dim">
             {liveCount > 0
-              ? `The board and part positions are real. ${liveCount} of ${sourcedLines.length} lines carry live offers from the sourcing run (marked Live); the other lines and the reliability index are simulated.`
+              ? `The board and part positions are real. ${liveCount} of ${sourcedLines.length} lines carry live offers from the sourcing run (marked Live), converted to EUR at the day's ECB rate; the other lines and the reliability index are simulated.`
               : "Demo data: the board and part positions are real. Prices, suppliers, dates and the reliability index are simulated until the sourcing run is connected."}
           </p>
         </>

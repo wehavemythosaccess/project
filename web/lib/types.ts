@@ -33,8 +33,12 @@ export interface Offer {
   unitPrice: number;
   /** Calendar days from order to delivery. */
   leadDays: number;
-  /** Reliability index, 0 (never arrives on time) to 100 (always does). */
-  reliability: number;
+  /** Reliability index, 0 (never arrives on time) to 100 (always does). Live offers have none yet. */
+  reliability?: number;
+  /** The seller's own price when it is not in EUR; `unitPrice` is then converted at the day's ECB rate. */
+  quoted?: { price: number; currency: string };
+  /** The seller page the offer was read from. */
+  url?: string;
 }
 
 /** What the sourcing stream emits: one BOM line with an offer per mode. */
