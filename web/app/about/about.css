@@ -1,0 +1,193 @@
+/* About page: the light look of the pages below the hero, on its own. */
+:root:has(.about) {
+  background: #fff;
+  color-scheme: light;
+}
+
+.about {
+  min-height: 100vh;
+  color: #14161b;
+  font-family: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.about-top,
+.about main,
+.about-footer {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding-left: 32px;
+  padding-right: 32px;
+}
+
+.about-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 20px;
+  padding-bottom: 20px;
+}
+
+.about-brand {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.about-cta {
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #0162ff;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.about-cta:hover {
+  background: #0050d4;
+}
+
+.about main {
+  padding-top: 48px;
+  padding-bottom: 72px;
+}
+
+.about h1 {
+  font-size: clamp(36px, 5vw, 56px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.about-lead {
+  max-width: 34em;
+  margin-top: 20px;
+  color: #454b57;
+  font-size: 20px;
+  line-height: 1.45;
+}
+
+.about figure {
+  margin: 40px 0 0;
+}
+
+.about figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.about figcaption {
+  margin-top: 8px;
+  color: #5d6470;
+  font-size: 13px;
+}
+
+.about figcaption a,
+.about-links a {
+  color: #0162ff;
+}
+
+.about figcaption a:hover,
+.about-links a:hover {
+  text-decoration: underline;
+}
+
+.about h2 {
+  margin-top: 56px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.about-team {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.about-team li {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 20px;
+  border: 1px solid #e4e7ec;
+  border-radius: 10px;
+}
+
+.about-team strong {
+  font-weight: 600;
+}
+
+.about-team span {
+  color: #5d6470;
+  font-size: 14px;
+}
+
+.about-links {
+  display: flex;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.about-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 32px;
+  padding-top: 24px;
+  padding-bottom: 32px;
+  border-top: 1px solid #e4e7ec;
+  color: #5d6470;
+  font-size: 14px;
+}
+
+.about-footer span:first-child {
+  margin-right: auto;
+}
+
+.about-footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.about-footer a:hover {
+  color: #14161b;
+}
+
+.about-footer img {
+  display: block;
+  width: auto;
+  height: 27px;
+  /* The logo is drawn for dark backgrounds. */
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #0a0f1c;
+  box-sizing: content-box;
+}
+
+@media (max-width: 900px) {
+  .about-team {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .about-top,
+  .about main,
+  .about-footer {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .about-team {
+    grid-template-columns: 1fr;
+  }
+}
