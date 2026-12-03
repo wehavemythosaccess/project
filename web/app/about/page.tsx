@@ -5,12 +5,12 @@ import "./about.css";
 
 export const metadata = { title: "Sourcery · About us" };
 
-// Who built it: GitHub handle and LinkedIn profile name.
-const TEAM: { name: string; work: string; github: string; linkedin: string }[] = [
-  { name: "Ryan Fuchs", work: "Website, demo and control center", github: "ryanfuchs", linkedin: "ryan-neil-fuchs" },
-  { name: "Rufus Spyra", work: "Sourcing backend", github: "strau0106", linkedin: "rufus-spyra-37a764361" },
-  { name: "Severin Weder", work: "Checkout and ordering", github: "seweder", linkedin: "severin-weder" },
-  { name: "Lorin Urbantat", work: "3D board studio", github: "Bruol", linkedin: "bruol" },
+// Who built it: what each of us studies, GitHub handle and LinkedIn profile name.
+const TEAM: { name: string; study: string; github: string; linkedin: string }[] = [
+  { name: "Rufus Spyra", study: "ETH Zurich", github: "strau0106", linkedin: "rufus-spyra-37a764361" },
+  { name: "Severin Weder", study: "ETH Zurich", github: "seweder", linkedin: "severin-weder" },
+  { name: "Lorin Urbantat", study: "MSc, ETH Zurich", github: "Bruol", linkedin: "bruol" },
+  { name: "Ryan Fuchs", study: "Computer Science, ETH Zurich", github: "ryanfuchs", linkedin: "ryan-neil-fuchs" },
 ];
 
 export default function AboutPage() {
@@ -56,7 +56,7 @@ export default function AboutPage() {
             {TEAM.map((person) => (
               <li key={person.github}>
                 <strong>{person.name}</strong>
-                <span>{person.work}</span>
+                <span>{person.study}</span>
                 <span className="about-links">
                   <a href={`https://github.com/${person.github}`} target="_blank" rel="noreferrer">
                     GitHub
