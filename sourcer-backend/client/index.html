@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>sourcer</title>
+    <style>
+      body { font: 13px/1.4 system-ui, sans-serif; background: #1b1e23; color: #e6e6e6; margin: 16px; }
+      h2 { font-size: 14px; margin: 18px 0 6px; }
+      form, .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 8px; }
+      label { display: flex; flex-direction: column; gap: 2px; }
+      input, button { font: inherit; }
+      table { border-collapse: collapse; }
+      td, th { padding: 3px 8px; border-bottom: 1px solid #333; text-align: left; vertical-align: top; }
+      td.running, td.paging { color: #f0c040; }
+      td.stale { color: #e08050; }
+      td.failed { color: #e05050; }
+      td.done { color: #70c070; }
+      a { color: #7fb4ff; }
+      .muted { color: #8a8f98; }
+      .bad { color: #e05050; }
+      #log { max-height: 220px; overflow: auto; font-family: ui-monospace, monospace; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div id="conn" class="muted">connecting...</div>
+
+    <form id="upload">
+      <label>BOM (CSV)<input id="file" type="file" accept=".csv,text/csv" required /></label>
+      <label>Boards to build<input id="qty" type="number" min="1" value="10" /></label>
+      <label>Destination country<input id="dest" value="FI" size="3" maxlength="2" /></label>
+      <button type="submit">Upload and run</button>
+    </form>
+    <div id="msg"></div>
+
+    <h2>Run</h2>
+    <div id="run" class="muted">no run yet</div>
+    <div class="bar">
+      <button id="download" disabled>Download run JSON</button>
+      <span id="docurl" class="muted"></span>
+    </div>
+
+    <h2>BOM lines</h2>
+    <div id="grid"></div>
+
+    <h2>Alternatives</h2>
+    <div id="alts"></div>
+
+    <h2>Queries</h2>
+    <div id="log"></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
