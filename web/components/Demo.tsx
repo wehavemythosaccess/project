@@ -927,12 +927,12 @@ export default function Demo({ live = false }: { live?: boolean }) {
       <div className="powered">
         <a href="https://keenable.ai" target="_blank" rel="noreferrer">
           <span className="label dim">Sourcing and risk index</span>
-          <strong>Keenable</strong>
+          <img className="powered-logo" src="/partners/keenable.png" alt="Keenable" />
           <span className="label dim">Time Machine search over historical supplier data ↗</span>
         </a>
         <a href="https://www.creem.io" target="_blank" rel="noreferrer">
           <span className="label dim">Checkout and payments</span>
-          <strong>Creem</strong>
+          <img className="powered-logo" src="/partners/creem.svg" alt="Creem" />
           <span className="label dim">One payment for the whole bill of materials ↗</span>
         </a>
       </div>

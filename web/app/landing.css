@@ -1067,6 +1067,14 @@
   font-size: 16px;
 }
 
+/* The partner's logo stands in for its name. */
+.pro .demo .powered .powered-logo {
+  display: block;
+  width: auto;
+  height: 22px;
+  margin: 2px 0;
+}
+
 .pro .demo .powered .label {
   font-size: 12px;
 }
