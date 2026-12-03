@@ -116,6 +116,10 @@ export default function ShaderBackground() {
 
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const inks = [...document.querySelectorAll<HTMLElement>(".ink")];
+    // Painted in place of the first letter of an `ink` element that has `data-mark`.
+    const mark = new Image();
+    mark.onload = () => redraw();
+    mark.src = "/brand/mark.svg";
     const mouse = new Vec2(-1);
     const velocity = new Vec2();
     const lastMouse = new Vec2();
@@ -141,7 +145,7 @@ export default function ShaderBackground() {
         const b = el.getBoundingClientRect();
         return `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)}`;
       });
-      const key = `${boxes.join(";")}|${text.width}|${text.height}|${document.fonts.status}`;
+      const key = `${boxes.join(";")}|${text.width}|${text.height}|${document.fonts.status}|${mark.naturalWidth}`;
       if (key === textKey) return;
       textKey = key;
       const scale = renderer.dpr;
@@ -161,7 +165,26 @@ export default function ShaderBackground() {
         const middle = (box.top + box.height / 2) * scale;
         const baseline =
           middle + (metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2;
-        textCtx.fillText(label, (box.left + box.width / 2) * scale, baseline);
+        const centre = (box.left + box.width / 2) * scale;
+        if (!("mark" in el.dataset) || !mark.naturalWidth) {
+          textCtx.fillText(label, centre, baseline);
+          continue;
+        }
+        // The brand mark stands in for the first letter, as tall as a capital.
+        // It is wider than that letter, so the line shrinks to its old width.
+        const rest = label.slice(1);
+        const height = textCtx.measureText("H").actualBoundingBoxAscent;
+        const width = (height * mark.naturalWidth) / mark.naturalHeight;
+        const gap = height * 0.1;
+        const total = width + gap + textCtx.measureText(rest).width;
+        const fit = Math.min(1, metrics.width / total);
+        textCtx.save();
+        textCtx.translate(centre, baseline);
+        textCtx.scale(fit, fit);
+        textCtx.textAlign = "left";
+        textCtx.drawImage(mark, -total / 2, -height, width, height);
+        textCtx.fillText(rest, -total / 2 + width + gap, 0);
+        textCtx.restore();
       }
       textTexture.needsUpdate = true;
     };
