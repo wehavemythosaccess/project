@@ -17,8 +17,6 @@ services:
         required: false
     environment:
       SOURCER_ANCHOR_RESULT_SET: r16db52b0718
-      # Breaking schema changes wipe the database instead of failing the deploy.
-      SOURCER_DELETE_DATA: on-conflict
     volumes:
       - /opt/sourcer/data:/data
     stop_grace_period: 30s
