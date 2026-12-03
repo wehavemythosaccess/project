@@ -138,6 +138,11 @@ export default function Page() {
             <footer className="pro-footer">
               <span>© Sourcery 2026</span>
               <span>Sample board: ODRI uDriver v3, BSD-3-Clause</span>
+              <a className="built-at" href="https://iterate.inc/arctic-express-hackathon" target="_blank" rel="noreferrer">
+                Built at
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/arctic-express.png" alt="Arctic Express Hackathon" width={80} height={27} />
+              </a>
               <a href="https://github.com/wehavemythosaccess/project">GitHub</a>
               <a href="#intro">Back to top</a>
             </footer>
