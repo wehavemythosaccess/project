@@ -1,13 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { readUpload, parsePlacements, toBom } from "@/lib/board";
 import { saveOrder } from "@/lib/orders";
 import { placeOrder, setOrderStatus } from "@/lib/sourcer/orders";
 import { useAccountSync } from "./useAccountSync";
 import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
-import type { BomLine, Mode, Offer, Placement, SourcedItem } from "@/lib/types";
+import type { BomLine, LineProgress, Mode, Offer, Placement, RunProgress, SourcedItem } from "@/lib/types";
 import BoardLoader from "./BoardLoader";
 import type { BoardArt, PartState } from "./BoardView";
 import CreemPanel, { PromoField, type Receipt } from "./CreemPanel";
@@ -51,7 +51,49 @@ const RECEIPT_KEY = "sourcery-receipt";
 const orderIdFor = (today: number) => `SO-D${String(today).slice(-6)}`;
 const MODES: Mode[] = ["cheapest", "best", "fastest"];
 
-type Phase = "idle" | "sourcing" | "ready" | "ordered";
+/** "loaded": a board shown in the real flow whose (paid) sourcing run has not been started. */
+type Phase = "idle" | "loaded" | "sourcing" | "ready" | "ordered";
+/** One real event of a live run, for the feed over the board. */
+interface FeedEvent {
+  id: number;
+  lead: string;
+  text: string;
+}
+const FINAL_PHASES = new Set<LineProgress["phase"]>(["verdict", "alternatives", "done", "no_data", "failed"]);
+const RUN_ACTIVE = new Set<RunProgress["status"]>(["connecting", "queued", "running"]);
+
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+};
+const shardTone = (status: string) =>
+  /done|complete|finished/.test(status) ? "done" : /fail|error|cancel/.test(status) ? "failed" : /run|claim|active|paging/.test(status) ? "running" : "idle";
+
+/** What a live row says about its line while it has no final offer. */
+function lineStatus(lp: LineProgress | undefined, active: boolean): string {
+  if (!lp) return active ? "Waiting for the run" : "";
+  switch (lp.phase) {
+    case "queued":
+      return "Queued";
+    case "identifying":
+      return "Identifying…";
+    case "identified":
+    case "searching":
+      return "Searching distributors…";
+    case "offers":
+      return `${lp.nOffers} offers · ${lp.nSellers} sellers`;
+    case "verdict":
+      return `${lp.verdict ?? "Verdict"} · ${lp.nOffers} offers · ${lp.nSellers} sellers`;
+    case "alternatives":
+      return `Checking alternatives · ${lp.nOffers} offers`;
+    case "done":
+      return `Final · ${lp.nOffers} offers · ${lp.nSellers} sellers`;
+    case "no_data":
+      return "No offers found";
+    case "failed":
+      return "Not sourced";
+  }
+}
 type Payment = "none" | "paid" | "demo";
 
 const eur = (value: number) =>
@@ -85,34 +127,109 @@ export default function Demo({ live = false }: { live?: boolean }) {
   const [promo, setPromo] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [subscribed, setSubscribed] = useState(false);
+  // The lines being sourced: from the zip's BOM file, else from the board's footprints.
+  const [lines, setLines] = useState<BomLine[]>([]);
+  const [bomFile, setBomFile] = useState("");
+  // Live runs only: the run's state, its event feed and its clock.
+  const [progress, setProgress] = useState<RunProgress | null>(null);
+  const [feed, setFeed] = useState<FeedEvent[]>([]);
+  const [timing, setTiming] = useState<{ running?: number; ended?: number }>({});
+  const [now, setNow] = useState(0);
+  const seen = useRef<Record<string, LineProgress>>({});
+  const feedId = useRef(0);
   const run = useRef<AbortController | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(true);
 
-  const lines = useMemo(() => toBom(placements), [placements]);
+  // Turns each progress report of a live run into feed events, newest last.
+  const track = useCallback((p: RunProgress, bom: BomLine[]) => {
+    setProgress(p);
+    if (p.status === "running") setTiming((t) => (t.running ? t : { running: Date.now() }));
+    if (!RUN_ACTIVE.has(p.status)) setTiming((t) => (t.ended ? t : { running: t.running ?? Date.now(), ended: Date.now() }));
+    const events: FeedEvent[] = [];
+    for (const line of bom) {
+      const lp = p.lines[line.id];
+      if (!lp) continue;
+      const before = seen.current[line.id];
+      const part = lp.orderableMpn ?? line.val;
+      if (!before?.manufacturer && !before?.orderableMpn && (lp.manufacturer || lp.orderableMpn))
+        events.push({ id: ++feedId.current, lead: "Identified", text: [part, lp.manufacturer, lp.lifecycle].filter(Boolean).join(" · ") });
+      if (!before?.nOffers && lp.nOffers > 0)
+        events.push({ id: ++feedId.current, lead: `${lp.nOffers} offers`, text: `for ${part}` });
+      if (!before?.verdict && lp.verdict)
+        events.push({ id: ++feedId.current, lead: "Final:", text: lp.best ? `${part} → ${lp.best}` : `${part} · ${lp.verdict}` });
+      seen.current[line.id] = lp;
+    }
+    if (events.length) setFeed((prev) => [...prev, ...events].slice(-4));
+  }, []);
 
-  const start = useCallback(async (parts: Placement[], label: string, controller = new AbortController()) => {
+  const start = useCallback(async (
+    parts: Placement[],
+    label: string,
+    controller = new AbortController(),
+    bomLines?: BomLine[],
+    file = "",
+  ) => {
     run.current?.abort();
     run.current = controller;
+    const bom = bomLines?.length ? bomLines : toBom(parts);
     setError("");
     setName(label);
     setPlacements(parts);
+    setLines(bom);
+    setBomFile(bomLines?.length ? file : "");
     setSourced({});
     setRescued([]);
     setPayment("none");
     setToday(Date.now());
+    setProgress(null);
+    setFeed([]);
+    setTiming({});
+    seen.current = {};
     setPhase("sourcing");
-    for await (const item of sourceBom(toBom(parts), controller.signal, { live })) {
+    const onProgress = live ? (p: RunProgress) => run.current === controller && track(p, bom) : undefined;
+    for await (const item of sourceBom(bom, controller.signal, { live, onProgress })) {
       if (controller.signal.aborted) return;
       setSourced((prev) => ({ ...prev, [item.lineId]: item }));
     }
     if (!controller.signal.aborted) setPhase("ready");
-  }, [live]);
+  }, [live, track]);
+
+  // A saved board. In the real flow it is only shown: a sourcing run is paid, so it starts on a click.
+  const open = useCallback((parts: Placement[], label: string) => {
+    if (!live) {
+      start(parts, label);
+      return;
+    }
+    run.current?.abort();
+    run.current = null;
+    setUploadArt(undefined);
+    setModel("");
+    setError("");
+    setName(label);
+    setPlacements(parts);
+    setLines(toBom(parts));
+    setBomFile("");
+    setSourced({});
+    setProgress(null);
+    setFeed([]);
+    setPhase("loaded");
+  }, [live, start]);
+
+  // Leaving the page ends the stream; the run is cancelled when it has not finished.
+  useEffect(() => () => run.current?.abort(), []);
+
+  // The run's clock.
+  useEffect(() => {
+    if (!progress || !RUN_ACTIVE.has(progress.status)) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [progress]);
 
   // Signed-in customers get their boards and orders saved to their account.
-  useAccountSync({ name, placements, lines, sourced, phase, mode, today, paid: payment === "paid", open: start });
+  useAccountSync({ name, placements, lines, sourced, phase, mode, today, paid: payment === "paid", open });
 
   const loadSample = async () => {
     try {
@@ -153,7 +270,9 @@ export default function Demo({ live = false }: { live?: boolean }) {
             setModel("failed");
           });
       }
-      await start(upload.placements, file.name, controller);
+      // The BOM file of a zip, when it carried one (Upload.lines / Upload.bomFile).
+      const bom = upload as { lines?: BomLine[]; bomFile?: string };
+      await start(upload.placements, file.name, controller, bom.lines, bom.bomFile);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read that file.");
     }
@@ -173,6 +292,8 @@ export default function Demo({ live = false }: { live?: boolean }) {
       const order = JSON.parse(saved);
       setName(order.name);
       setPlacements(order.placements);
+      setLines(order.lines ?? toBom(order.placements));
+      setBomFile(order.bomFile ?? "");
       setSourced(order.sourced);
       setMode(order.mode);
       setToday(order.today);
@@ -276,10 +397,10 @@ export default function Demo({ live = false }: { live?: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (phase === "sourcing" && tableRef.current) {
+    if (!live && phase === "sourcing" && tableRef.current) {
       tableRef.current.scrollTop = tableRef.current.scrollHeight;
     }
-  }, [sourced, phase]);
+  }, [sourced, phase, live]);
 
   const offerFor = (line: BomLine, m: Mode = mode): Offer | undefined => {
     const item = sourced[line.id];
@@ -306,6 +427,40 @@ export default function Demo({ live = false }: { live?: boolean }) {
   const sourcedLines = lines.filter((line) => sourced[line.id]);
   const liveCount = sourcedLines.filter((line) => sourced[line.id].source === "live").length;
   const lateCount = lines.filter(isLate).length;
+  const estimateCount = sourcedLines.filter((line) => sourced[line.id].source === "simulated").length;
+  // Live runs: phase counters over the lines in the run.
+  const runLines = progress ? Object.values(progress.lines) : [];
+  const nRun = runLines.length;
+  const identifiedCount = runLines.filter(
+    (lp) => lp.manufacturer || lp.orderableMpn || !(lp.phase === "queued" || lp.phase === "identifying"),
+  ).length;
+  const finalCount = runLines.filter((lp) => FINAL_PHASES.has(lp.phase)).length;
+  const runActive = live && phase === "sourcing";
+  const elapsed = timing.running ? clock((timing.ended ?? Math.max(now, timing.running)) - timing.running) : "00:00";
+  const runLabel = (() => {
+    if (!progress) return "";
+    const q = `${progress.queriesOk} ${progress.queriesOk === 1 ? "query" : "queries"}`;
+    switch (progress.status) {
+      case "connecting":
+        return "Connecting to the sourcing backend…";
+      case "queued":
+        return progress.queueAhead == null
+          ? "Queued"
+          : `Queued · ${progress.queueAhead} ${progress.queueAhead === 1 ? "run" : "runs"} ahead`;
+      case "running":
+        return `Running · ${elapsed} · ${q}`;
+      case "complete":
+        return `Complete · ${elapsed} · ${q}`;
+      case "partial":
+        return `Finished with gaps · ${elapsed} · ${q}`;
+      case "failed":
+        return `Run failed · ${q}`;
+      case "cancelled":
+        return `Stopped · ${elapsed} · ${q}`;
+      case "unreachable":
+        return "Sourcing backend unreachable · showing estimates";
+    }
+  })();
   // Latest arrivals, newest last. Object keys keep insertion order, i.e. arrival order.
   const recent = Object.keys(sourced)
     .slice(-4)
@@ -318,8 +473,21 @@ export default function Demo({ live = false }: { live?: boolean }) {
   const keepOrder = () =>
     sessionStorage.setItem(
       STORE_KEY,
-      JSON.stringify({ name, placements, sourced, mode, today, rescued }),
+      JSON.stringify({ name, placements, lines, bomFile, sourced, mode, today, rescued }),
     );
+
+  // The footnote of the real flow: what the table shows right now, and where it comes from.
+  const liveNote = () => {
+    if (!progress) return "";
+    const fx = "converted to EUR at the day's ECB rate";
+    if (progress.status === "unreachable")
+      return `The sourcing backend could not be reached: ${estimateCount} of ${lines.length} lines show estimates (marked Estimate), not live offers. The board and BOM are real.`;
+    if (progress.status === "connecting" || progress.status === "queued")
+      return `The board and BOM are real. The sourcing run is ${progress.status === "queued" ? "queued" : "starting"}; live offers appear line by line once it runs.`;
+    if (RUN_ACTIVE.has(progress.status))
+      return `Sourcing run in progress: ${liveCount} of ${lines.length} lines carry live offers so far (${fx}); "prelim." marks offers read before the line's verdict. The reliability index is simulated.`;
+    return `Sourcing run ${progress.status === "cancelled" ? "stopped" : progress.status === "failed" ? "failed" : "finished"}: ${liveCount} of ${lines.length} lines carry live offers (marked Live, ${fx})${estimateCount ? `; ${estimateCount} ${estimateCount === 1 ? "line is an estimate" : "lines are estimates"} (marked Estimate), not offers` : ""}. The reliability index is simulated.`;
+  };
 
   const order = async () => {
     setBusy(true);
@@ -404,6 +572,16 @@ export default function Demo({ live = false }: { live?: boolean }) {
     }
   };
 
+  // Ends the run where it is and orders the lines priced so far.
+  const orderSoFar = () => {
+    run.current?.abort();
+    run.current = null;
+    setProgress((p) => p && { ...p, status: "cancelled" });
+    setTiming((t) => ({ running: t.running, ended: t.ended ?? Date.now() }));
+    setPhase("ready");
+    order();
+  };
+
   return (
     <div className="demo">
       {/* Left: the board. Right: plans, parts and the order, all on one screen. */}
@@ -448,17 +626,32 @@ export default function Demo({ live = false }: { live?: boolean }) {
             {model === "failed" && <span className="dim"> · no 3D model, showing boxes</span>}
           </span>
           <span>
-            {placements.length > 0 &&
-              `${sourcedLines.length} / ${lines.length} lines sourced · ${placements.length} parts`}
+            {live
+              ? lines.length > 0 &&
+                `${bomFile ? `BOM: ${bomFile}` : "BOM from board footprints"} · ${lines.length} lines · ${sourcedLines.length} priced`
+              : placements.length > 0 &&
+                `${sourcedLines.length} / ${lines.length} lines sourced · ${placements.length} parts`}
           </span>
         </div>
-        {placements.length > 0 && (
+        {lines.length > 0 && (
           <>
             <div className="progress" aria-hidden>
               <span style={{ width: `${(sourcedLines.length / lines.length) * 100}%` }} />
             </div>
             <ul className="hud label" aria-live="off">
-              {phase === "sourcing" ? (
+              {live ? (
+                phase === "loaded" ? (
+                  <li>Ready to source {lines.length} lines</li>
+                ) : feed.length > 0 ? (
+                  feed.map((event) => (
+                    <li key={event.id} className="feed-in">
+                      <span className="dim">{event.lead}</span> {event.text}
+                    </li>
+                  ))
+                ) : (
+                  progress && <li>{runLabel}</li>
+                )
+              ) : phase === "sourcing" ? (
                 recent.map((line) => (
                   <li key={line.id}>
                     <span className="dim">Found</span> {line.val} <span className="dim">×</span>
@@ -512,7 +705,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
         </p>
       )}
 
-      {placements.length > 0 ? (
+      {lines.length > 0 ? (
         <>
           <div className="modes" role="tablist" aria-label="Sourcing priority">
             {MODES.map((m) => {
@@ -536,6 +729,27 @@ export default function Demo({ live = false }: { live?: boolean }) {
             })}
           </div>
 
+          {live && progress && (
+            <div className={`runstrip ${progress.status}`} role="status">
+              <span className="runstrip-state">
+                <i className="runstrip-dot" aria-hidden />
+                {runLabel}
+              </span>
+              {progress.shards.length > 0 && (
+                <span className="runstrip-shards" aria-label="Search shards">
+                  {progress.shards.map((shard) => (
+                    <i key={shard.label} className={shardTone(shard.status)} title={`${shard.label}: ${shard.status}`} />
+                  ))}
+                </span>
+              )}
+              {nRun > 0 && (
+                <span className="runstrip-count">
+                  {identifiedCount}/{nRun} identified · {liveCount}/{nRun} priced · {finalCount}/{nRun} final
+                </span>
+              )}
+            </div>
+          )}
+
           <div className="table-wrap" ref={tableRef} data-lenis-prevent>
             <table>
               <thead>
@@ -553,22 +767,82 @@ export default function Demo({ live = false }: { live?: boolean }) {
                 </tr>
               </thead>
               <tbody>
-                {sourcedLines.map((line) => {
-                  const offer = offerFor(line)!;
+                {(live ? lines : sourcedLines).map((line) => {
+                  const offer = offerFor(line);
+                  const item = sourced[line.id];
+                  const lp = progress?.lines[line.id];
                   const late = isLate(line);
                   const wasRescued = rescued.includes(line.id);
+                  const waiting = runActive && !(lp && FINAL_PHASES.has(lp.phase));
+                  const identity = live && lp && (lp.manufacturer || lp.orderableMpn) ? lp : undefined;
+                  const part = (
+                    <td>
+                      {line.val}
+                      {identity ? (
+                        <span className="sub ident">
+                          {[identity.manufacturer, identity.orderableMpn !== line.val && identity.orderableMpn]
+                            .filter(Boolean)
+                            .join(" · ")}
+                          {identity.lifecycle && (
+                            <span className={`lc lc-${identity.lifecycle.toLowerCase()}`}>{identity.lifecycle}</span>
+                          )}
+                          {identity.datasheetUrl && (
+                            <a href={identity.datasheetUrl} target="_blank" rel="noreferrer">
+                              Datasheet ↗
+                            </a>
+                          )}
+                        </span>
+                      ) : null}
+                      <span className="sub">
+                        {identity ? [identity.package, identity.function].filter(Boolean).join(" · ") || line.category : line.category}
+                      </span>
+                      {live && waiting && !identity && <span className="skel" aria-hidden />}
+                      {live && lp && (item?.provisional || !item || !FINAL_PHASES.has(lp.phase)) && phase !== "ordered" && (
+                        <span className="sub state">{lineStatus(lp, runActive)}</span>
+                      )}
+                    </td>
+                  );
+                  if (!offer) {
+                    return (
+                      <tr
+                        key={`${line.id}:${lp?.phase}:${identity ? 1 : 0}`}
+                        className="pending"
+                        onMouseEnter={() => setHover(line.id)}
+                        onMouseLeave={() => setHover(null)}
+                      >
+                        <td>{line.qty}</td>
+                        {part}
+                        <td className="dim">
+                          {line.refs.slice(0, 3).join(" ")}
+                          {line.refs.length > 3 && ` +${line.refs.length - 3}`}
+                        </td>
+                        <td className="dim">{waiting ? <span className="skel" aria-hidden /> : lineStatus(lp, runActive) || "–"}</td>
+                        {[0, 1, 2, 3, 4].map((i) => (
+                          <td key={i} className={i === 1 || i === 2 || i === 4 ? "num dim" : "dim"}>
+                            {waiting ? <span className="skel short" aria-hidden /> : "–"}
+                          </td>
+                        ))}
+                        {phase === "ordered" && <td className="dim">Not ordered</td>}
+                      </tr>
+                    );
+                  }
+                  const prelim = live && item?.provisional && phase !== "ordered";
                   return (
                     <tr
-                      key={line.id}
-                      className={late ? "late" : undefined}
+                      key={live ? `${line.id}:${lp?.phase}:${lp?.nOffers}:${item?.provisional ? 1 : 0}:${identity ? 1 : 0}` : line.id}
+                      className={[late && "late", prelim && "prelim"].filter(Boolean).join(" ") || undefined}
                       onMouseEnter={() => setHover(line.id)}
                       onMouseLeave={() => setHover(null)}
                     >
                       <td>{line.qty}</td>
-                      <td>
-                        {line.val}
-                        <span className="sub">{line.category}</span>
-                      </td>
+                      {live ? (
+                        part
+                      ) : (
+                        <td>
+                          {line.val}
+                          <span className="sub">{line.category}</span>
+                        </td>
+                      )}
                       <td className="dim">
                         {line.refs.slice(0, 3).join(" ")}
                         {line.refs.length > 3 && ` +${line.refs.length - 3}`}
@@ -581,7 +855,8 @@ export default function Demo({ live = false }: { live?: boolean }) {
                         ) : (
                           offer.supplier
                         )}
-                        {sourced[line.id]?.source === "live" && <span className="live">Live</span>}
+                        {item?.source === "live" && (prelim ? <span className="live prelim-tag">prelim.</span> : <span className="live">Live</span>)}
+                        {live && item?.source === "simulated" && <span className="live est">Estimate</span>}
                         <span className="sub">{offer.carrier}</span>
                       </td>
                       <td>{offer.origin}</td>
@@ -637,14 +912,25 @@ export default function Demo({ live = false }: { live?: boolean }) {
                     : "Demo order · no payment taken"}
                 </span>
               </p>
-            ) : (
-              <button className="btn big" disabled={phase !== "ready" || busy} onClick={order}>
-                {phase === "sourcing"
-                  ? "Sourcing via Keenable…"
-                  : busy
-                    ? "Opening Creem checkout…"
-                    : "Order everything · Creem"}
+            ) : phase === "loaded" ? (
+              <button className="btn big" onClick={() => start(placements, name, undefined, lines, bomFile)}>
+                Start sourcing · {lines.length} lines
               </button>
+            ) : (
+              <div className="order-actions">
+                {runActive && liveCount > 0 && (
+                  <button className="btn ghost" disabled={busy} onClick={orderSoFar}>
+                    Order what is found so far
+                  </button>
+                )}
+                <button className="btn big" disabled={phase !== "ready" || busy} onClick={order}>
+                  {phase === "sourcing"
+                    ? "Sourcing via Keenable…"
+                    : busy
+                      ? "Opening Creem checkout…"
+                      : "Order everything · Creem"}
+                </button>
+              </div>
             )}
           </div>
           {phase === "ready" ? (
@@ -659,7 +945,11 @@ export default function Demo({ live = false }: { live?: boolean }) {
             />
           ) : null}
           <p className="notice label dim">
-            {liveCount > 0
+            {live && phase === "loaded"
+              ? `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines through Keenable; every search query is paid.`
+              : live && progress
+                ? liveNote()
+                : liveCount > 0
               ? `The board and part positions are real. ${liveCount} of ${sourcedLines.length} lines carry live offers from the sourcing run (marked Live), converted to EUR at the day's ECB rate; the other lines and the reliability index are simulated.`
               : "Demo data: the board and part positions are real. Prices, suppliers, dates and the reliability index are simulated until the sourcing run is connected."}
           </p>

@@ -52,5 +52,48 @@ export interface SourcedItem {
   source?: "live" | "simulated";
   /** Sourcing run the live offers came from. Live items only. */
   runId?: string;
+  /** Live offers read before the line's verdict is final: they may still change. */
+  provisional?: boolean;
   offers: Record<Mode, Offer>;
+}
+
+/** Where one BOM line stands in a live sourcing run. */
+export interface LineProgress {
+  phase:
+    | "queued"
+    | "identifying"
+    | "identified"
+    | "searching"
+    | "offers"
+    | "verdict"
+    | "alternatives"
+    | "done"
+    | "no_data"
+    | "failed";
+  manufacturer?: string;
+  orderableMpn?: string;
+  package?: string;
+  function?: string;
+  lifecycle?: string;
+  datasheetUrl?: string;
+  productUrl?: string;
+  nOffers: number;
+  nSellers: number;
+  verdict?: string;
+  /** Seller the verdict names as the best buy. */
+  best?: string;
+  nAlternatives: number;
+}
+
+/** The state of a live sourcing run, reported while it streams. */
+export interface RunProgress {
+  runId?: string;
+  status: "connecting" | "queued" | "running" | "complete" | "partial" | "failed" | "cancelled" | "unreachable";
+  /** Runs queued or running before ours, while ours waits. */
+  queueAhead?: number;
+  startedAt: number;
+  queriesOk: number;
+  shards: { label: string; status: string }[];
+  /** Keyed by BomLine.id. */
+  lines: Record<string, LineProgress>;
 }

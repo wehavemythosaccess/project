@@ -1,6 +1,8 @@
 import { fetchRates, sourcerConfigured, watchRun } from "./sourcer/client";
-import { bomCsv, docLineFor, isFinished, pickLiveLines, plansFor, type Rates } from "./sourcer/doc";
-import type { BomLine, Mode, Offer, SourcedItem } from "./types";
+import { bomCsv, docLineFor, isFinished, pickLiveLines, plansFor, runProgressOf, type Rates } from "./sourcer/doc";
+import type { BomLine, Mode, Offer, RunProgress, SourcedItem } from "./types";
+
+export type { LineProgress, RunProgress } from "./types";
 
 // The sourcing stream behind the demo. Real offers come from the sourcing backend
 // (./sourcer); everything else is simulated here. Keep the signature of `sourceBom`.
@@ -81,9 +83,11 @@ const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 3600) *
  * Streams sourced items, one per BOM line, in the order they become available.
  *
  * With `NEXT_PUBLIC_SOURCER_URL` set, every line with a value goes into one real sourcing run,
- * whose rows arrive over a SpacetimeDB subscription; those lines come back with
- * `source: "live"`, and again when later offers change their plans. Lines without a value, and
- * any line the run cannot price in time, get simulated offers. Without it everything is simulated.
+ * whose rows arrive over a SpacetimeDB subscription. A line comes back with `source: "live"` as
+ * soon as it has a priced offer in stock, `provisional` until its verdict is OK or the run ended,
+ * and again whenever its plans change. `options.onProgress` gets the run's state on every change.
+ * Lines without a value, and any line the run cannot price, end with simulated offers
+ * (`source: "simulated"`). Without the backend everything is simulated.
  *
  * Unless `options.live` is true, the sourcing backend is never contacted and every line gets
  * simulated offers, as when it is not configured.
@@ -91,44 +95,56 @@ const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 3600) *
 export async function* sourceBom(
   lines: BomLine[],
   signal?: AbortSignal,
-  options?: { live?: boolean },
+  options?: { live?: boolean; onProgress?: (p: RunProgress) => void },
 ): AsyncGenerator<SourcedItem> {
-  const mock = (line: BomLine): SourcedItem => ({ lineId: line.id, offers: mockOffers(line) });
+  const isLive = Boolean(options?.live && sourcerConfigured);
+  const mock = (line: BomLine): SourcedItem =>
+    isLive ? { lineId: line.id, source: "simulated", offers: mockOffers(line) } : { lineId: line.id, offers: mockOffers(line) };
 
-  const live = options?.live && sourcerConfigured ? pickLiveLines(lines) : [];
+  const live = isLive ? pickLiveLines(lines) : [];
   for (const line of lines) {
     if (live.includes(line)) continue;
-    await sleep(MOCK_DELAY_MS);
+    if (!isLive) await sleep(MOCK_DELAY_MS);
     if (signal?.aborted) return;
     yield mock(line);
   }
   if (live.length === 0) return;
 
-  const pending = new Set(live);
+  const startedAt = Date.now();
+  const report = (p: RunProgress) => {
+    if (!signal?.aborted) options?.onProgress?.(p);
+  };
+  report(runProgressOf(null, live, { startedAt, status: "connecting" }));
   const sent = new Map<string, string>(); // line id -> offers last yielded, as JSON
+  let last: RunProgress | null = null;
   try {
     const rates: Rates = await fetchRates(signal);
-    for await (const { runId, doc } of watchRun("board", bomCsv(live), Date.now() + TIMEOUT_MS, signal)) {
+    for await (const { runId, doc, queueAhead } of watchRun("board", bomCsv(live), Date.now() + TIMEOUT_MS, signal)) {
+      last = runProgressOf(doc, live, { runId, startedAt, queueAhead });
+      report(last);
       const finished = isFinished(doc);
       for (const line of live) {
         const found = docLineFor(doc, line);
-        // A verdict other than OK is not final: broker offers and alternatives arrive after it.
-        if (!found || !(finished || found.verdict?.verdict === "OK")) continue;
+        if (!found) continue;
         const offers = plansFor(found, Date.now(), rates);
-        const key = JSON.stringify(offers);
-        if (!offers || sent.get(line.id) === key) continue;
+        if (!offers) continue;
+        // A verdict other than OK is not final: broker offers and alternatives arrive after it.
+        const provisional = !(finished || found.verdict?.verdict === "OK");
+        const key = JSON.stringify([offers, provisional]);
+        if (sent.get(line.id) === key) continue;
         sent.set(line.id, key);
-        pending.delete(line);
-        yield { lineId: line.id, source: "live", runId, offers };
+        yield { lineId: line.id, source: "live", runId, provisional, offers };
       }
-      if (pending.size === 0) break;
     }
   } catch (error) {
     if (signal?.aborted) return;
     console.warn("Sourcing backend unavailable, using simulated offers:", error);
+    report(last ? { ...last, status: "unreachable" } : runProgressOf(null, live, { startedAt, status: "unreachable" }));
   }
   if (signal?.aborted) return;
-  for (const line of pending) yield mock(line);
+  for (const line of live) {
+    if (!sent.has(line.id)) yield mock(line);
+  }
 }
 
 /** Below this reliability a shipment is shown as late in the tracking view (mock rule). */

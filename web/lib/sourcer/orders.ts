@@ -43,7 +43,7 @@ export interface PlacedOrder {
  */
 export type CallResult = "ok" | "skipped" | "refused" | "unreachable";
 
-async function call(reducer: string, body: Record<string, unknown>): Promise<CallResult> {
+async function call(reducer: string, body: Record<string, unknown>, keepalive = false): Promise<CallResult> {
   if (!BASE) return "skipped";
   try {
     const token = await sourcerToken();
@@ -53,6 +53,7 @@ async function call(reducer: string, body: Record<string, unknown>): Promise<Cal
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: "no-store",
+      keepalive,
     });
     if (res.ok) return "ok";
     console.warn(`sourcer ${reducer} failed (${res.status}): ${(await res.text().catch(() => "")).slice(0, 200)}`);
@@ -81,3 +82,9 @@ export const setOrderStatus = (id: string, status: OrderStatus, checkoutId = "",
 /** Sets the status of order lines, each keyed `<orderId>:<lineIndex>`. */
 export const setOrderLinesStatus = (keys: string[], status: OrderLineStatus, supplierOrderId = "", detail = "") =>
   call("set_order_lines_status", { keys, status, supplier_order_id: supplierOrderId, detail });
+
+/**
+ * Asks the backend to stop a sourcing run that is queued or running. Survives the page closing
+ * (keepalive). Harmless on a backend without the reducer: the call is only refused.
+ */
+export const cancelRun = (runId: string) => call("cancel_run", { run_id: runId }, true);

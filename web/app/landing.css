@@ -1971,3 +1971,196 @@
     font-size: 21px;
   }
 }
+
+/* The real flow (<Demo live />): a sourcing run streaming in line by line */
+
+.pro .demo .runstrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 13px;
+}
+
+.pro .demo .runstrip-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.pro .demo .runstrip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #9aa1ad;
+}
+
+.pro .demo .runstrip.running .runstrip-dot,
+.pro .demo .runstrip.connecting .runstrip-dot {
+  background: var(--blue);
+  animation: run-pulse 1.4s ease-in-out infinite;
+}
+
+.pro .demo .runstrip.queued .runstrip-dot {
+  background: #d99a00;
+  animation: run-pulse 2s ease-in-out infinite;
+}
+
+.pro .demo .runstrip.complete .runstrip-dot {
+  background: #1a7f4b;
+}
+
+.pro .demo .runstrip.failed .runstrip-dot,
+.pro .demo .runstrip.unreachable .runstrip-dot {
+  background: var(--late);
+}
+
+.pro .demo .runstrip-shards {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.pro .demo .runstrip-shards i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: #e4e7ec;
+}
+
+.pro .demo .runstrip-shards i.running {
+  background: var(--blue);
+  animation: run-pulse 1.2s ease-in-out infinite;
+}
+
+.pro .demo .runstrip-shards i.done {
+  background: #1a7f4b;
+}
+
+.pro .demo .runstrip-shards i.failed {
+  background: var(--late);
+}
+
+.pro .demo .runstrip-count {
+  margin-left: auto;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes run-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.pro .demo .sub.ident {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: var(--fg);
+}
+
+.pro .demo .sub.ident a {
+  color: var(--blue);
+}
+
+.pro .demo .sub.state {
+  color: var(--blue);
+}
+
+.pro .demo .lc {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #e6f4ec;
+  color: #1a7f4b;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.pro .demo .lc-nrnd {
+  background: #fff4d6;
+  color: #8a6200;
+}
+
+.pro .demo .lc-obsolete,
+.pro .demo .lc-eol {
+  background: #fde8e6;
+  color: var(--late);
+}
+
+.pro .demo tr.prelim td {
+  color: var(--dim);
+}
+
+.pro .demo .live.prelim-tag {
+  background: #eef3ff;
+  color: var(--blue);
+}
+
+.pro .demo .live.est {
+  background: #f1f2f4;
+  color: var(--dim);
+}
+
+.pro .demo tr.pending td {
+  color: var(--dim);
+}
+
+.pro .demo .skel {
+  display: block;
+  width: 80%;
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #eef0f3 25%, #f8f9fb 50%, #eef0f3 75%) 0 0 / 200% 100%;
+  animation: skel-shimmer 1.3s linear infinite;
+}
+
+.pro .demo .skel.short {
+  width: 3.5em;
+}
+
+.pro .demo td.num .skel {
+  margin-left: auto;
+}
+
+@keyframes skel-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.pro .demo .hud .feed-in {
+  animation: feed-in 0.4s ease;
+}
+
+@keyframes feed-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.pro .demo .order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pro .demo .runstrip *,
+  .pro .demo .skel,
+  .pro .demo .hud .feed-in,
+  .pro .demo tbody tr {
+    animation: none !important;
+  }
+}
