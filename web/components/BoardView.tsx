@@ -1,6 +1,6 @@
 "use client";
 
-import { Edges, Grid, OrbitControls, useGLTF, useTexture } from "@react-three/drei";
+import { Edges, OrbitControls, useGLTF, useTexture } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import {
@@ -512,20 +512,10 @@ export default function BoardView({
       dpr={[1, 1.5]}
       camera={{ position: [0, reach * 1.2, reach * 1.45], fov: 32, near: 1, far: 4000 }}
     >
+      <color attach="background" args={["#000000"]} />
       <ambientLight intensity={0.6} />
       <directionalLight position={[40, 80, 30]} intensity={2.2} />
       <directionalLight position={[-30, -60, -20]} intensity={0.8} color="#7fe3d6" />
-      <Grid
-        position={[0, -6, 0]}
-        args={[10, 10]}
-        cellSize={2.5}
-        sectionSize={12.5}
-        cellColor="#0f3033"
-        sectionColor="#1f6a6c"
-        fadeDistance={reach * 4}
-        fadeStrength={2}
-        infiniteGrid
-      />
       {art?.model ? (
         <Suspense fallback={<>{plainBoard}{boxes(placements)}</>}>
           <ModelBoard
@@ -551,7 +541,15 @@ export default function BoardView({
       )}
       {art?.model && <RoomLight />}
       {scanning && <Scan width={layout.w} depth={layout.d} material={scanMaterial} />}
-      <OrbitControls enableRotate={false} enableZoom={false} enablePan={false} autoRotate autoRotateSpeed={0.6} />
+      <OrbitControls
+        makeDefault
+        enableDamping
+        enablePan={false}
+        minDistance={reach * 0.4}
+        maxDistance={reach * 4}
+        autoRotate
+        autoRotateSpeed={0.6}
+      />
     </Canvas>
   );
 }
