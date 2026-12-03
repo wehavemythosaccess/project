@@ -22,6 +22,8 @@ import { createCart, MouserError, type CartItem } from "@/lib/mouser";
 //       Demo flow with mocked client-side prices. Nothing is ordered at a supplier.
 
 const MAX_ITEMS = 200;
+/** Mouser order numbers look like "595-DRV8353SRTAT": a 2-4 digit prefix, a dash, no spaces. */
+const MOUSER_PN = /^\d{2,4}-\S{1,56}$/;
 const MARGIN = Math.max(0, Number(process.env.MNEMOS_MARGIN_PCT) || 0) / 100;
 
 function parseItems(value: unknown): CartItem[] | null {
@@ -30,7 +32,7 @@ function parseItems(value: unknown): CartItem[] | null {
   for (const v of value) {
     const { mouserPartNumber, quantity, unitPrice } = (v ?? {}) as Record<string, unknown>;
     const qty = Number(quantity);
-    if (typeof mouserPartNumber !== "string" || !/^[\w.\-/#+]{3,60}$/.test(mouserPartNumber)) return null;
+    if (typeof mouserPartNumber !== "string" || !MOUSER_PN.test(mouserPartNumber)) return null;
     if (!Number.isInteger(qty) || qty < 1 || qty > 1_000_000) return null;
     const price = Number(unitPrice);
     items.push({ mouserPartNumber, quantity: qty, ...(Number.isFinite(price) && price >= 0 ? { unitPrice: price } : {}) });
@@ -51,7 +53,7 @@ export async function POST(request: Request) {
     const items = parseItems(body.items);
     if (!items) {
       return Response.json(
-        { error: `Send 1 to ${MAX_ITEMS} items as { mouserPartNumber: string, quantity: integer }.` },
+        { error: `Send 1 to ${MAX_ITEMS} items as { mouserPartNumber: "595-...", quantity: integer }.` },
         { status: 400 },
       );
     }
