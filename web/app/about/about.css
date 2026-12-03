@@ -1,90 +1,32 @@
-/* About page: the light look of the pages below the hero, on its own. */
+/* About page: the landing page's light sheet without the hero above it. */
 :root:has(.about) {
   background: #fff;
   color-scheme: light;
 }
 
-.about {
-  min-height: 100vh;
-  color: #14161b;
-  font-family: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
-  font-size: 16px;
-  font-weight: 400;
-  line-height: 1.55;
+.pro.about {
+  margin-top: 0;
+  padding-top: 64px; /* the fixed header */
+  border-radius: 0;
+  box-shadow: none;
 }
 
-.about-top,
-.about main,
-.about-footer {
-  max-width: 1040px;
-  margin: 0 auto;
-  padding-left: 32px;
-  padding-right: 32px;
+.about-intro {
+  padding-bottom: 56px;
 }
 
-.about-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 20px;
-  padding-bottom: 20px;
+.about-intro h2 {
+  font-size: clamp(40px, 6vw, 76px);
+  letter-spacing: -0.035em;
+  line-height: 1.02;
 }
 
-.about-brand {
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.about-cta {
-  padding: 8px 14px;
-  border-radius: 6px;
-  background: #0162ff;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.about-cta:hover {
-  background: #0050d4;
-}
-
-.about main {
-  padding-top: 48px;
-  padding-bottom: 72px;
-}
-
-.about-eyebrow {
-  margin-bottom: 16px;
-  color: #0162ff;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.about h1 {
-  font-size: clamp(48px, 9vw, 104px);
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  line-height: 0.98;
-}
-
-.about-lead {
-  max-width: 34em;
-  margin-top: 24px;
-  color: #14161b;
-  font-size: clamp(20px, 2.2vw, 26px);
-  line-height: 1.4;
-}
-
-.about-lead + .about-lead {
-  margin-top: 14px;
-  color: #454b57;
+.about-intro .lead {
+  margin-top: 28px;
 }
 
 .about figure {
-  margin: 40px 0 0;
+  margin: 56px 0 0;
 }
 
 .about figure img {
@@ -95,14 +37,14 @@
 }
 
 .about figcaption {
-  margin-top: 8px;
-  color: #5d6470;
-  font-size: 13px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 14px;
 }
 
 .about figcaption a,
 .about-links a {
-  color: #0162ff;
+  color: var(--blue);
 }
 
 .about figcaption a:hover,
@@ -110,18 +52,15 @@
   text-decoration: underline;
 }
 
-.about h2 {
-  margin-top: 56px;
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+.about-people {
+  padding-top: 56px;
 }
 
 .about-team {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
-  margin: 20px 0 0;
+  margin: 40px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -130,61 +69,25 @@
   display: grid;
   gap: 4px;
   align-content: start;
-  padding: 20px;
-  border: 1px solid #e4e7ec;
-  border-radius: 10px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 
 .about-team strong {
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 500;
 }
 
 .about-team span {
-  color: #5d6470;
-  font-size: 14px;
+  color: var(--muted);
+  font-size: 15px;
 }
 
 .about-links {
   display: flex;
-  gap: 14px;
-  margin-top: 10px;
-}
-
-.about-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 32px;
-  padding-top: 24px;
-  padding-bottom: 32px;
-  border-top: 1px solid #e4e7ec;
-  color: #5d6470;
-  font-size: 14px;
-}
-
-.about-footer span:first-child {
-  margin-right: auto;
-}
-
-.about-footer a {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.about-footer a:hover {
-  color: #14161b;
-}
-
-.about-footer img {
-  display: block;
-  width: auto;
-  height: 27px;
-  /* The logo is drawn for dark backgrounds. */
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: #0a0f1c;
-  box-sizing: content-box;
+  gap: 16px;
+  margin-top: 14px;
 }
 
 @media (max-width: 900px) {
@@ -194,13 +97,6 @@
 }
 
 @media (max-width: 520px) {
-  .about-top,
-  .about main,
-  .about-footer {
-    padding-left: 20px;
-    padding-right: 20px;
-  }
-
   .about-team {
     grid-template-columns: 1fr;
   }
