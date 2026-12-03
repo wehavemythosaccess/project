@@ -40,5 +40,7 @@ export interface Offer {
 /** What the sourcing stream emits: one BOM line with an offer per mode. */
 export interface SourcedItem {
   lineId: string;
+  /** "live" when the offers come from a real sourcing run. Absent means simulated. */
+  source?: "live" | "simulated";
   offers: Record<Mode, Offer>;
 }
