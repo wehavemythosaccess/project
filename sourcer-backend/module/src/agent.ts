@@ -149,7 +149,7 @@ function parseLines(raw: unknown): AgentLine[] {
 // Same rules as the web demo (web/lib/sourcer/doc.ts): standard distributors with a price and enough
 // stock first, brokers only when there are none; cheapest = lowest EUR unit price, fastest = earliest
 // arrival, best = the seller the verdict names.
-const TERMINAL = new Set(['complete', 'partial', 'failed']);
+const TERMINAL = new Set(['complete', 'partial', 'failed', 'cancelled']);
 const STANDARD = new Set(['standard', 'standard_via_aggregator']);
 
 interface Offer {
