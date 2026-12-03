@@ -34,7 +34,9 @@ export default function Page() {
             </p>
           </div>
           <h1 className="enter">
-            <span className="wordmark ink">Sourcery</span>
+            <span className="wordmark ink" data-mark>
+              Sourcery
+            </span>
           </h1>
           <a
             className="hero-credit label enter"
