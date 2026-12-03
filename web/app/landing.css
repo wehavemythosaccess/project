@@ -1203,11 +1203,13 @@
   background: rgba(127, 127, 127, 0.15);
 }
 
-.site-dashboard img {
+.site-dashboard img,
+.site-dashboard svg {
   width: 26px;
   height: 26px;
   border-radius: 50%;
   object-fit: cover;
+  flex: none;
 }
 
 /* ---- Supplier side ------------------------------------------------------ */

@@ -42,13 +42,19 @@ export default function SiteHeader() {
       <a href={isSignedIn ? "/account" : "/sign-in"} className="site-account">
         {isSignedIn ? "My orders" : "Sign in"}
       </a>
-      {isSignedIn && (
-        <a href="/dashboard" className="site-dashboard">
-          {/* eslint-disable-next-line @next/next/no-img-element -- Clerk-hosted avatar, tiny */}
-          <img src={user.imageUrl} alt="" width={24} height={24} />
-          Dashboard
-        </a>
-      )}
+      <a href="/dashboard" className="site-dashboard">
+        {isSignedIn ? (
+          // eslint-disable-next-line @next/next/no-img-element -- Clerk-hosted avatar, tiny
+          <img src={user.imageUrl} alt="" width={26} height={26} />
+        ) : (
+          <svg viewBox="0 0 24 24" width={26} height={26} aria-hidden="true">
+            <circle cx="12" cy="12" r="12" fill="currentColor" opacity="0.2" />
+            <circle cx="12" cy="9.5" r="4" fill="currentColor" />
+            <path d="M4.5 19.5a8.5 8.5 0 0 1 15 0" fill="currentColor" />
+          </svg>
+        )}
+        Dashboard
+      </a>
       <a href="#demo" className="site-cta">
         Try the demo
       </a>
