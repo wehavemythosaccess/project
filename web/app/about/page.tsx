@@ -7,9 +7,9 @@ export const metadata = { title: "Sourcery · About us" };
 
 // Who built it: what each of us studies, GitHub handle and LinkedIn profile name.
 const TEAM: { name: string; study: string; github: string; linkedin: string }[] = [
-  { name: "Rufus Spyra", study: "ETH Zurich", github: "strau0106", linkedin: "rufus-spyra-37a764361" },
-  { name: "Severin Weder", study: "ETH Zurich", github: "seweder", linkedin: "severin-weder" },
-  { name: "Lorin Urbantat", study: "MSc, ETH Zurich", github: "Bruol", linkedin: "bruol" },
+  { name: "Rufus Spyra", study: "Electrical Engineering, ETH Zurich", github: "strau0106", linkedin: "rufus-spyra-37a764361" },
+  { name: "Severin Weder", study: "Mechanical Engineering, ETH Zurich", github: "seweder", linkedin: "severin-weder" },
+  { name: "Lorin Urbantat", study: "Computer Science, ETH Zurich", github: "Bruol", linkedin: "bruol" },
   { name: "Ryan Fuchs", study: "Computer Science, ETH Zurich", github: "ryanfuchs", linkedin: "ryan-neil-fuchs" },
 ];
 
