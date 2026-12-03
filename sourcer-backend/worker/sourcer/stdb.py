@@ -203,18 +203,14 @@ class RunQueue:
             raise
         return True
 
-    def create_run(self, run_id, bom_name, lines, build_qty, destination):
-        """Queue a run from the CLI (same reducer the frontend uses, with parsed lines)."""
-        rows = []
-        for i, ln in enumerate(lines, 1):
-            rd = ln.get("description")
-            rp = ln.get("ref_price_usd")
-            rows.append({"line_id": int(ln.get("line_id") or i), "mpn": str(ln["mpn"]),
-                         "qty_per_board": int(ln.get("qty_per_board") or 1),
-                         "description": opt(None if rd is None else str(rd)),
-                         "ref_price_usd": opt(None if rp is None else float(rp))})
-        self.s.call("request_run", {"run_id": run_id, "bom_name": bom_name, "lines": rows,
-                                    "build_qty": int(build_qty), "destination": str(destination)})
+    def create_run(self, run_id, bom_name, n_lines, build_qty, destination, shards, note=""):
+        """Create a run directly in status `running` (CLI `run`; the module's create_run reducer).
+        Idempotent for the same shard labels, so a restart resumes. Serve mode uses claim() instead."""
+        specs = [{"label": s["label"], "key_label": s["key_label"],
+                  "line_ids": [int(x) for x in s["line_ids"]]} for s in shards]
+        self.s.call("create_run", {"run_id": run_id, "bom_name": bom_name, "n_lines": int(n_lines),
+                                   "build_qty": int(build_qty), "destination": str(destination),
+                                   "shards": specs, "note": str(note)})
 
 
 class RunWriter:
@@ -227,7 +223,7 @@ class RunWriter:
     # reducers that take the stage as an argument
     STAGE_ARG = ("ingest_offers", "ingest_verdicts")
     # announced with begin(), closed with done(); no rows
-    INTERMEDIATE = ("S1A", "S2", "S3R", "S3BR", "S5S", "S5P", "S5X", "S6C", "S6R", "T0")
+    INTERMEDIATE = ("S1A", "S2", "S3R", "S3BR", "S5S", "S5P", "S5X", "S6C", "S6R", "S8R", "T0")
 
     def __init__(self, stdb, run_id, shard, key_label):
         self.s, self.run_id, self.shard, self.key_label = stdb, run_id, shard, key_label

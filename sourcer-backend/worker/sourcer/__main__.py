@@ -79,8 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     from .stdb import RunQueue
     run_id = args.run_id or time.strftime("run-%Y%m%d-%H%M%S", time.gmtime())
     name = args.name or Path(args.bom).stem
-    shards = pipeline.make_shards(lines, pool.labels)
-    RunQueue(stdb).create_run(run_id, name, len(lines), shards, cfg.build_qty, cfg.destination)
+    shards = pipeline.make_shards(lines, pool.labels, cfg.max_shards)
+    RunQueue(stdb).create_run(run_id, name, len(lines), cfg.build_qty, cfg.destination, shards, "cli")
     log.info("run %s: %d lines, %d shards", run_id, len(lines), len(shards))
     try:
         failed = pipeline.run(run_id, lines, pool, stdb, cfg)
