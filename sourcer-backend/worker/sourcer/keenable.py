@@ -169,7 +169,10 @@ class KeenableClient:
             return None, sid
         if ctype.startswith("text/event-stream"):
             msgs = []
-            for ln in raw.splitlines():
+            # Split on \n only: str.splitlines() also breaks on U+2028, U+0085 and similar characters,
+            # which occur unescaped inside page text and would cut the JSON line in two.
+            for ln in raw.split("\n"):
+                ln = ln.rstrip("\r")
                 if ln.startswith("data:") and ln[5:].strip():
                     try:
                         msgs.append(json.loads(ln[5:]))
