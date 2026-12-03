@@ -842,6 +842,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
             hover={hover}
             art={name === SAMPLE_NAME ? SAMPLE_ART : uploadArt}
             paused={!inView}
+            entrance={live ? "drop" : "calm"}
           />
         ) : (
           <div className="dropzone">
