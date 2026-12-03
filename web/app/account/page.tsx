@@ -62,7 +62,7 @@ export default function AccountPage() {
           </span>
           Sourcery
         </Link>
-        <Link className="btn" href="/#demo">
+        <Link className="btn" href="/dashboard/order">
           New order
         </Link>
         <UserButton />
@@ -88,7 +88,7 @@ export default function AccountPage() {
                 {orders.length === 0 ? (
                   <div className="account-empty">
                     <p className="muted">No orders yet. Load a board in the demo and place your first one.</p>
-                    <Link className="btn" href="/#demo">
+                    <Link className="btn" href="/dashboard/order">
                       Order a board
                     </Link>
                   </div>
