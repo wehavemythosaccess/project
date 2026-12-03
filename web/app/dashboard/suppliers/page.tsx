@@ -1,10 +1,38 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import SupplierReport from "@/components/dashboard/SupplierReport";
 import { useDashboard } from "@/components/dashboard/store";
 import { BarList, Card, PageHead, eur, pct } from "@/components/dashboard/ui";
+import "./report.css";
 
 export default function Suppliers() {
   const { stats, settings } = useDashboard();
+  // The open report lives in the URL hash (#LCSC), so a report can be linked and Back closes it.
+  const [open, setOpen] = useState("");
+  useEffect(() => {
+    const read = () => setOpen(decodeURIComponent(window.location.hash.slice(1)));
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  const show = (supplier: string) => {
+    window.location.hash = encodeURIComponent(supplier);
+    window.scrollTo({ top: 0 });
+  };
+
+  if (open) {
+    return (
+      <SupplierReport
+        supplier={open}
+        onClose={() => {
+          history.pushState(null, "", window.location.pathname);
+          setOpen("");
+        }}
+      />
+    );
+  }
+
   return (
     <>
       <PageHead title="Suppliers" note={`On-time target: ${settings.onTimeTarget}% of lines`} />
@@ -20,7 +48,7 @@ export default function Suppliers() {
           }))}
         />
       </Card>
-      <Card title="Performance">
+      <Card title="Performance" note="Open a supplier for the consulting report">
         <div className="table-scroll">
           <table>
             <thead>
@@ -35,11 +63,12 @@ export default function Suppliers() {
                 <th className="num">Rescued</th>
                 <th className="num">Rescue cost</th>
                 <th className="num">Spend</th>
+                <th />
               </tr>
             </thead>
             <tbody>
               {stats.map((s) => (
-                <tr key={s.supplier}>
+                <tr key={s.supplier} className="clickable" onClick={() => show(s.supplier)}>
                   <td>
                     <strong>{s.supplier}</strong>
                   </td>
@@ -52,6 +81,11 @@ export default function Suppliers() {
                   <td className="num">{s.rescuedLines}</td>
                   <td className="num">{eur(s.rescueSpend)}</td>
                   <td className="num">{eur(s.spend)}</td>
+                  <td>
+                    <button className="link" onClick={() => show(s.supplier)}>
+                      Open report
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
