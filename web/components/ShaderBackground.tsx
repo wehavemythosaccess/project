@@ -116,7 +116,7 @@ export default function ShaderBackground() {
 
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const inks = [...document.querySelectorAll<HTMLElement>(".ink")];
-    // Painted in place of the first letter of an `ink` element that has `data-mark`.
+    // Painted left of the text of an `ink` element that has `data-mark`.
     const mark = new Image();
     mark.onload = () => redraw();
     mark.src = "/brand/mark.svg";
@@ -170,13 +170,13 @@ export default function ShaderBackground() {
           textCtx.fillText(label, centre, baseline);
           continue;
         }
-        // The brand mark stands in for the first letter, as tall as a capital.
-        // It is wider than that letter, so the line shrinks to its old width.
-        const rest = label.slice(1);
+        // The brand mark sits left of the word, as tall as a capital.
+        // Mark and word together shrink to the width the word had alone.
+        const rest = label;
         const height = textCtx.measureText("H").actualBoundingBoxAscent;
         const width = (height * mark.naturalWidth) / mark.naturalHeight;
-        const gap = height * 0.1;
-        const total = width + gap + textCtx.measureText(rest).width;
+        const gap = height * 0.22;
+        const total = width + gap + metrics.width;
         const fit = Math.min(1, metrics.width / total);
         textCtx.save();
         textCtx.translate(centre, baseline);

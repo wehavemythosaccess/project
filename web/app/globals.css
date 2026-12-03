@@ -208,20 +208,21 @@ ul {
   text-align: center;
 }
 
-/* Hackathon credit, bottom right of the hero */
+/* Hackathon credit, centred under the wordmark */
 .hero-credit {
   position: absolute;
-  right: var(--pad);
+  left: 50%;
   bottom: calc(var(--pad) + 3rem);
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
   gap: 0.6rem;
 }
 
 .hero-credit img {
   display: block;
-  width: clamp(170px, 20vw, 300px);
+  width: clamp(160px, 18vw, 260px);
   height: auto;
   transition: transform 0.3s ease;
 }
