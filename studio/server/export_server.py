@@ -1,7 +1,9 @@
 """kicad-cli as a service: POST a .kicad_pcb (or a .zip of the project) and get a GLB back.
 
   GET  /health                     -> 200 ok
-  POST /export?copper=pads|tracks|full|none
+  POST /export?copper=pads|tracks|full|none[&slim=1]
+       slim=1: board body and parts only (no copper, mask or silkscreen), node "Board" for the
+               body, quantized and meshopt-compressed. About 1 MB instead of 14 MB, for the web.
        body: raw .kicad_pcb, or a zip whose first .kicad_pcb is the board
              (its folder is ${KIPRJMOD}, so project-local 3D models resolve)
        -> model/gltf-binary
@@ -18,6 +20,7 @@ CACHE = os.environ.get("CACHE_DIR", "/data/glb-cache")
 MAX_BODY = int(os.environ.get("MAX_BODY_MB", "100")) << 20
 MAX_UNZIPPED = 600 << 20
 TIMEOUT = int(os.environ.get("EXPORT_TIMEOUT", "170"))
+SLIM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "slim_glb.mjs")
 COPPER = {
     "pads": ["--include-pads"],
     "tracks": ["--include-pads", "--include-tracks"],
@@ -33,7 +36,7 @@ def rewrite_models(pcb: str, prjmod: str) -> str:
     return re.sub(r'(\(model\s+"[^"]*)\.wrl"', r'\1.step"', pcb)
 
 
-def export(body: bytes, copper: str) -> bytes:
+def export(body: bytes, copper: str, slim: bool) -> bytes:
     with tempfile.TemporaryDirectory() as tmp:
         if body[:2] == b"PK":
             with zipfile.ZipFile(io.BytesIO(body)) as z:
@@ -54,11 +57,17 @@ def export(body: bytes, copper: str) -> bytes:
         board = os.path.join(prjmod, "_export.kicad_pcb")
         open(board, "w", encoding="utf-8").write(rewrite_models(text, prjmod))
         out = os.path.join(tmp, "board.glb")
-        cmd = ["kicad-cli", "pcb", "export", "glb", "-f", *COPPER[copper],
-               "--include-silkscreen", "--include-soldermask", "-o", out, board]
+        layers = [] if slim else [*COPPER[copper], "--include-silkscreen", "--include-soldermask"]
+        cmd = ["kicad-cli", "pcb", "export", "glb", "-f", *layers, "-o", out, board]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT)
         if r.returncode or not os.path.exists(out):
             raise RuntimeError((r.stderr or r.stdout)[-2000:])
+        if slim:
+            small = os.path.join(tmp, "board.slim.glb")
+            r = subprocess.run(["node", SLIM, out, small], capture_output=True, text=True, timeout=TIMEOUT)
+            if r.returncode:
+                raise RuntimeError("slim: " + (r.stderr or r.stdout)[-2000:])
+            out = small
         return open(out, "rb").read()
 
 
@@ -114,16 +123,18 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path != "/export":
             return self._json(404, {"error": "not found"})
-        copper = parse_qs(url.query).get("copper", ["pads"])[0]
+        query = parse_qs(url.query)
+        copper = query.get("copper", ["pads"])[0]
+        slim = query.get("slim", ["0"])[0] in ("1", "true")
         if copper not in COPPER:
             return self._json(400, {"error": f"copper must be one of {sorted(COPPER)}"})
         n = int(self.headers.get("Content-Length") or 0)
         if not 0 < n <= MAX_BODY:
             return self._json(413 if n else 400, {"error": f"send 1 byte to {MAX_BODY >> 20} MB"})
         body = self.rfile.read(n)
-        key = hashlib.sha256(body + copper.encode() + KICAD_VERSION.encode()).hexdigest()
+        key = hashlib.sha256(body + copper.encode() + (b"slim" if slim else b"") + KICAD_VERSION.encode()).hexdigest()
         try:
-            glb, hit = cached(key, lambda: export(body, copper))
+            glb, hit = cached(key, lambda: export(body, copper, slim))
         except (ValueError, zipfile.BadZipFile) as e:
             return self._json(400, {"error": str(e)})
         except subprocess.TimeoutExpired:

@@ -45,6 +45,8 @@ The server tells the two formats apart by content (a zip starts with `PK`). Any 
 
 Sizes are for the uDriver board.
 
+**Query `slim=1`** (for web pages): only the board body and the parts, quantized and meshopt-compressed. `copper` is ignored. The body is the node named `Board`; each part is still a node named by its reference designator. The uDriver comes out at 0.9 MB instead of 14 MB, which also fits a Vercel function's 4.5 MB response limit. Load it with a meshopt-aware loader: drei's `useGLTF` decodes it by default, and with plain three.js you call `GLTFLoader.setMeshoptDecoder(MeshoptDecoder)` from `three/addons/libs/meshopt_decoder.module.js`.
+
 **Limits:**
 - Body up to 100 MB; a zip may unpack to at most 600 MB.
 - An export must finish within 170 s. The uDriver takes about 8–11 s.
