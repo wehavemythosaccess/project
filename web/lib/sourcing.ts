@@ -84,14 +84,18 @@ const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 3600) *
  * whose rows arrive over a SpacetimeDB subscription; those lines come back with
  * `source: "live"`, and again when later offers change their plans. Lines without a value, and
  * any line the run cannot price in time, get simulated offers. Without it everything is simulated.
+ *
+ * Unless `options.live` is true, the sourcing backend is never contacted and every line gets
+ * simulated offers, as when it is not configured.
  */
 export async function* sourceBom(
   lines: BomLine[],
   signal?: AbortSignal,
+  options?: { live?: boolean },
 ): AsyncGenerator<SourcedItem> {
   const mock = (line: BomLine): SourcedItem => ({ lineId: line.id, offers: mockOffers(line) });
 
-  const live = sourcerConfigured ? pickLiveLines(lines) : [];
+  const live = options?.live && sourcerConfigured ? pickLiveLines(lines) : [];
   for (const line of lines) {
     if (live.includes(line)) continue;
     await sleep(MOCK_DELAY_MS);

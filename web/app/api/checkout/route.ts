@@ -26,12 +26,16 @@ import { createCart, findByMpns, mpnKey, MouserError, searchableMpn, type CartIt
 //       Demo flow with mocked client-side prices. Nothing is ordered at a supplier.
 // Both shapes take an optional `orderId` (the order in the sourcing database, [A-Za-z0-9_-]{1,64});
 // it goes into the Creem metadata so the webhook can report the order's status.
+// Both shapes take an optional `returnPath`, where Creem's success redirect lands: "/" (the
+// default) or "/dashboard/order". Any other value is ignored and means "/".
 
 const MAX_ITEMS = 200;
 /** Mouser order numbers look like "595-DRV8353SRTAT": a 2-4 digit prefix, a dash, no spaces. */
 const MOUSER_PN = /^\d{2,4}-\S{1,56}$/;
 /** Order id in the sourcing database, e.g. "SO-D123456". */
 const ORDER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** Pages Creem may redirect to after payment. */
+const RETURN_PATHS = ["/", "/dashboard/order"];
 const MARGIN =Math.max(0, Number(process.env.MNEMOS_MARGIN_PCT) || 0) / 100;
 
 interface Lookup {
@@ -146,7 +150,7 @@ export async function POST(request: Request) {
       lines: Number(body?.lines) || 0,
       mode: String(body?.mode ?? ""),
       promoCode: typeof body?.promoCode === "string" ? body.promoCode : undefined,
-      successUrl: new URL("/", request.url).toString(),
+      successUrl: new URL(RETURN_PATHS.includes(body?.returnPath) ? body.returnPath : "/", request.url).toString(),
       metadata,
     });
     return Response.json({ ...checkout, amountCents, cartKey: metadata?.cartKey ?? null });

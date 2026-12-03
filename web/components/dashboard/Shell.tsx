@@ -26,6 +26,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     title: "Workspace",
     items: [
       ["Overview", "/dashboard", "overview"],
+      ["New order", "/dashboard/order", "orders"],
       ["Orders", "/dashboard/orders", "orders"],
       ["Tracking", "/dashboard/tracking", "tracking"],
       ["Customers", "/dashboard/customers", "customers"],
@@ -99,7 +100,7 @@ function Frame({ children }: { children: React.ReactNode }) {
           <kbd>⌘K</kbd>
         </label>
         <span className="tag off top-note">Sample data · no login yet</span>
-        <Link className="btn" href="/#demo">
+        <Link className="btn" href="/dashboard/order">
           New order
         </Link>
       </header>

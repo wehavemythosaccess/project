@@ -59,7 +59,7 @@ const dateIn = (today: number, days: number) =>
     new Date(today + days * 86_400_000),
   );
 
-export default function Demo() {
+export default function Demo({ live = false }: { live?: boolean }) {
   const [name, setName] = useState("");
   const [placements, setPlacements] = useState<Placement[]>([]);
   const [sourced, setSourced] = useState<Record<string, SourcedItem>>({});
@@ -96,12 +96,12 @@ export default function Demo() {
     setPayment("none");
     setToday(Date.now());
     setPhase("sourcing");
-    for await (const item of sourceBom(toBom(parts), controller.signal)) {
+    for await (const item of sourceBom(toBom(parts), controller.signal, { live })) {
       if (controller.signal.aborted) return;
       setSourced((prev) => ({ ...prev, [item.lineId]: item }));
     }
     if (!controller.signal.aborted) setPhase("ready");
-  }, []);
+  }, [live]);
 
   // Signed-in customers get their boards and orders saved to their account.
   useAccountSync({ name, placements, lines, sourced, phase, mode, today, paid: payment === "paid", open: start });
@@ -156,7 +156,7 @@ export default function Demo() {
     const params = new URLSearchParams(window.location.search);
     if (!params.has("checkout_id")) return;
     const saved = sessionStorage.getItem(STORE_KEY);
-    window.history.replaceState(null, "", window.location.pathname + "#demo");
+    window.history.replaceState(null, "", window.location.pathname + (live ? "" : "#demo"));
     if (!saved) return;
     // Two checkouts lead back here: the order itself and the monitoring plan.
     const fromPlan = params.get("request_id")?.startsWith("plan-") ?? false;
@@ -185,7 +185,7 @@ export default function Demo() {
         }
         const paidOrder = fromPlan ? earlier : returned;
         // The webhook reports this too; a repeated "paid" is a no-op in the sourcing database.
-        if (!fromPlan) setOrderStatus(orderIdFor(JSON.parse(saved).today), "paid", params.get("checkout_id") ?? "", "");
+        if (live && !fromPlan) setOrderStatus(orderIdFor(JSON.parse(saved).today), "paid", params.get("checkout_id") ?? "", "");
         if (query && paidOrder?.paid) {
           if (!fromPlan) sessionStorage.setItem(RECEIPT_KEY, query);
           setReceipt({
@@ -233,9 +233,10 @@ export default function Demo() {
   }, [phase, today, name, mode, lines, sourced, rescued]);
 
   // The first time the demo scrolls into view, it starts on the sample board by itself.
+  // Not in the real flow: loading a board there starts a paid sourcing run.
   const autoload = useRef<(() => void) | null>(null);
   autoload.current = () => {
-    if (placements.length > 0 || phase !== "idle") return;
+    if (live || placements.length > 0 || phase !== "idle") return;
     const query = new URLSearchParams(window.location.search);
     if (query.has("checkout_id") || query.has("board")) return;
     loadSample();
@@ -324,13 +325,14 @@ export default function Demo() {
         extra += offer.unitPrice * line.qty;
       }
     }
-    const priced = items.length
-      ? { items, extraCents: Math.round(extra * 100) }
-      : { amountCents: Math.round(current.total * 100) };
+    const priced =
+      live && items.length
+        ? { items, extraCents: Math.round(extra * 100) }
+        : { amountCents: Math.round(current.total * 100) };
     const orderId = orderIdFor(today);
     try {
       // Recorded in the sourcing database first (best-effort, never blocks the checkout).
-      await placeOrder({
+      if (live) await placeOrder({
         id: orderId,
         runId: Object.values(sourced).find((item) => item.source === "live" && item.runId)?.runId ?? "",
         board: name,
@@ -360,7 +362,7 @@ export default function Demo() {
           lines: lines.length,
           mode,
           promoCode: promo,
-          orderId,
+          ...(live ? { orderId, returnPath: "/dashboard/order" } : {}),
         }),
       });
       if (response.ok) {
@@ -374,7 +376,7 @@ export default function Demo() {
         return;
       }
       // Creem is not configured on this deployment: continue without payment.
-      setOrderStatus(orderId, "paid", "", "demo order");
+      if (live) setOrderStatus(orderId, "paid", "", "demo order");
       setPayment("demo");
       setPhase("ordered");
     } catch {

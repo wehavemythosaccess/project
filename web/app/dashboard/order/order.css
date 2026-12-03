@@ -1,0 +1,37 @@
+/* The landing demo inside the control center. Its look stays in landing.css; these rules
+   undo the landing page's sheet effects and the dashboard's own button and table rules
+   (dashboard.css, scoped under .app), which would otherwise cut into the demo. */
+
+.app .order-demo {
+  margin-top: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+  z-index: auto;
+}
+
+.app .order-demo .demo {
+  margin-top: 0;
+  height: clamp(540px, calc(100vh - 232px), 860px);
+}
+
+@media (max-width: 900px) {
+  .app .order-demo .demo {
+    height: auto;
+  }
+}
+
+/* dashboard.css gives .app .btn a 32px height and a 1px accent border, and a muted disabled colour */
+.app .order-demo .demo .btn {
+  height: auto;
+  border: 0;
+  color: #fff;
+}
+
+/* dashboard.css draws its own cell hairlines and top alignment */
+.app .order-demo .demo th,
+.app .order-demo .demo td {
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
