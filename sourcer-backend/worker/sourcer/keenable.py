@@ -1,0 +1,227 @@
+"""Client for the Keenable SELECT MCP server (JSON-RPC over HTTP, one session per query)."""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import socket
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from typing import Any, Iterator
+
+from .keys import KeyRef
+
+URL = "https://select.keenable.ai/mcp"
+PROTOCOL_VERSION = "2025-06-18"
+MAX_RETRIES = 5
+MAX_WAIT_S = 120
+MIN_PAGE = 10
+
+log = logging.getLogger("sourcer.keenable")
+
+_RS_ID = re.compile(r"\br[0-9a-f]{11}\b")
+
+
+@dataclass
+class SelectResult:
+    result_set_id: str
+    total_rows: int | None
+    columns: list[str]
+    rows: list[dict] | None
+    preview_only: bool
+    notes: list[str]
+    duration_ms: int
+    side_result_sets: list[str] = field(default_factory=list)
+
+
+class KeenableError(Exception):
+    def __init__(self, message: str, status: int | None = None, retryable: bool = False):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+        self.retryable = retryable
+
+    def __str__(self) -> str:
+        return self.message
+
+
+def _is_timeout(e: BaseException) -> bool:
+    if isinstance(e, (socket.timeout, TimeoutError)):
+        return True
+    return isinstance(e, urllib.error.URLError) and isinstance(e.reason, (socket.timeout, TimeoutError))
+
+
+def _error_text(msg: dict) -> str:
+    err = msg.get("error")
+    if err is not None:
+        text = err.get("message") if isinstance(err, dict) else str(err)
+        return str(text or json.dumps(err))[:3000]
+    parts = [c.get("text", "") for c in (msg.get("result") or {}).get("content", [])
+             if isinstance(c, dict) and c.get("type") == "text"]
+    return ("\n".join(p for p in parts if p) or "query failed")[:3000]
+
+
+def parse_response(msg: dict, duration_ms: int = 0) -> SelectResult:
+    """Turn a tools/call JSON-RPC response into a SelectResult; raise KeenableError on failure."""
+    if not isinstance(msg, dict) or "raw" in msg and "result" not in msg and "error" not in msg:
+        raise KeenableError("unexpected response from Keenable (no matching message)", retryable=False)
+    result = msg.get("result") or {}
+    if "error" in msg or result.get("isError"):
+        raise KeenableError(_error_text(msg), retryable=False)
+    meta = (result.get("_meta") or {}).get("webql_result")
+    if not meta or not meta.get("result_set_id"):
+        raise KeenableError("Keenable response has no result set", retryable=False)
+    rsid = meta["result_set_id"]
+    notes = [n.get("text", "") if isinstance(n, dict) else str(n) for n in meta.get("notes") or []]
+    side: list[str] = []
+    for t in notes:
+        for m in _RS_ID.findall(t):
+            if m != rsid and m not in side:
+                side.append(m)
+    full = "rows" in meta
+    columns = meta.get("columns") or []
+    columns = [c.get("name", c) if isinstance(c, dict) else c for c in columns]
+    return SelectResult(
+        result_set_id=rsid, total_rows=meta.get("total_rows"), columns=columns,
+        rows=meta["rows"] if full else None, preview_only=not full, notes=notes,
+        duration_ms=duration_ms, side_result_sets=side)
+
+
+class KeenableClient:
+    def __init__(self, key: KeyRef, timeout_s: int = 400):
+        self._key = key
+        self.label = key.label
+        self.timeout_s = timeout_s
+
+    def __repr__(self) -> str:
+        return f"KeenableClient(label={self.label!r})"
+
+    # -- wire ---------------------------------------------------------------
+    def _rpc(self, method: str, params: dict | None, id_: int | None, sid: str | None) -> tuple[Any, str | None]:
+        body: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            body["params"] = params
+        if id_ is not None:
+            body["id"] = id_
+        headers = {"Content-Type": "application/json",
+                   "Accept": "application/json, text/event-stream",
+                   "X-API-Key": self._key.secret}
+        if sid:
+            headers["Mcp-Session-Id"] = sid
+        req = urllib.request.Request(URL, data=json.dumps(body).encode(), headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=self.timeout_s) as r:
+            sid = r.headers.get("Mcp-Session-Id") or sid
+            raw = r.read().decode("utf-8", "replace")
+            ctype = r.headers.get("Content-Type", "")
+        if id_ is None:
+            return None, sid
+        if ctype.startswith("text/event-stream"):
+            msgs = []
+            for ln in raw.splitlines():
+                if ln.startswith("data:") and ln[5:].strip():
+                    try:
+                        msgs.append(json.loads(ln[5:]))
+                    except ValueError:
+                        continue
+            msgs = [m for m in msgs if isinstance(m, dict) and m.get("id") == id_]
+            return (msgs[-1] if msgs else {"raw": raw[:2000]}), sid
+        try:
+            return json.loads(raw), sid
+        except ValueError:
+            raise KeenableError("Keenable returned a non-JSON response", retryable=True) from None
+
+    def _attempt(self, sql: str) -> dict:
+        _, sid = self._rpc("initialize", {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                                          "clientInfo": {"name": "sourcer", "version": "1.0"}}, 1, None)
+        self._rpc("notifications/initialized", None, None, sid)
+        msg, _ = self._rpc("tools/call", {"name": "select",
+                                          "arguments": {"query": sql, "show_preview": False}}, 3, sid)
+        return msg
+
+    # -- public -------------------------------------------------------------
+    def select(self, sql: str) -> SelectResult:
+        t0 = time.monotonic()
+        retries = 0
+        timeouts = 0
+        while True:
+            try:
+                msg = self._attempt(sql)
+                break
+            except urllib.error.HTTPError as e:
+                code = e.code
+                try:
+                    e.read()
+                except Exception:
+                    pass
+                if code in (429, 503):
+                    if retries >= MAX_RETRIES:
+                        raise KeenableError(f"Keenable HTTP {code} after {MAX_RETRIES} retries",
+                                            status=code, retryable=True) from None
+                    retries += 1
+                    ra = e.headers.get("Retry-After") if e.headers else None
+                    try:
+                        wait = int(ra) if ra else 20 * retries
+                    except ValueError:
+                        wait = 20 * retries
+                    wait = max(0, min(wait, MAX_WAIT_S))
+                    log.warning("key=%s HTTP %s, retry %d in %ds", self.label, code, retries, wait)
+                    time.sleep(wait)
+                    continue
+                if code in (401, 403):
+                    raise KeenableError(f"Keenable rejected the key ({code}): unauthorized",
+                                        status=code, retryable=False) from None
+                if code == 402:
+                    raise KeenableError("Keenable key is out of credits (402)",
+                                        status=code, retryable=False) from None
+                raise KeenableError(f"Keenable HTTP error {code}", status=code,
+                                    retryable=code >= 500) from None
+            except KeenableError:
+                raise
+            except (OSError, urllib.error.URLError) as e:
+                if _is_timeout(e):
+                    timeouts += 1
+                    log.warning("key=%s timeout after %ss (%d)", self.label, self.timeout_s, timeouts)
+                    if timeouts >= 2:
+                        raise KeenableError(f"Keenable query timed out twice (timeout {self.timeout_s}s)",
+                                            retryable=True) from None
+                    continue
+                raise KeenableError(f"Keenable connection error: {type(e).__name__}",
+                                    retryable=True) from None
+        ms = int((time.monotonic() - t0) * 1000)
+        try:
+            res = parse_response(msg, ms)
+        except KeenableError as e:
+            log.warning("key=%s query failed after %dms: %s", self.label, ms, e.message[:200])
+            raise
+        log.info("key=%s duration_ms=%d result_set=%s rows=%s", self.label, ms,
+                 res.result_set_id, res.total_rows)
+        return res
+
+    def fetch_all(self, result_set_id: str, order_by: str, page: int = 200
+                  ) -> Iterator[tuple[int, list[dict], str]]:
+        offset = 0
+        while True:
+            res = None
+            while True:
+                sql = (f"SELECT * FROM (SELECT *, row_number() OVER (ORDER BY {order_by}) AS rn "
+                       f"FROM {result_set_id}) ORDER BY rn LIMIT {page} OFFSET {offset}")
+                res = self.select(sql)
+                if not res.preview_only:
+                    break
+                if page <= MIN_PAGE:
+                    raise KeenableError(
+                        f"result set {result_set_id} page at offset {offset} is preview-only "
+                        f"even with page size {page}", retryable=False)
+                page = max(MIN_PAGE, page // 2)
+                log.info("key=%s page preview-only, halving page size to %d", self.label, page)
+            rows = res.rows or []
+            if not rows:
+                return
+            for r in rows:
+                r.pop("rn", None)
+            yield offset, rows, res.result_set_id
+            offset += len(rows)
+            if len(rows) < page:
+                return
