@@ -1112,8 +1112,8 @@
   right: 16px;
   bottom: 16px;
   display: grid;
-  grid-template-columns: auto auto 1fr;
-  align-items: baseline;
+  grid-template-columns: auto auto auto 1fr;
+  align-items: center;
   gap: 4px 8px;
   padding: 12px 14px;
   border-radius: 10px;
@@ -1135,12 +1135,34 @@
   font-weight: 600;
 }
 
+/* Partner logos are drawn for light backgrounds, so they sit on a small white chip. */
+.partner-logo {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.partner-logo img {
+  display: block;
+  width: auto;
+  height: 16px;
+}
+
 .partner span:last-child {
   grid-column: 1 / -1;
 }
 
 .who b {
   font-weight: 500;
+}
+
+.who b img {
+  display: inline-block;
+  width: auto;
+  height: 12px;
+  vertical-align: -1px;
 }
 
 .how-steps li.on .who b {

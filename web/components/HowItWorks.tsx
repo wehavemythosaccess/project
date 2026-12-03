@@ -7,7 +7,14 @@ interface Step {
   who: "You" | "Sourcery";
   text: string;
   /** The partner whose service does this step, and what it does there. */
-  partner?: { name: string; does: string; href: string };
+  partner?: {
+    name: string;
+    does: string;
+    href: string;
+    logo: string;
+    /** The logo spells the name, so it replaces the written name instead of sitting next to it. */
+    wordmark?: boolean;
+  };
   /** Example screen shown next to the step. */
   card: { kicker: string; title: string; tag: string; rows: [string, string][]; action?: string };
 }
@@ -17,6 +24,13 @@ const STEPS: Step[] = [
     title: "Upload",
     who: "You",
     text: "Drop a board export: a placement file or a zip from your CAD tool. Any KiCad project works.",
+    partner: {
+      name: "Verda",
+      does: "runs the servers that build the 3D model of your board and do the sourcing.",
+      href: "https://verda.com",
+      logo: "/partners/verda.svg",
+      wordmark: true,
+    },
     card: {
       kicker: "Board upload",
       title: "udriver-v3.zip",
@@ -37,6 +51,7 @@ const STEPS: Step[] = [
       name: "Keenable",
       does: "searches the web and reads the seller pages for each part: stock, price breaks and delivery dates.",
       href: "https://keenable.ai",
+      logo: "/partners/keenable.png",
     },
     card: {
       kicker: "Sourcing",
@@ -72,6 +87,8 @@ const STEPS: Step[] = [
       name: "Creem",
       does: "runs the checkout: one payment covers every part and every supplier on the board.",
       href: "https://www.creem.io",
+      logo: "/partners/creem.svg",
+      wordmark: true,
     },
     card: {
       kicker: "Checkout",
@@ -137,7 +154,10 @@ export default function HowItWorks() {
             {partner && (
               <a className="partner" href={partner.href} target="_blank" rel="noreferrer">
                 <span>Powered by</span>
-                <strong>{partner.name}</strong>
+                <span className="partner-logo">
+                  <img src={partner.logo} alt={partner.wordmark ? partner.name : ""} height={16} />
+                </span>
+                {partner.wordmark ? <span /> : <strong>{partner.name}</strong>}
                 <span>{partner.name} {partner.does}</span>
               </a>
             )}
@@ -156,7 +176,13 @@ export default function HowItWorks() {
                   </span>
                   <span className={`who${step.who === "You" ? " you" : ""}`}>
                     {step.who}
-                    {step.partner && <b> + {step.partner.name}</b>}
+                    {step.partner && (
+                      <b>
+                        {" + "}
+                        <img src={step.partner.logo} alt={step.partner.wordmark ? step.partner.name : ""} height={12} />
+                        {!step.partner.wordmark && ` ${step.partner.name}`}
+                      </b>
+                    )}
                   </span>
                 </button>
               </li>
