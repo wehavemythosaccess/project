@@ -28,9 +28,9 @@ LEFT JOIN (
   SELECT
     line_id,
     url,
-    arg_min(fresh_stock_n, fresh_unit_price IS NULL) AS fresh_stock_n,
-    arg_min(fresh_unit_price, fresh_unit_price IS NULL) AS fresh_unit_price,
-    arg_min(fresh_evidence, fresh_unit_price IS NULL) AS fresh_evidence
+    arg_min(TRY_CAST(fresh_stock_n AS BIGINT), TRY_CAST(fresh_unit_price AS DOUBLE) IS NULL) AS fresh_stock_n,
+    arg_min(TRY_CAST(fresh_unit_price AS DOUBLE), TRY_CAST(fresh_unit_price AS DOUBLE) IS NULL) AS fresh_unit_price,
+    arg_min(fresh_evidence, TRY_CAST(fresh_unit_price AS DOUBLE) IS NULL) AS fresh_evidence
   FROM {{refresh_raw}}
   GROUP BY line_id, url
 ) AS r
