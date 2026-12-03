@@ -37,8 +37,9 @@ for `keenable.py`; delete it when `keenable.py` exists.
 |---|---|---|
 | `KEENABLE_API_KEYS` | comma-separated keys | – |
 | `KEENABLE_KEYS_FILE` | file with one key per line (used if the variable above is unset) | – |
-| `KEENABLE_MAX_PARALLEL_PER_KEY` | queries at once per key | `1` |
-| `KEENABLE_TIMEOUT_S` | client timeout per query | `400` |
+| `KEENABLE_MAX_PARALLEL_PER_KEY` | queries at once per key | `2` |
+| `KEENABLE_MIN_START_GAP_S` | seconds between two query starts on one key | `3` |
+| `KEENABLE_TIMEOUT_S` | client timeout per query (an abandoned query is still charged) | `600` |
 | `STDB_URL` | SpacetimeDB base URL | `http://127.0.0.1:3000` |
 | `STDB_DB` | database name | `sourcer` |
 | `STDB_TOKEN` | bearer token of the worker identity | – |
@@ -89,6 +90,10 @@ Rules every template follows (proven on the live service):
   Normalisation: `regexp_replace(upper(x), '[^A-Z0-9.]', '', 'g')` (the dot is kept).
 - Extracted field names never equal a carried column (`mpn`, `line_id`, `url`); use `AS o`.
 - Explicit `CAST` in every `UNION ALL` branch.
+- `SEM_*` calls only in the outermost SELECT or in subqueries nested in FROM, never
+  inside a join, a CTE, a WHERE subquery or a set operation. Extract first, join after.
+- Any key can read any other key's result sets, so seed, shard outputs and merges may
+  live on different keys.
 - Breadth over accuracy: do not drop uncertain rows. Add a value to the `flags` list.
   The only hard filter is "row is about a different part number".
 
@@ -160,6 +165,7 @@ class SelectResult:
     result_set_id: str; total_rows: int | None; columns: list[str]
     rows: list[dict] | None        # None when the server returned only a preview
     preview_only: bool; notes: list[str]; duration_ms: int
+    degraded: bool; skipped: int   # notes say some searches, fetches or extractions were skipped
     side_result_sets: list[str]    # ids named in notes ("... saved as result set rXXXX")
 class KeenableError(Exception): status: int | None; retryable: bool; message: str
 class KeenableClient:
@@ -208,7 +214,16 @@ listed in env `INGEST_IDENTITIES`): `claim_run`, `begin_query`, `ingest_seed`,
 `ingest_prelim`, `ingest_offers`, `ingest_verdicts`, `ingest_alternatives`,
 `ingest_checks`, `fail_query`, `finish_shard`, `rebuild_doc`. Reducers anyone may call:
 `request_run(run_id, bom_name, lines BomLineIn[], build_qty u32, destination string)`,
-which stores the lines and sets `run.status = 'queued'`; `delete_run` stays writer-only.
+which stores the lines and sets `run.status = 'queued'`; and
+`upload_bom_csv(run_id, bom_name, csv string, build_qty u32, destination string)`, which
+parses a CSV BOM inside the module (`module/src/csv.ts`) and then does the same.
+`delete_run` stays writer-only.
+
+Frontend flow: call `upload_bom_csv` with the file's text, subscribe to the tables
+filtered by that `run_id`, and render rows as they arrive. The worker (`serve`) sees the
+queued run, claims it with `claim_run`, reads `run_request_line` and starts the chain.
+CSV columns (header names matched loosely): part number (required), quantity,
+description, reference price, reference designators.
 
 - `claim_run(run_id, worker_id, shards ShardSpec[])` moves a queued run to `running` and
   creates the shards; it fails if the run is not `queued` (two workers cannot both win).

@@ -1,0 +1,389 @@
+{
+  "schema_version": "1.0",
+  "run": {
+    "run_id": "demo",
+    "bom_name": "uDriver v3 (excerpt)",
+    "status": "complete",
+    "build_qty": 10,
+    "destination": "FI",
+    "created_at": "2026-12-03T11:40:00Z",
+    "finished_at": "2026-12-03T11:52:31Z",
+    "cost_usd": 2.4,
+    "queries_ok": 24,
+    "shards": [
+      {
+        "label": "A",
+        "key_label": "k0",
+        "status": "done",
+        "line_ids": [
+          1
+        ]
+      },
+      {
+        "label": "B",
+        "key_label": "k1",
+        "status": "done",
+        "line_ids": [
+          2
+        ]
+      }
+    ]
+  },
+  "lines": [
+    {
+      "line_id": 1,
+      "mpn": "MAX17502FATB+T",
+      "qty_per_board": 1,
+      "need_qty": 10,
+      "description": "buck converter",
+      "ref_price_usd": null,
+      "identity": {
+        "orderable_mpn": "MAX17502FATB+T",
+        "manufacturer": "Analog Devices Inc./Maxim Integrated",
+        "package": "10-WFDFN Exposed Pad",
+        "function": "60V 1A synchronous step-down converter",
+        "lifecycle": "ACTIVE",
+        "lifecycle_sources": [
+          {
+            "url": "https://octopart.com/part/analog-devices/MAX17502FATB%2BT",
+            "raw": "Production",
+            "quote": "Lifecycle Status Production"
+          }
+        ],
+        "datasheet_url": null,
+        "product_url": null
+      },
+      "verdict": {
+        "verdict": "OK",
+        "need_qty": 10,
+        "total_standard_stock": 15402,
+        "best": {
+          "seller": "DigiKey",
+          "mpn": "MAX17502FATB+T",
+          "unit_price_usd": 3.038,
+          "ext_price_usd": 30.38,
+          "url": "https://www.digikey.com/en/products/detail/analog-devices-inc-maxim-integrated/MAX17502FATB-T/3829189"
+        },
+        "ref_price_usd": 3.038,
+        "price_ratio": 1.0,
+        "lead_weeks_min": 11,
+        "eta_standard_earliest": "2026-12-07",
+        "eta_overall_earliest": "2026-12-07",
+        "eta_standard_url": "https://www.digikey.com/en/products/detail/analog-devices-inc-maxim-integrated/MAX17502FATB-T/3829189",
+        "eta_overall_url": "https://www.digikey.com/en/products/detail/analog-devices-inc-maxim-integrated/MAX17502FATB-T/3829189",
+        "max_broker_stock": 4737,
+        "min_broker_usd": 1.45
+      },
+      "offers": [
+        {
+          "stage": "S3",
+          "seller": "DigiKey",
+          "seller_class": "standard",
+          "offered_mpn": "MAX17502FATB+T",
+          "stock": 15402,
+          "stock_raw": "15,402",
+          "moq": 1,
+          "currency": "USD",
+          "price_breaks": [
+            {
+              "qty": 1,
+              "price": 4.03
+            },
+            {
+              "qty": 10,
+              "price": 3.038
+            },
+            {
+              "qty": 100,
+              "price": 2.5174
+            }
+          ],
+          "unit_price_at_need": 3.038,
+          "order_qty": 10,
+          "packaging": "Cut Tape",
+          "date_code": null,
+          "condition": null,
+          "warranty_claim": null,
+          "delivery": {
+            "basis": "in_stock",
+            "eta_earliest": "2026-12-07",
+            "eta_latest": "2026-12-09",
+            "ships_from": "US",
+            "outside_eu": true,
+            "dispatch_days": 0,
+            "transit_days": 2,
+            "factory_lead_weeks": 11,
+            "next_incoming_date": null,
+            "next_incoming_qty": null,
+            "shipping_basis": "Germany profile applied to FI; dispatch 0 (default), transit 2 business days (DigiKey delivery page); no customs time, duty or VAT modelled"
+          },
+          "links": {
+            "source_url": "https://www.digikey.com/en/products/detail/analog-devices-inc-maxim-integrated/MAX17502FATB-T/3829189",
+            "buy_url": null,
+            "search_url": "https://www.digikey.com/en/products/result?keywords=MAX17502FATB%2BT"
+          },
+          "evidence": {
+            "stock": [
+              "In-Stock: 15,402"
+            ],
+            "price": [
+              "| 10 | $3.03800 | $30.38 |"
+            ]
+          },
+          "check": {
+            "status": "confirmed",
+            "fresh_stock": 15402,
+            "fresh_unit_price": 4.03,
+            "checked_at": "2026-12-03T11:44:10Z"
+          },
+          "flags": [],
+          "provenance": {
+            "query_key": "demo/A/S3/b0/a1",
+            "result_set_id": "r1a9c1f6778d",
+            "src": "digikey_fetch"
+          }
+        }
+      ],
+      "alternatives": [],
+      "progress": {
+        "S0": "done",
+        "S1": "done",
+        "S3": "done",
+        "S4": "done",
+        "S8": "done"
+      }
+    },
+    {
+      "line_id": 2,
+      "mpn": "CSD88599Q5DC",
+      "qty_per_board": 6,
+      "need_qty": 60,
+      "description": "power stage",
+      "ref_price_usd": null,
+      "identity": {
+        "orderable_mpn": "CSD88599Q5DC",
+        "manufacturer": "Texas Instruments",
+        "package": "VSON-CLIP (DMM), 22 pins",
+        "function": "60V half-bridge NexFET power block",
+        "lifecycle": "ACTIVE",
+        "lifecycle_sources": [
+          {
+            "url": "https://www.digikey.com/en/products/detail/texas-instruments/CSD88599Q5DC/7244175",
+            "raw": "Active",
+            "quote": "Part Status Active"
+          }
+        ],
+        "datasheet_url": null,
+        "product_url": "https://www.ti.com/product/CSD88599Q5DC"
+      },
+      "verdict": {
+        "verdict": "UNAVAILABLE",
+        "need_qty": 60,
+        "total_standard_stock": 0,
+        "best": null,
+        "ref_price_usd": 3.3092,
+        "price_ratio": null,
+        "lead_weeks_min": 26,
+        "eta_standard_earliest": "2027-06-07",
+        "eta_overall_earliest": "2026-12-14",
+        "eta_standard_url": "https://www.digikey.com/en/products/detail/texas-instruments/CSD88599Q5DC/7244175",
+        "eta_overall_url": "https://digi-electronics.com/en/products/detail/texas-instruments/CSD88599Q5DC/12788607.html",
+        "max_broker_stock": 25458,
+        "min_broker_usd": 3.0204
+      },
+      "offers": [
+        {
+          "stage": "S3",
+          "seller": "DigiKey",
+          "seller_class": "standard",
+          "offered_mpn": "CSD88599Q5DC",
+          "stock": 0,
+          "stock_raw": "0",
+          "moq": 1,
+          "currency": "USD",
+          "price_breaks": [
+            {
+              "qty": 1,
+              "price": 6.28
+            },
+            {
+              "qty": 10,
+              "price": 4.2
+            },
+            {
+              "qty": 50,
+              "price": 3.3092
+            }
+          ],
+          "unit_price_at_need": 3.3092,
+          "order_qty": 60,
+          "packaging": "Cut Tape",
+          "date_code": null,
+          "condition": null,
+          "warranty_claim": null,
+          "delivery": {
+            "basis": "incoming_stock",
+            "eta_earliest": "2027-06-07",
+            "eta_latest": "2027-06-09",
+            "ships_from": "US",
+            "outside_eu": true,
+            "dispatch_days": 0,
+            "transit_days": 2,
+            "factory_lead_weeks": 26,
+            "next_incoming_date": "2027-06-03",
+            "next_incoming_qty": 1516,
+            "shipping_basis": "Germany profile applied to FI; incoming date from page; transit 2 business days (DigiKey delivery page); no customs time, duty or VAT modelled"
+          },
+          "links": {
+            "source_url": "https://www.digikey.com/en/products/detail/texas-instruments/CSD88599Q5DC/7244175",
+            "buy_url": null,
+            "search_url": "https://www.digikey.com/en/products/result?keywords=CSD88599Q5DC"
+          },
+          "evidence": {
+            "stock": [
+              "In-Stock: 0"
+            ],
+            "price": [
+              "| 50 | $3.30920 | $165.46 |"
+            ]
+          },
+          "check": {
+            "status": "confirmed",
+            "fresh_stock": 0,
+            "fresh_unit_price": 6.28,
+            "checked_at": "2026-12-03T11:52:02Z"
+          },
+          "flags": [],
+          "provenance": {
+            "query_key": "demo/B/S3/b0/a1",
+            "result_set_id": "r1a9c1f6778d",
+            "src": "digikey_fetch"
+          }
+        },
+        {
+          "stage": "S3B",
+          "seller": "DiGi Electronics",
+          "seller_class": "broker",
+          "offered_mpn": "CSD88599Q5DC",
+          "stock": 25458,
+          "stock_raw": "25458",
+          "moq": 1,
+          "currency": "USD",
+          "price_breaks": [
+            {
+              "qty": 1,
+              "price": 4.5395
+            },
+            {
+              "qty": 10,
+              "price": 3.0204
+            },
+            {
+              "qty": 100,
+              "price": 2.1625
+            }
+          ],
+          "unit_price_at_need": 3.0204,
+          "order_qty": 60,
+          "packaging": null,
+          "date_code": null,
+          "condition": null,
+          "warranty_claim": null,
+          "delivery": {
+            "basis": "in_stock",
+            "eta_earliest": "2026-12-14",
+            "eta_latest": "2026-12-21",
+            "ships_from": "HK",
+            "outside_eu": true,
+            "dispatch_days": 2,
+            "transit_days": 5,
+            "factory_lead_weeks": null,
+            "next_incoming_date": null,
+            "next_incoming_qty": null,
+            "shipping_basis": "Germany profile applied to FI; dispatch 2 and transit 5 business days (seller page); no customs time, duty or VAT modelled"
+          },
+          "links": {
+            "source_url": "https://digi-electronics.com/en/products/detail/texas-instruments/CSD88599Q5DC/12788607.html",
+            "buy_url": null,
+            "search_url": null
+          },
+          "evidence": {
+            "stock": [
+              "In Stock: 25458"
+            ],
+            "price": [
+              "10+ $3.0204"
+            ]
+          },
+          "check": {
+            "status": "confirmed",
+            "fresh_stock": 25458,
+            "fresh_unit_price": 4.5395,
+            "checked_at": "2026-12-03T11:52:04Z"
+          },
+          "flags": [],
+          "provenance": {
+            "query_key": "demo/B/S3B/b0/a1",
+            "result_set_id": "rb0912781684",
+            "src": "broker_search"
+          }
+        }
+      ],
+      "alternatives": [
+        {
+          "mpn": "CSD88599Q5DCT",
+          "manufacturer": "Texas Instruments",
+          "drop_in": "drop_in",
+          "tag_basis": "packing-suffix rule: same part, differs only in packing suffix",
+          "diff_class": "packing only",
+          "package_match": "same",
+          "package": "VSON-CLIP 22",
+          "orderable": true,
+          "differences": "7-inch reel of 250",
+          "compatibility": null,
+          "n_pages": 3,
+          "n_hosts": 2,
+          "evidence": [
+            "CSD88599Q5DCT 7-Inch Reel 250"
+          ],
+          "urls": [
+            "https://www.ti.com/product/CSD88599Q5DC"
+          ],
+          "verdict": null,
+          "offers": []
+        },
+        {
+          "mpn": "CSD88584Q5DC",
+          "manufacturer": "Texas Instruments",
+          "drop_in": "drop_in_check",
+          "tag_basis": "same package and stated difference class: lower rating",
+          "diff_class": "lower rating",
+          "package_match": "same",
+          "package": "VSON-CLIP 22",
+          "orderable": true,
+          "differences": "40 V device instead of 60 V",
+          "compatibility": "same footprint",
+          "n_pages": 2,
+          "n_hosts": 2,
+          "evidence": [
+            "same footprint but is a 40V device"
+          ],
+          "urls": [
+            "https://e2e.ti.com/"
+          ],
+          "verdict": null,
+          "offers": []
+        }
+      ],
+      "progress": {
+        "S0": "done",
+        "S1": "done",
+        "S3": "done",
+        "S4": "done",
+        "S3B": "done",
+        "S5": "done",
+        "S8": "done"
+      }
+    }
+  ]
+}
