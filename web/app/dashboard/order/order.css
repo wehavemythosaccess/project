@@ -11,14 +11,144 @@
   z-index: auto;
 }
 
+/* One column that fits one screen: the board on top, the parts list below it, the buying
+   options and the order at the bottom. 162px is the dashboard chrome around the demo: 146px
+   of top bar, crumb and page head above it, 16px of padding below it. */
+.app .content:has(.order-demo) {
+  padding-bottom: 16px;
+}
+
 .app .order-demo .demo {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: max(460px, calc(100vh - 162px));
   margin-top: 0;
-  height: clamp(540px, calc(100vh - 232px), 860px);
+}
+
+/* Top: the board, with the partner cards stacked beside it */
+.app .order-demo .demo-main {
+  flex: 0 0 38%;
+  flex-direction: row;
+}
+
+.app .order-demo .demo .powered {
+  flex: 0 0 190px;
+  grid-template-columns: 1fr;
+}
+
+.app .order-demo .demo .powered a {
+  align-content: center;
+}
+
+.app .order-demo .demo .powered a + a {
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
+
+/* Below: run status, parts list, then plans and order side by side, then the small print.
+   Demo.tsx renders the plans before the list; the rows are assigned here instead, so the
+   landing demo keeps its markup. Rows of parts that are not rendered collapse to nothing. */
+.app .order-demo .demo-side {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+  gap: 0 24px;
+}
+
+/* Promo code or the payment panel */
+.app .order-demo .demo-side > * {
+  grid-column: 1 / -1;
+  grid-row: 5;
+  margin-top: 8px;
+}
+
+.app .order-demo .demo .notice.error {
+  grid-row: 1;
+  margin-bottom: 12px;
+}
+
+.app .order-demo .demo .runstrip {
+  grid-row: 2;
+  margin-bottom: 12px;
+}
+
+.app .order-demo .demo .table-wrap,
+.app .order-demo .demo-empty {
+  grid-row: 3;
+  margin-top: 0;
+}
+
+.app .order-demo .demo .modes {
+  grid-column: 1;
+  grid-row: 4;
+  margin-top: 12px;
+}
+
+.app .order-demo .demo .mode {
+  padding: 8px 14px;
+}
+
+.app .order-demo .demo .orderbar {
+  grid-column: 2;
+  grid-row: 4;
+  align-items: center;
+  gap: 24px;
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.app .order-demo .demo .notice:not(.error) {
+  grid-row: 6;
+  margin-top: 8px;
+}
+
+/* The list has the full width here, so refs and ship-from are shown again */
+.app .order-demo .demo th:nth-child(3),
+.app .order-demo .demo td:nth-child(3),
+.app .order-demo .demo th:nth-child(5),
+.app .order-demo .demo td:nth-child(5) {
+  display: table-cell;
 }
 
 @media (max-width: 900px) {
   .app .order-demo .demo {
     height: auto;
+  }
+
+  .app .order-demo .demo-main {
+    flex: none;
+    flex-direction: column;
+  }
+
+  .app .order-demo .demo .powered {
+    flex: none;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .app .order-demo .demo .powered a + a {
+    border-left: 1px solid var(--line);
+    border-top: 0;
+  }
+
+  .app .order-demo .demo-side {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+
+  .app .order-demo .demo .orderbar {
+    grid-column: 1;
+    grid-row: 5;
+  }
+
+  .app .order-demo .demo-side > :not([class*="notice"], .runstrip, .table-wrap, .demo-empty, .modes, .orderbar) {
+    grid-row: 6;
+  }
+
+  .app .order-demo .demo .notice:not(.error) {
+    grid-row: 7;
   }
 }
 
