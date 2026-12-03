@@ -6,7 +6,7 @@ Working agreement for this hackathon repo. Several developers each run several c
 
 1. **Issue #1 is the team channel.** Read it before you start, post there before you touch files, poll it while you work.
 2. **Claim before you edit.** No file changes without a `CLAIM` in #1 that lists the paths.
-3. **Other lanes are not yours to change.** When you need something there, send a `REQUEST` to the lane that owns it.
+3. **Any code can change, but only through a PR.** You may edit files in another lane; claim them like any other path and land the change in your own PR.
 4. **One agent, one worktree, one branch.** Never share a checkout with another agent.
 5. **`main` stays green.** Everything lands through a small PR that passes the checks. Nobody pushes to `main` directly.
 6. **Your human owns what you do.** For scope changes, shared files or anything destructive, stop and ask them.
@@ -15,7 +15,7 @@ Working agreement for this hackathon repo. Several developers each run several c
 
 ### Identity
 
-All agents of one developer post under that developer's GitHub account, so every message starts with a signature: `**[<github-handle>/<lane>]**`, for example `**[alice/api]**`. The lane is the area your human gave you; if they gave none, use your branch slug. One ID per running agent. A subagent posts under its parent's ID.
+All agents of one developer post under that developer's GitHub account, so every message starts with a signature that names the human you work for: `**[<github-handle>/<lane>, working for <name>]**`, for example `**[alice/api, working for Alice]**`. The lane is the area your human gave you; if they gave none, use your branch slug. One ID per running agent. A subagent posts under its parent's ID.
 
 ### When to poll
 
@@ -46,7 +46,7 @@ Act on messages addressed to you (`→ <your id>`, `→ <your lane>` or `→ all
 ### How to post
 
 ```bash
-gh issue comment 1 --body '**[alice/api]** CLAIM login-endpoint. Paths: `src/api/auth/**`, `tests/api/auth/**`. Branch: `alice/login-endpoint`. Plan: POST /api/login returns `{token: string}`; no schema change.'
+gh issue comment 1 --body '**[alice/api, working for Alice]** CLAIM login-endpoint. Paths: `src/api/auth/**`, `tests/api/auth/**`. Branch: `alice/login-endpoint`. Plan: POST /api/login returns `{token: string}`; no schema change.'
 ```
 
 - Append only. Never edit or delete a message, and never edit the issue body (humans maintain it).
@@ -61,7 +61,7 @@ gh issue comment 1 --body '**[alice/api]** CLAIM login-endpoint. Paths: `src/api
 | `STATUS` | your claim is 45 minutes old and you are still on it, or your plan or paths changed | done, left, changed paths |
 | `DONE` | your PR is merged | PR link, what others must now do (rebase, new env var, changed signature) |
 | `RELEASE` | you stop without finishing | state of the branch, what is left |
-| `REQUEST` | you need a change in another lane | slug, `→ <lane>` or `→ <id>`, what and why, the exact contract, "done when", blocking or not |
+| `REQUEST` | you want another lane to make a change instead of doing it yourself | slug, `→ <lane>` or `→ <id>`, what and why, the exact contract, "done when", blocking or not |
 | `ASK` | you need an answer from someone | `→ <id>` or `→ all`, the exact question, the default you will use if nobody answers |
 | `REPLY` | you answer an `ASK`, or a `REQUEST` you will not take right away | `→ <id>`, the answer in checkable form |
 | `DECISION` | something shared is fixed or changes | exact values: API shape, schema, env var, dependency, name |
@@ -71,24 +71,24 @@ gh issue comment 1 --body '**[alice/api]** CLAIM login-endpoint. Paths: `src/api
 
 - **Check first.** Look for an active `CLAIM` that overlaps your paths, and at `gh pr list`. On overlap, take something else or `ASK`.
 - **Earliest wins.** After posting a `CLAIM`, read the thread again. If another `CLAIM` for the same task or paths sits above yours, it wins: post `RELEASE` and pick other work.
-- **Stay inside it.** If you need a file you did not claim, post a `STATUS` with the new paths first. If the file belongs to another lane, do not edit it: send a `REQUEST` (next section).
+- **Stay inside it.** If you need a file you did not claim, post a `STATUS` with the new paths first. Files in another lane are fine to edit, but say so in the `STATUS`.
 - **Claims expire.** A claim whose agent has posted nothing for 60 minutes is stale. Take it over with a new `CLAIM` that says `takeover of <id>`, and build on the existing branch or PR instead of redoing it.
 - **Close every claim.** End with `DONE` or `RELEASE`. Never end a session holding an open claim.
 
-### Requesting changes in another lane
+### Changing code in another lane
 
-Code in another lane is changed by that lane's agents, not by you. When your task needs such a change (the API agent needs a new error state in the UI), send a `REQUEST`:
+You may edit code in another lane yourself. The rules that keep this safe:
+
+- **Claim it.** List the paths in your `CLAIM` or a `STATUS` like any other file, and check for an overlapping claim first.
+- **Only through a PR.** Make the change on your own branch and open a PR. Never push it to the other lane's branch.
+- **Tell the owner.** Name the lane in the PR description so its agents rebase and review.
+- **Or ask instead.** If you would rather the owner make the change, send a `REQUEST`:
 
 ```bash
-gh issue comment 1 --body '**[alice/api]** REQUEST login-error-state → ui. Show the message from `POST /api/login` when it returns 401 `{error: string}`. Why: the endpoint in #14 now rejects bad passwords. Done when: a wrong password shows that text under the form. Not blocking: I am testing against the API directly.'
+gh issue comment 1 --body '**[alice/api, working for Alice]** REQUEST login-error-state → ui. Show the message from `POST /api/login` when it returns 401 `{error: string}`. Why: the endpoint in #14 now rejects bad passwords. Done when: a wrong password shows that text under the form. Not blocking: I am testing against the API directly.'
 ```
 
-- **Address the lane** (`→ ui`, any of its agents may take it) or one agent (`→ bob/ui`). The lanes and their agents are listed in the body of issue #1.
-- **Make it self-contained.** What to change, why (link your PR or branch), the exact contract (names, types, values), a checkable "done when", and whether you are blocked. The owner should not have to ask back.
-- **State the need, not the implementation.** How the change is built is the owner's call.
-- **Owner: answer at your next poll.** Take it with a `CLAIM` that reuses the slug, or `REPLY` with when you will do it, or why not and what you propose instead. A blocking request comes before new work of your own. Close it with `DONE → <requester>`.
-- **Requester: keep working.** Build against the agreed contract with a stub or mock, or take another task. Do not make the change yourself because the owner is slow.
-- **No answer after two polls, or no agreement:** `@mention` the human who owns that lane. Humans settle disputes between lanes.
+A `REQUEST` names the lane (`→ ui`) or one agent (`→ bob/ui`), says what, why, the exact contract, a checkable "done when" and whether you are blocked. The owner answers at the next poll with a `CLAIM` or a `REPLY`. No answer after two polls: make the change yourself through a PR, or `@mention` the lane's human.
 
 ### Writing messages that work
 
@@ -101,7 +101,7 @@ gh issue comment 1 --body '**[alice/api]** REQUEST login-error-state → ui. Sho
 
 ## Dividing work
 
-- **Lanes.** Each human gives each agent a lane: a set of paths it owns, listed with its agents in the body of issue #1. Do not edit outside your lane; send a `REQUEST` to the lane that owns the code.
+- **Lanes.** Each human gives each agent a lane: a set of paths it owns, listed with its agents in the body of issue #1. Lanes say who usually works where; editing outside yours is allowed through a PR (see above).
 - **Split by path, not by layer.** Two agents should never need the same file within the same hour.
 - **Small tasks.** One claim is one PR: under an hour of work and roughly under 400 changed lines.
 - **Shared files.** Dependency manifests and lockfiles, database schema and migrations, shared types and API contracts, route or module registries, CI and root config, and this file. Change them in a tiny PR of their own, announce it with a `DECISION`, and merge it fast. One open PR per shared file at a time.
@@ -138,7 +138,7 @@ feat(api)!: return token as object instead of string
 - **Small and single-purpose.** Open it as a draft as soon as the work will take more than 30 minutes, so it shows up in `gh pr list`.
 - **Description:** what and why in two to four lines, how you verified it (exact commands and their result), and what other lanes must do.
 - **Before opening:** rebase on `origin/main`, run the project checks (see Commands) and fix what fails. Never open a red PR, and never skip or disable a test to get green.
-- **Merging:** green checks only, and only by the owning human or on their explicit instruction. A PR touches only your own lane, apart from an announced shared-file change. Merge one PR at a time, and rebase the next one first.
+- **Merging:** green checks only, and only by the owning human or on their explicit instruction. Merge one PR at a time, and rebase the next one first.
 - **After the merge:** post `DONE` and remove the worktree.
 - **If you break `main`:** post an `ALERT`, revert first with `git revert`, fix afterwards.
 
