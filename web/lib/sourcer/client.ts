@@ -1,6 +1,5 @@
 import { sourcerToken } from "./auth";
 import { isFinished, type Rates, type RunDoc } from "./doc";
-import { cancelRun } from "./orders";
 
 // Connection to the sourcing backend (SpacetimeDB module `sourcer`). A run is started with the
 // `upload_bom_csv` reducer over a WebSocket, and its rows come back over a subscription on the
@@ -41,22 +40,27 @@ interface Watched {
  * Starts a run for the CSV and yields its document each time its rows change, with the number
  * of runs queued or running before ours. Ends after the finished document, after IDLE_MS without
  * a row change while running, at `deadline` or on abort. Throws when the connection, the
- * subscription or the run start fails. Always disconnects, and cancels the run when it ends
- * (or the page closes) before the run finished. Connects as the signed-in user; a backend that
- * requires one refuses everybody else.
+ * subscription or the run start fails. Always disconnects; it never cancels the run: leaving the
+ * page only stops watching, and `cancelRun` (./orders.ts) is for an explicit cancel.
+ * Connects as the signed-in user; a backend that requires one refuses everybody else.
+ *
+ * `options.runId` names the run (default: a new id). With `options.resume` it watches that
+ * existing run and does not start one; when the backend has no such run it throws a
+ * `RunNotFoundError`.
  */
 export async function* watchRun(
   bomName: string,
   csv: string,
   deadline: number,
   signal?: AbortSignal,
-): AsyncGenerator<{ runId: string; doc: RunDoc; queueAhead: number }> {
+  options?: { runId?: string; resume?: boolean },
+): AsyncGenerator<{ runId: string; doc: RunDoc; queueAhead: number; createdAt: number }> {
   const [{ DbConnection }, { assembleRunDoc }] = await Promise.all([
     import("./module_bindings"),
     import("./assemble"),
   ]);
   const token = await sourcerToken();
-  const runId = crypto.randomUUID();
+  const runId = options?.runId ?? crypto.randomUUID();
   let failure: Error | null = null;
   let changed = false;
   let lastChange = Date.now();
@@ -80,11 +84,6 @@ export async function* watchRun(
     });
   const onAbort = () => wake();
   signal?.addEventListener("abort", onAbort);
-  let uploaded = false;
-  let terminal = false;
-  const onPageHide = () => {
-    if (uploaded && !terminal) cancelRun(runId);
-  };
 
   let connected = false;
   const conn = DbConnection.builder()
@@ -132,10 +131,14 @@ export async function* watchRun(
       .onError((ctx) => console.warn("Sourcing queue subscription failed:", ctx.event))
       .subscribe(["SELECT * FROM run WHERE status = 'queued'", "SELECT * FROM run WHERE status = 'running'"]);
 
-    // One board, and the backend's single EU delivery profile.
-    uploaded = true;
-    window.addEventListener("pagehide", onPageHide);
-    await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: 1, destination: "FI" });
+    if (options?.resume) {
+      // The subscription is applied: the run's rows are in the cache, or it does not exist.
+      if (!db.run.runId.find(runId)) throw new RunNotFoundError(runId);
+      changed = true;
+    } else {
+      // One board, and the backend's single EU delivery profile.
+      await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: 1, destination: "FI" });
+    }
     lastChange = Date.now();
 
     let status = "queued";
@@ -169,9 +172,8 @@ export async function* watchRun(
             verdicts: [...db.verdict.iter()],
             alternatives: [...db.alternative.iter()],
           });
-          terminal = isFinished(doc);
-          yield { runId, doc, queueAhead };
-          if (terminal) return;
+          yield { runId, doc, queueAhead, createdAt: mine };
+          if (isFinished(doc)) return;
         }
         await new Promise((resolve) => setTimeout(resolve, THROTTLE_MS));
         continue;
@@ -180,11 +182,16 @@ export async function* watchRun(
     }
   } finally {
     signal?.removeEventListener("abort", onAbort);
-    if (uploaded) window.removeEventListener("pagehide", onPageHide);
-    // Abort, deadline, idle or a lost connection: nobody watches the run any more, free the worker.
-    if (uploaded && !terminal) cancelRun(runId);
     failure ??= new Error("closed by us"); // the disconnect callback must not count as a failure
     conn.disconnect();
+  }
+}
+
+/** The backend has no run with this id (never started, or expired). */
+export class RunNotFoundError extends Error {
+  constructor(readonly runId: string) {
+    super(`Sourcing run ${runId} not found`);
+    this.name = "RunNotFoundError";
   }
 }
 

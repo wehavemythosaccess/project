@@ -88,7 +88,7 @@ export interface LineProgress {
 /** The state of a live sourcing run, reported while it streams. */
 export interface RunProgress {
   runId?: string;
-  status: "connecting" | "queued" | "running" | "complete" | "partial" | "failed" | "cancelled" | "unreachable";
+  status: "connecting" | "queued" | "running" | "complete" | "partial" | "failed" | "cancelled" | "unreachable" | "missing";
   /** Runs queued or running before ours, while ours waits. */
   queueAhead?: number;
   startedAt: number;
