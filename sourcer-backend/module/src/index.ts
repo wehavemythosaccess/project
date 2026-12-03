@@ -1,7 +1,8 @@
-// bomstream: SpacetimeDB module that receives the Keenable sourcing pipeline's results
+// sourcer: SpacetimeDB module (database name `sourcer`) that receives the Keenable sourcing pipeline's results
 // page by page and exposes them to subscribers. SpacetimeDB 2.17.0, TypeScript module.
 import { schema, table, t, SenderError, Router, SyncResponse } from 'spacetimedb/server';
 import { assembleRunDoc } from './assemble';
+import { parseBomCsv, CsvError } from './csv';
 
 // ---------------------------------------------------------------- nested types
 const Evidence = t.object('Evidence', { url: t.string(), raw: t.option(t.string()), quote: t.option(t.string()) });
@@ -34,13 +35,61 @@ const rowCommon = {
 };
 
 // ---------------------------------------------------------------- tables
+// normalised and delivery columns of an offer (shared by the table and the reducer input)
+const offerExtra = {
+  src: t.option(t.string()),
+  sellerClass: t.option(t.string()), // standard | standard_via_aggregator | broker | marketplace | unknown
+  distKey: t.option(t.string()),
+  stockN: t.option(t.f64()),
+  needQty: t.option(t.f64()),
+  orderQty: t.option(t.f64()),
+  unitPriceAtNeed: t.option(t.f64()),
+  leadWeeks: t.option(t.f64()),
+  dispatchDays: t.option(t.f64()),
+  factoryLeadWeeks: t.option(t.f64()),
+  nextIncomingDate: t.option(t.string()),
+  nextIncomingQty: t.option(t.f64()),
+  shipsFrom: t.option(t.string()),
+  dateCode: t.option(t.string()),
+  condition: t.option(t.string()),
+  warrantyClaim: t.option(t.string()),
+  buyUrl: t.option(t.string()),
+  searchUrl: t.option(t.string()),
+  etaBasis: t.option(t.string()),
+  etaEarliest: t.option(t.string()), // ISO date
+  etaLatest: t.option(t.string()),
+  dispatchDaysUsed: t.option(t.f64()),
+  transitDaysUsed: t.option(t.f64()),
+  outsideEu: t.option(t.bool()),
+  shippingBasis: t.option(t.string()),
+  flags: t.array(t.string()),
+  stockEvidence: t.array(t.string()),
+  priceEvidence: t.array(t.string()),
+};
+
+// extra verdict columns (shared by the table and the reducer input)
+const verdictExtra = {
+  bestUrl: t.option(t.string()),
+  maxBrokerStock: t.option(t.f64()),
+  minBrokerUsd: t.option(t.f64()),
+  etaStandardEarliest: t.option(t.string()),
+  etaOverallEarliest: t.option(t.string()),
+  etaStandardUrl: t.option(t.string()),
+  etaOverallUrl: t.option(t.string()),
+};
+
 const run = table(
   { name: 'run', public: true },
   {
     runId: t.string().primaryKey(),
     bomName: t.string(),
-    status: t.string(), // running | complete | partial
+    status: t.string(), // queued | running | complete | partial | failed
     nLines: t.u32(),
+    buildQty: t.u32(),
+    destination: t.string(), // ISO country of delivery
+    workerId: t.option(t.string()),
+    source: t.string(), // csv | api
+    csvRows: t.u32(), // data rows read from an uploaded CSV (0 for api runs)
     shardLabels: t.array(t.string()),
     createdAt: t.timestamp(),
     updatedAt: t.timestamp(),
@@ -49,6 +98,19 @@ const run = table(
     queriesOk: t.u32(),
     docVersion: t.u32(),
     note: t.string(),
+  }
+);
+
+const runRequestLine = table(
+  { name: 'run_request_line', public: true },
+  {
+    id: t.string().primaryKey(), // `${runId}:${lineId}`
+    runId: t.string().index('btree'),
+    lineId: t.u32(),
+    mpn: t.string(),
+    qtyPerBoard: t.u32(),
+    description: t.option(t.string()),
+    refPriceUsd: t.option(t.f64()),
   }
 );
 
@@ -126,6 +188,7 @@ const bomLine = table(
     mpn: t.string(),
     qtyPerBoard: t.u32(),
     description: t.option(t.string()),
+    refPriceUsd: t.option(t.f64()),
   }
 );
 
@@ -142,6 +205,8 @@ const prelim = table(
     nPages: t.option(t.u32()),
     medianUsd: t.option(t.f64()),
     leadTime: t.option(t.string()),
+    datasheetUrl: t.option(t.string()),
+    productUrl: t.option(t.string()),
     sources: t.array(Evidence),
   }
 );
@@ -162,10 +227,27 @@ const offer = table(
     moq: t.option(t.f64()),
     currency: t.option(t.string()),
     priceBreaks: t.array(PriceBreak),
-    leadTime: t.option(t.string()),
     packaging: t.option(t.string()),
-    authorised: t.option(t.bool()),
-    evidence: t.array(t.string()),
+    ...offerExtra,
+  }
+);
+
+const offerCheck = table(
+  { name: 'offer_check', public: true },
+  {
+    id: t.string().primaryKey(), // `${runId}:${lineId}:${hash(url)}`
+    ...rowCommon,
+    role: t.string(),
+    candidateMpn: t.string(),
+    url: t.string(),
+    distributor: t.option(t.string()),
+    checkStatus: t.string(), // confirmed | changed | unreadable
+    prevStockN: t.option(t.f64()),
+    freshStockN: t.option(t.f64()),
+    prevUnitPrice: t.option(t.f64()),
+    freshUnitPrice: t.option(t.f64()),
+    freshEvidence: t.array(t.string()),
+    checkedAt: t.timestamp(),
   }
 );
 
@@ -178,7 +260,7 @@ const verdict = table(
     candidateMpn: t.string(),
     verdict: t.string(), // OK | UNAVAILABLE | PRICE_CRAZY | NO_DATA
     needQty: t.option(t.f64()),
-    totalAuthStock: t.option(t.f64()),
+    totalStandardStock: t.option(t.f64()),
     bestDist: t.option(t.string()),
     bestMpn: t.option(t.string()),
     bestUnitUsd: t.option(t.f64()),
@@ -187,6 +269,7 @@ const verdict = table(
     priceRatio: t.option(t.f64()),
     leadWeeksMin: t.option(t.f64()),
     nOffers: t.option(t.u32()),
+    ...verdictExtra,
   }
 );
 
@@ -227,7 +310,7 @@ const runDoc = table(
 );
 
 const spacetimedb = schema(
-  { run, shard, query, lineStage, bomLine, prelim, offer, verdict, alternative, runDoc },
+  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc },
   { env: { INGEST_IDENTITIES: t.string() } }
 );
 export default spacetimedb;
@@ -238,7 +321,15 @@ const SeedIn = t.object('SeedIn', {
   mpn: t.string(),
   qtyPerBoard: t.u32(),
   description: t.option(t.string()),
+  refPriceUsd: t.option(t.f64()),
   extraJson: t.string(),
+});
+const BomLineIn = t.object('BomLineIn', {
+  lineId: t.u32(),
+  mpn: t.string(),
+  qtyPerBoard: t.u32(),
+  description: t.option(t.string()),
+  refPriceUsd: t.option(t.f64()),
 });
 const PrelimIn = t.object('PrelimIn', {
   lineId: t.u32(),
@@ -250,6 +341,8 @@ const PrelimIn = t.object('PrelimIn', {
   nPages: t.option(t.u32()),
   medianUsd: t.option(t.f64()),
   leadTime: t.option(t.string()),
+  datasheetUrl: t.option(t.string()),
+  productUrl: t.option(t.string()),
   sources: t.array(Evidence),
   extraJson: t.string(),
 });
@@ -266,10 +359,22 @@ const OfferIn = t.object('OfferIn', {
   moq: t.option(t.f64()),
   currency: t.option(t.string()),
   priceBreaks: t.array(PriceBreak),
-  leadTime: t.option(t.string()),
   packaging: t.option(t.string()),
-  authorised: t.option(t.bool()),
-  evidence: t.array(t.string()),
+  ...offerExtra,
+  extraJson: t.string(),
+});
+const CheckIn = t.object('CheckIn', {
+  lineId: t.u32(),
+  role: t.string(),
+  candidateMpn: t.string(),
+  url: t.string(),
+  distributor: t.option(t.string()),
+  checkStatus: t.string(),
+  prevStockN: t.option(t.f64()),
+  freshStockN: t.option(t.f64()),
+  prevUnitPrice: t.option(t.f64()),
+  freshUnitPrice: t.option(t.f64()),
+  freshEvidence: t.array(t.string()),
   extraJson: t.string(),
 });
 const VerdictIn = t.object('VerdictIn', {
@@ -278,7 +383,7 @@ const VerdictIn = t.object('VerdictIn', {
   candidateMpn: t.string(),
   verdict: t.string(),
   needQty: t.option(t.f64()),
-  totalAuthStock: t.option(t.f64()),
+  totalStandardStock: t.option(t.f64()),
   bestDist: t.option(t.string()),
   bestMpn: t.option(t.string()),
   bestUnitUsd: t.option(t.f64()),
@@ -287,6 +392,7 @@ const VerdictIn = t.object('VerdictIn', {
   priceRatio: t.option(t.f64()),
   leadWeeksMin: t.option(t.f64()),
   nOffers: t.option(t.u32()),
+  ...verdictExtra,
   extraJson: t.string(),
 });
 const AltIn = t.object('AltIn', {
@@ -311,17 +417,29 @@ const AltIn = t.object('AltIn', {
 });
 
 // ---------------------------------------------------------------- helpers
-const STAGE_ORDER = ['S0', 'S1', 'S3', 'S4', 'S5', 'S6', 'S6V'];
+const STAGE_ORDER = ['S0', 'S1', 'S3', 'S4', 'S3B', 'S5', 'S6', 'S6V', 'S8'];
 // stage -> accessor of the table holding its rows
 const STAGE_TABLE: Record<string, string> = {
   S0: 'bomLine',
   S1: 'prelim',
   S3: 'offer',
   S4: 'verdict',
+  S3B: 'offer',
   S5: 'alternative',
   S6: 'offer',
   S6V: 'verdict',
+  S8: 'offerCheck',
 };
+
+// stable 32-bit FNV-1a hash of a string, as 8 hex digits
+function stableHash(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
 
 function requireWriter(ctx: any) {
   const allowed = String(ctx.env.INGEST_IDENTITIES || '')
@@ -352,11 +470,13 @@ function collectRun(db: any, runId: string) {
   return {
     run: r,
     shards: [...db.shard.runId.filter(runId)],
+    requestLines: [...db.runRequestLine.runId.filter(runId)],
     lines: [...db.bomLine.runId.filter(runId)],
     lineStages: [...db.lineStage.runId.filter(runId)],
     queries: [...db.query.runId.filter(runId)],
     prelims: [...db.prelim.runId.filter(runId)],
     offers: [...db.offer.runId.filter(runId)],
+    checks: [...db.offerCheck.runId.filter(runId)],
     verdicts: [...db.verdict.runId.filter(runId)],
     alternatives: [...db.alternative.runId.filter(runId)],
   };
@@ -499,9 +619,33 @@ const common = (row: any, rowIdx: number, lsKey: string, q: any, stage: string) 
 });
 
 // ---------------------------------------------------------------- reducers
+function insertShards(ctx: any, runId: string, shards: Array<{ label: string; keyLabel: string; lineIds: number[] }>) {
+  const all = new Set<number>();
+  const labels = new Set<string>();
+  for (const s of shards) {
+    checkKeyLabel(s.keyLabel);
+    if (labels.has(s.label)) throw new SenderError(`duplicate shard label ${s.label}`);
+    labels.add(s.label);
+    for (const l of s.lineIds) {
+      if (all.has(l)) throw new SenderError(`line ${l} in two shards`);
+      all.add(l);
+    }
+  }
+  for (const s of shards)
+    ctx.db.shard.insert({
+      shardId: `${runId}:${s.label}`, runId, label: s.label, keyLabel: s.keyLabel, lineIds: s.lineIds,
+      status: 'pending', stage: '', queriesOk: 0, queriesFailed: 0, costUsd: 0, error: undefined,
+      updatedAt: ctx.timestamp, finishedAt: undefined,
+    });
+}
+
+// Direct run (CLI): creates the run already running.
 export const create_run = spacetimedb.reducer(
-  { runId: t.string(), bomName: t.string(), nLines: t.u32(), shards: t.array(ShardSpec), note: t.string() },
-  (ctx, { runId, bomName, nLines, shards, note }) => {
+  {
+    runId: t.string(), bomName: t.string(), nLines: t.u32(), buildQty: t.u32(), destination: t.string(),
+    shards: t.array(ShardSpec), note: t.string(),
+  },
+  (ctx, { runId, bomName, nLines, buildQty, destination, shards, note }) => {
     requireWriter(ctx);
     const existing = ctx.db.run.runId.find(runId);
     if (existing) {
@@ -509,24 +653,78 @@ export const create_run = spacetimedb.reducer(
       if (!same) throw new SenderError(`run ${runId} exists with other shards`);
       return; // idempotent: resume after crash
     }
-    const all = new Set<number>();
-    for (const s of shards) {
-      checkKeyLabel(s.keyLabel);
-      for (const l of s.lineIds) {
-        if (all.has(l)) throw new SenderError(`line ${l} in two shards`);
-        all.add(l);
-      }
-    }
     ctx.db.run.insert({
-      runId, bomName, status: 'running', nLines, shardLabels: shards.map((s) => s.label),
+      runId, bomName, status: 'running', nLines, buildQty, destination, workerId: undefined, source: 'api', csvRows: 0,
+      shardLabels: shards.map((s) => s.label),
       createdAt: ctx.timestamp, updatedAt: ctx.timestamp, finishedAt: undefined, costUsd: 0, queriesOk: 0, docVersion: 0, note,
     });
+    insertShards(ctx, runId, shards);
+  }
+);
+
+function queueRun(
+  ctx: any, runId: string, bomName: string,
+  lines: Array<{ lineId: number; mpn: string; qtyPerBoard: number; description?: string; refPriceUsd?: number }>,
+  buildQty: number, destination: string, source: string, csvRows: number
+) {
+  if (!runId.trim() || runId.length > 128) throw new SenderError('run_id must be 1..128 characters');
+  if (ctx.db.run.runId.find(runId)) throw new SenderError(`run ${runId} already exists`);
+  if (lines.length === 0) throw new SenderError('lines must not be empty');
+  if (buildQty < 1) throw new SenderError('build_qty must be at least 1');
+  const seen = new Set<number>();
+  for (const l of lines) {
+    if (seen.has(l.lineId)) throw new SenderError(`duplicate line id ${l.lineId}`);
+    seen.add(l.lineId);
+  }
+  for (const l of lines)
+    ctx.db.runRequestLine.insert({
+      id: `${runId}:${l.lineId}`, runId, lineId: l.lineId, mpn: l.mpn, qtyPerBoard: l.qtyPerBoard,
+      description: l.description, refPriceUsd: l.refPriceUsd,
+    });
+  ctx.db.run.insert({
+    runId, bomName, status: 'queued', nLines: lines.length, buildQty, destination, workerId: undefined,
+    source, csvRows, shardLabels: [], createdAt: ctx.timestamp, updatedAt: ctx.timestamp, finishedAt: undefined,
+    costUsd: 0, queriesOk: 0, docVersion: 0, note: '',
+  });
+}
+
+// Queue a run: callable by any identity. A worker picks it up with claim_run.
+export const request_run = spacetimedb.reducer(
+  { runId: t.string(), bomName: t.string(), lines: t.array(BomLineIn), buildQty: t.u32(), destination: t.string() },
+  (ctx, { runId, bomName, lines, buildQty, destination }) =>
+    queueRun(ctx, runId, bomName, lines, buildQty, destination, 'api', 0)
+);
+
+// Queue a run from CSV text uploaded by the frontend: callable by any identity.
+export const upload_bom_csv = spacetimedb.reducer(
+  { runId: t.string(), bomName: t.string(), csv: t.string(), buildQty: t.u32(), destination: t.string() },
+  (ctx, { runId, bomName, csv, buildQty, destination }) => {
+    let parsed;
+    try {
+      parsed = parseBomCsv(csv);
+    } catch (e) {
+      if (e instanceof CsvError) throw new SenderError(e.message);
+      throw e;
+    }
+    queueRun(ctx, runId, bomName, parsed.lines, buildQty, destination, 'csv', parsed.csvRows);
+  }
+);
+
+// A worker claims a queued run and defines its shards. Fails unless the run is queued.
+export const claim_run = spacetimedb.reducer(
+  { runId: t.string(), workerId: t.string(), shards: t.array(ShardSpec) },
+  (ctx, { runId, workerId, shards }) => {
+    requireWriter(ctx);
+    const r = mustRun(ctx, runId);
+    if (r.status !== 'queued') throw new SenderError(`run ${runId} is ${r.status}, not queued`);
+    const requested = new Set<number>([...ctx.db.runRequestLine.runId.filter(runId)].map((l: any) => l.lineId));
     for (const s of shards)
-      ctx.db.shard.insert({
-        shardId: `${runId}:${s.label}`, runId, label: s.label, keyLabel: s.keyLabel, lineIds: s.lineIds,
-        status: 'pending', stage: '', queriesOk: 0, queriesFailed: 0, costUsd: 0, error: undefined,
-        updatedAt: ctx.timestamp, finishedAt: undefined,
-      });
+      for (const l of s.lineIds)
+        if (!requested.has(l)) throw new SenderError(`line ${l} of shard ${s.label} is not part of run ${runId}`);
+    insertShards(ctx, runId, shards);
+    ctx.db.run.runId.update({
+      ...r, status: 'running', workerId, shardLabels: shards.map((s) => s.label), updatedAt: ctx.timestamp,
+    });
   }
 );
 
@@ -593,6 +791,7 @@ export const ingest_seed = spacetimedb.reducer(
     ingestPage(ctx, runId, queryKey, 'S0', meta, rows, (row, i, ls, q) => ({
       id: `${runId}:${row.lineId}`, ...common(row, i, ls, q, 'S0'),
       shardLabel: q.shardLabel, mpn: row.mpn, qtyPerBoard: row.qtyPerBoard, description: row.description,
+      refPriceUsd: row.refPriceUsd,
     }))
 );
 
@@ -608,7 +807,7 @@ export const ingest_prelim = spacetimedb.reducer(
 export const ingest_offers = spacetimedb.reducer(
   { runId: t.string(), queryKey: t.string(), stage: t.string(), meta: PageMeta, rows: t.array(OfferIn) },
   (ctx, { runId, queryKey, stage, meta, rows }) => {
-    if (stage !== 'S3' && stage !== 'S6') throw new SenderError('offers belong to S3 or S6');
+    if (stage !== 'S3' && stage !== 'S3B' && stage !== 'S6') throw new SenderError('offers belong to S3, S3B or S6');
     ingestPage(ctx, runId, queryKey, stage, meta, rows, (row, i, ls, q) => {
       const { lineId, extraJson, ...rest } = row;
       return { id: `${q.queryKey}#${i}`, ...common(row, i, ls, q, stage), ...rest };
@@ -636,6 +835,15 @@ export const ingest_alternatives = spacetimedb.reducer(
     })
 );
 
+export const ingest_checks = spacetimedb.reducer(
+  { runId: t.string(), queryKey: t.string(), meta: PageMeta, rows: t.array(CheckIn) },
+  (ctx, { runId, queryKey, meta, rows }) =>
+    ingestPage(ctx, runId, queryKey, 'S8', meta, rows, (row, i, ls, q) => {
+      const { lineId, extraJson, ...rest } = row;
+      return { id: `${runId}:${lineId}:${stableHash(row.url)}`, ...common(row, i, ls, q, 'S8'), ...rest, checkedAt: ctx.timestamp };
+    })
+);
+
 export const finish_shard = spacetimedb.reducer(
   { runId: t.string(), shardLabel: t.string(), status: t.string(), error: t.option(t.string()) },
   (ctx, a) => {
@@ -657,7 +865,7 @@ export const rebuild_doc = spacetimedb.reducer({ runId: t.string() }, (ctx, { ru
 export const delete_run = spacetimedb.reducer({ runId: t.string() }, (ctx, { runId }) => {
   requireWriter(ctx);
   const db: any = ctx.db;
-  for (const name of ['shard', 'query', 'lineStage', 'bomLine', 'prelim', 'offer', 'verdict', 'alternative']) {
+  for (const name of ['runRequestLine', 'shard', 'query', 'lineStage', 'bomLine', 'prelim', 'offer', 'offerCheck', 'verdict', 'alternative']) {
     const pk = name === 'shard' ? 'shardId' : name === 'query' ? 'queryKey' : name === 'lineStage' ? 'lsId' : 'id';
     const keys = [...db[name].runId.filter(runId)].map((row: any) => row[pk]);
     for (const k of keys) db[name][pk].delete(k);
