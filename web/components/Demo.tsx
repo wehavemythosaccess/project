@@ -918,6 +918,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
         )}
       </div>
 
+      {live && (
       <div className="powered">
         <a href="https://keenable.ai" target="_blank" rel="noreferrer">
           <span className="label dim">Sourcing and risk index</span>
@@ -930,6 +931,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
           <span className="label dim">One payment for the whole bill of materials ↗</span>
         </a>
       </div>
+      )}
       </div>
 
       <div className="demo-side">

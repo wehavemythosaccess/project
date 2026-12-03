@@ -936,15 +936,17 @@
 }
 
 #demo {
-  scroll-margin-top: 80px;
+  scroll-margin-top: 76px;
 }
 
 /* Desktop: the demo sticks under the header for a while before the next section scrolls in.
    The ::after adds that extra track inside #demo, so the sticky .demo has room to stay put. */
 @media (min-width: 901px) {
-  .pro .demo {
+  /* Fits between the header and the bottom edge at any height, so the total is never cut off. */
+  .pro #demo .demo {
     position: sticky;
-    top: 80px;
+    top: 76px;
+    height: min(calc(100vh - 92px), 860px);
   }
 
   #demo::after {
