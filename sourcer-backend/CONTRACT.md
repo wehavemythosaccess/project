@@ -208,7 +208,16 @@ listed in env `INGEST_IDENTITIES`): `claim_run`, `begin_query`, `ingest_seed`,
 `ingest_prelim`, `ingest_offers`, `ingest_verdicts`, `ingest_alternatives`,
 `ingest_checks`, `fail_query`, `finish_shard`, `rebuild_doc`. Reducers anyone may call:
 `request_run(run_id, bom_name, lines BomLineIn[], build_qty u32, destination string)`,
-which stores the lines and sets `run.status = 'queued'`; `delete_run` stays writer-only.
+which stores the lines and sets `run.status = 'queued'`; and
+`upload_bom_csv(run_id, bom_name, csv string, build_qty u32, destination string)`, which
+parses a CSV BOM inside the module (`module/src/csv.ts`) and then does the same.
+`delete_run` stays writer-only.
+
+Frontend flow: call `upload_bom_csv` with the file's text, subscribe to the tables
+filtered by that `run_id`, and render rows as they arrive. The worker (`serve`) sees the
+queued run, claims it with `claim_run`, reads `run_request_line` and starts the chain.
+CSV columns (header names matched loosely): part number (required), quantity,
+description, reference price, reference designators.
 
 - `claim_run(run_id, worker_id, shards ShardSpec[])` moves a queued run to `running` and
   creates the shards; it fails if the run is not `queued` (two workers cannot both win).
