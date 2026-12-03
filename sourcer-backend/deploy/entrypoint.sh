@@ -73,6 +73,17 @@ else
   log "WORKER NOT STARTED: set KEENABLE_API_KEYS (or KEENABLE_KEYS_FILE) and SOURCER_ANCHOR_RESULT_SET"
 fi
 
+# 5. Risk worker (dashboard): needs a Verda inference key. Without it analyses stay queued.
+if [ "$published" = 0 ]; then
+  :
+elif [ -n "${VERDA_INFERENCE_API_KEY:-}" ]; then
+  (cd /app/worker && STDB_TOKEN=$(cat "$STATE/worker-token") exec python3 -m sourcer risk) &
+  pids+=($!)
+  log "risk worker started"
+else
+  log "RISK WORKER NOT STARTED: set VERDA_INFERENCE_API_KEY"
+fi
+
 wait -n "${pids[@]}" || true
 log "a process exited, stopping the container"
 kill -TERM "${pids[@]}" 2>/dev/null || true

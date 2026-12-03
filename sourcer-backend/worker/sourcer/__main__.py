@@ -1,4 +1,4 @@
-"""python -m sourcer serve | run --bom FILE [--run-id ID] [--name NAME]"""
+"""python -m sourcer serve | run --bom FILE [--run-id ID] [--name NAME] | risk"""
 from __future__ import annotations
 
 import argparse
@@ -48,10 +48,37 @@ def _setup():
     return cfg, pool, stdb
 
 
+def _risk() -> int:
+    """Risk worker: needs only the database token and the Verda inference key."""
+    missing = [n for n in ("STDB_TOKEN", "VERDA_INFERENCE_API_KEY") if not os.environ.get(n, "").strip()]
+    if missing:
+        _die("missing required environment variables: " + ", ".join(missing))
+    from .risk import RiskWorker
+    from .stdb import Stdb
+    from .verda import Verda
+    try:
+        poll = float(os.environ.get("RISK_POLL_INTERVAL_S", "").strip() or 5)
+        max_tokens = int(os.environ.get("RISK_MAX_TOKENS", "").strip() or 32000)
+    except ValueError as e:
+        _die(f"RISK_POLL_INTERVAL_S and RISK_MAX_TOKENS must be numbers: {e}")
+    stdb = Stdb(base=os.environ.get("STDB_URL", "").strip() or "http://127.0.0.1:3000",
+                db=os.environ.get("STDB_DB", "").strip() or "sourcer",
+                token=os.environ["STDB_TOKEN"].strip())
+    worker = RiskWorker(stdb, Verda(), poll_interval=poll, max_tokens=max_tokens,
+                        reasoning_effort=os.environ.get("VERDA_REASONING_EFFORT", "").strip() or None,
+                        auto_runs=os.environ.get("RISK_AUTO_RUNS", "").strip() != "0")
+    try:
+        worker.serve()
+    except KeyboardInterrupt:
+        log.info("stopping")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sourcer")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="poll the database for queued runs and run them")
+    sub.add_parser("risk", help="analyse runs, order lines and suppliers with Verda inference")
     p = sub.add_parser("run", help="run one BOM in the foreground")
     p.add_argument("--bom", required=True, help="BOM file (.csv with header, or .json list of objects)")
     p.add_argument("--run-id", help="default: run-<UTC timestamp>")
@@ -60,6 +87,9 @@ def main(argv: list[str] | None = None) -> int:
 
     logging.basicConfig(stream=sys.stderr, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(threadName)s %(name)s: %(message)s")
+
+    if args.command == "risk":
+        return _risk()
 
     lines = None
     if args.command == "run":
