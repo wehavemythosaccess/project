@@ -13,6 +13,8 @@ frontend ──request_run──▶ SpacetimeDB module (module/) ◀──subscr
                          Keenable SELECT (select.keenable.ai/mcp), N API keys
 ```
 
+A stage whose template file does not exist is skipped with a warning (and so are the stages that read its output). A run that was interrupted or failed can be resumed with `python -m sourcer run --bom FILE --run-id ID` (same BOM, same keys, same `SOURCER_MAX_SHARDS`): `create_run` accepts the existing run, and a stage query that finished earlier with identical SQL is not run again, its result set id is reused. Queries that read rows back (`XV`, `XC`) are run again. Result set paging: every page is a charged query, so `fetch_all(result_set_id, order_by, page, total_rows)` stops at `total_rows` and keeps the page size that worked last. A SEM_* stage whose input is empty makes the server answer "produced 0 rows"; for `S6R` the worker treats that as "no offers for the alternatives" and skips `S6` and `S6V`.
+
 No tests are written for this service. Python is stdlib only (3.11+). No secrets in the
 repo: keys and tokens come from the environment.
 
@@ -46,6 +48,7 @@ for `keenable.py`; delete it when `keenable.py` exists.
 | `SOURCER_BUILD_QTY` | boards to build (need = qty_per_board × this) | `10` |
 | `SOURCER_DESTINATION` | ISO country of delivery | `FI` |
 | `SOURCER_BATCH_LINES` | BOM lines per batch query | `15` |
+| `SOURCER_MAX_SHARDS` | upper bound of shards per run (0: one shard per key) | `0` |
 
 A key is never logged, stored or sent to SpacetimeDB. Keys are referred to by label
 `k0`, `k1`, … in load order.
@@ -65,20 +68,21 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | `S3R` | `s3_offers_raw.sql` | `{{candidates}}` | search + fetch | – |
 | `S3` | `s3_offers_norm.sql` | `{{offers_raw}}`, `{{candidates}}`, `{{transit}}`, `{{param:build_qty}}` | no | `offer` (stage `S3`) |
 | `S4` | `s4_verdict.sql` | `{{offers}}`, `{{seed}}` | no | `verdict` (stage `S4`) |
-| `S3BR` | `s3b_broker_raw.sql` | `{{verdict}}` (lines not `OK`), `{{candidates}}` | search + fetch | – |
+| `S3BR` | `s3b_broker_raw.sql` | `{{verdict}}` (it selects the original lines that are UNAVAILABLE, NO_PRICE or NO_DATA), `{{candidates}}` | search + fetch | – |
 | `S3B` | `s3_offers_norm.sql` again | `{{offers_raw}}` = S3BR output | no | `offer` (stage `S3B`) |
-| `S5S` | `s5_alt_seed.sql` | `{{verdict}}`, `{{prelim}}` | no | – |
+| `S5S` | `s5_alt_seed.sql` | `{{verdict}}`, `{{prelim}}`, `{{param:build_qty}}` | no | – |
 | `S5P` | `s5_alt_pages.sql` | `{{alt_seed}}` | search | – |
-| `S5X` | `s5_alt_extract.sql` | `{{alt_pages}}`, `{{alt_seed}}` | no (LLM) | – |
+| `S5X` | `s5_alt_extract.sql` | `{{alt_pages}}` (the side result set the server stores for S5P, named in its notes as "Per-row search pages saved as result set rXXXX", not S5P's own id), `{{alt_seed}}` | no (LLM) | – |
 | `S5` | `s5_alt_tag.sql` | `{{alt_extract}}`, `{{alt_seed}}` | no (LLM) | `alternative` |
 | `S6C` | `s6_alt_candidates.sql` | `{{alternatives}}` | no | – |
 | `S6R` | `s3_offers_raw.sql` again | `{{candidates}}` = S6C output | search + fetch | – |
 | `S6` | `s3_offers_norm.sql` again | S6R output | no | `offer` (stage `S6`) |
 | `S6V` | `s4_verdict.sql` again | S6 output | no | `verdict` (stage `S6V`) |
-| `S8` | `s8_refresh.sql` | `{{picks}}` (offers behind each line's best answers) | fetch | `offer_check` |
+| `S8R` | `s8r_refresh_raw.sql` | `{{picks}}` (offers behind each line's best answers; built by the worker's pure-SQL helper query `XP` from the merged offers and verdicts) | fetch | – |
+| `S8` | `s8_refresh.sql` | `{{picks}}`, `{{refresh_raw}}` (S8R output) | no | `offer_check` |
 | `T0` | `t0_transit.sql` | `{{anchor}}` | no | – (the transit table, once per shard) |
 
-`S1A`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R` are intermediate: their queries are recorded in
+`S1A`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R`, `S8R` are intermediate: their queries are recorded in
 the `query` table (stage name as above) but their rows are not ingested.
 
 Rules every template follows (proven on the live service):
@@ -171,7 +175,7 @@ class KeenableError(Exception): status: int | None; retryable: bool; message: st
 class KeenableClient:
     def __init__(self, key: KeyRef, timeout_s: int = 400): ...
     def select(self, sql: str) -> SelectResult    # one MCP session per call; retries 429/503 and one hang
-    def fetch_all(self, result_set_id: str, order_by: str, page: int = 200)
+    def fetch_all(self, result_set_id: str, order_by: str, page: int = 200, total_rows: int | None = None)
         -> Iterator[tuple[int, list[dict], str]]  # (offset, rows, page_result_set_id)
 
 # pool.py
@@ -217,7 +221,9 @@ listed in env `INGEST_IDENTITIES`): `claim_run`, `begin_query`, `ingest_seed`,
 which stores the lines and sets `run.status = 'queued'`; and
 `upload_bom_csv(run_id, bom_name, csv string, build_qty u32, destination string)`, which
 parses a CSV BOM inside the module (`module/src/csv.ts`) and then does the same.
-`delete_run` stays writer-only.
+`create_run(run_id, bom_name, n_lines, build_qty, destination, shards ShardSpec[], note)` (writer-only) creates a run directly in `running` (CLI `run`; idempotent for the same shard labels). `finish_query(run_id, query_key, result_set_id, total_rows option, duration_ms option, notes, cost_usd)` closes an intermediate query. `delete_run` stays writer-only.
+
+Wire rows: the row types in `module/src/index.ts` are the source of truth, and `mappers.py` sends exactly their fields (an unknown or missing field is rejected). Optional fields, for example `seller_class`, are sent as `{"some": v}` / `{"none": []}`; `check_status`, `drop_in`, `verdict`, `role`, the mpns and the url of a check are plain. A query's rows replace the line's earlier rows of the same stage: the second verdict pass (batch number `b + 1000`, stage `S4`) is a newer query for the same lines and replaces the first pass's verdicts.
 
 Frontend flow: call `upload_bom_csv` with the file's text, subscribe to the tables
 filtered by that `run_id`, and render rows as they arrive. The worker (`serve`) sees the

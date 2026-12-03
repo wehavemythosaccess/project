@@ -1,5 +1,6 @@
 #!/bin/sh
 # Queue a run from a CSV BOM by calling the upload_bom_csv reducer over HTTP, as the frontend does. Prints the run id.
+# No Authorization header: SpacetimeDB accepts an anonymous HTTP reducer call (it assigns a fresh identity), so no token is needed.
 set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$root/.env" ] && { set -a; . "$root/.env"; set +a; }

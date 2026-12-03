@@ -47,7 +47,9 @@ scripts/worker.sh                    # 5. start the worker (leave it running, ne
 scripts/upload-bom.sh sample-bom.csv # 6. queue a run without a frontend; prints the run id
 ```
 
-`upload-bom.sh` calls the same `upload_bom_csv` reducer the frontend will call. Watch the run with `curl "$STDB_URL/v1/database/$STDB_DB/route/doc-live?run=<id>"`, which returns the run document as it stands, or with any SpacetimeDB client subscribed to the tables below.
+`upload-bom.sh` calls the same `upload_bom_csv` reducer the frontend will call, anonymously (no token; SpacetimeDB gives the call a fresh identity). With the locally installed CLI set `SPACETIME_BIN` to a wrapper that passes `--root-dir`; `dev-db.sh` takes `STDB_PORT` and `STDB_DATA_DIR`, and `SOURCER_STATE_DIR` moves the identity files.
+
+If a run stops half way, start it again with `python -m sourcer run --bom file.csv --run-id <id>` from `worker/`: finished stage queries are reused, only the rest is run (and charged). `SOURCER_MAX_SHARDS` caps the number of shards (default: one per key). Watch the run with `curl "$STDB_URL/v1/database/$STDB_DB/route/doc-live?run=<id>"`, which returns the run document as it stands, or with any SpacetimeDB client subscribed to the tables below.
 
 `worker-identity.sh` stores the identity and token in `~/.config/sourcer/` (override with `SOURCER_STATE_DIR`). `worker.sh` loads the token from there if `STDB_TOKEN` is not set. To publish somewhere other than local, set `STDB_URL` and `STDB_DB` in `.env`; the client uses `VITE_STDB_URL` (WebSocket URL) and `VITE_STDB_DB` from the same file.
 
@@ -95,7 +97,7 @@ The final JSON: in the browser, call `assembleRunDoc(...)` from `module/src/asse
 
 ## Stages
 
-One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `S3R`, `S3BR`, `S5P`, `S5X` and `S6R` are intermediate and are stored only as `query` rows.
+One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R` and `S8R` are intermediate and are stored only as `query` rows.
 
 | Stage | Reads | Web | Ingested into |
 |---|---|---|---|
@@ -106,7 +108,7 @@ One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `
 | `S3R` | `{{candidates}}` | search + fetch | none |
 | `S3` | `{{offers_raw}}`, `{{candidates}}`, `{{transit}}`, build quantity | no | `offer` (stage `S3`) |
 | `S4` | `{{offers}}`, `{{seed}}` | no | `verdict` (stage `S4`) |
-| `S3BR` | `{{verdict}}` (lines not `OK`), `{{candidates}}` | search + fetch | none |
+| `S3BR` | `{{verdict}}` (it selects the lines that are UNAVAILABLE, NO_PRICE or NO_DATA), `{{candidates}}` | search + fetch | none |
 | `S3B` | `S3BR` output, same template as `S3` | no | `offer` (stage `S3B`) |
 | `S5S` | `{{verdict}}`, `{{prelim}}` | no | none |
 | `S5P` | `{{alt_seed}}` | search | none |
@@ -116,7 +118,8 @@ One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `
 | `S6R` | `S6C` output, same template as `S3R` | search + fetch | none |
 | `S6` | `S6R` output, same template as `S3` | no | `offer` (stage `S6`) |
 | `S6V` | `S6` output, same template as `S4` | no | `verdict` (stage `S6V`) |
-| `S8` | `{{picks}}` (offers behind each line's best answers) | fetch | `offer_check` |
+| `S8R` | `{{picks}}` (offers behind each line's best answers) | fetch | none |
+| `S8` | `{{picks}}`, `{{refresh_raw}}` | no | `offer_check` |
 | `T0` | `{{anchor}}` | no | none (transit table, once per shard) |
 
 ## Several API keys
@@ -128,7 +131,7 @@ One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `
 
 ## Cost
 
-Keenable charges 0.10 USD per successful query. A 6-line BOM measured about 25 queries, so roughly 2.50 USD. Treat that as a rough guide: the count grows with the number of lines (batches of `SOURCER_BATCH_LINES`), with one set of queries per shard, and with retries. An abandoned query (client timeout) is still charged. The run's cost so far is in `run.cost_usd` and per shard and query.
+Keenable charges 0.10 USD per successful query. Every page that is read back from a large result set is a query too (offers pages of 25 rows were needed in the live test). A 6-line BOM measured about 25 queries, so roughly 2.50 USD. Treat that as a rough guide: the count grows with the number of lines (batches of `SOURCER_BATCH_LINES`), with one set of queries per shard, and with retries. An abandoned query (client timeout) is still charged. The run's cost so far is in `run.cost_usd` and per shard and query.
 
 ## Known limits
 

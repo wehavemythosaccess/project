@@ -17,8 +17,8 @@ fi
 
 (cd "$root/module" && npm install)
 
-# The module declares INGEST_IDENTITIES in its schema; the CLI docs say declared shell variables
-# are stored as the database environment on publish. Not confirmed by running it here.
+# The module declares INGEST_IDENTITIES in its schema; publish stores the shell variable as the database
+# environment (checked on 2.17.0, also when republishing an existing database).
 export INGEST_IDENTITIES=$WORKER_IDENTITY
 # --server (name or URL), --module-path and --yes=<prompt list> are in `spacetime publish --help` (2.17.0).
 "$SPACETIME_BIN" publish "$STDB_DB" --server "$STDB_URL" --module-path "$root/module" --yes=skip-login,remote
