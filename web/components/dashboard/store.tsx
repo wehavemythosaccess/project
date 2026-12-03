@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { watchOrders } from "@/lib/sourcer/orderFeed";
 import {
   DEFAULT_SETTINGS,
   economics,
@@ -42,7 +43,8 @@ const Context = createContext<Store | null>(null);
 /** Loads orders and settings once for every dashboard page and exposes the actions. */
 export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const [now, setNow] = useState(0);
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [localOrders, setOrders] = useState<Order[]>([]);
+  const [liveOrders, setLiveOrders] = useState<Order[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [query, setQuery] = useState("");
 
@@ -56,6 +58,28 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => watchOrders(setLiveOrders), []);
+
+  const orders = useMemo(() => {
+    if (!liveOrders.length) return localOrders;
+    const local = new Map(localOrders.map((o) => [o.id, o]));
+    const merged = liveOrders.map((o) => {
+      const mine = local.get(o.id);
+      if (!mine || mine.lines.length !== o.lines.length) return o;
+      return {
+        ...o,
+        lines: o.lines.map((l, i) => ({
+          ...l,
+          category: mine.lines[i].category,
+          origin: mine.lines[i].origin,
+          carrier: mine.lines[i].carrier,
+        })),
+      };
+    });
+    const ids = new Set(liveOrders.map((o) => o.id));
+    return [...merged, ...localOrders.filter((o) => !ids.has(o.id))].sort((a, b) => b.placedAt - a.placedAt);
+  }, [localOrders, liveOrders]);
 
   const store = useMemo<Store>(() => {
     const stats = supplierStats(orders);
