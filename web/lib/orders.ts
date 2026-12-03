@@ -129,6 +129,15 @@ const CUSTOMERS: [string, string, string][] = [
   ["Ferro Arm", "Lyon, FR", "Power stage"],
 ];
 
+/**
+ * Switzerland and Norway are outside the EU customs union: lines that do not travel by
+ * express take longer to clear and slip more often. Express carriers clear customs themselves.
+ */
+const BORDER: Record<string, { extraDays: number; lateFactor: number }> = {
+  "Zürich, CH": { extraDays: 2, lateFactor: 1.6 },
+  "Oslo, NO": { extraDays: 3, lateFactor: 1.9 },
+};
+
 const MODES: Mode[] = ["cheapest", "best", "fastest"];
 /** Sample orders cover the last eight weeks. */
 export const WEEKS = 8;
@@ -149,7 +158,8 @@ function sampleOrders(now: number): Order[] {
       const [part, base, category] = PARTS[Math.floor(rnd() * PARTS.length)];
       const name = MODE_MIX[mode][Math.floor(rnd() * MODE_MIX[mode].length)];
       const supplier = SUPPLIERS[name];
-      const late = rnd() < supplier.late;
+      const border = supplier.carrier === "DHL Express" ? undefined : BORDER[destination];
+      const late = rnd() < supplier.late * (border?.lateFactor ?? 1);
       lines.push({
         part,
         category,
@@ -158,7 +168,7 @@ function sampleOrders(now: number): Order[] {
         origin: supplier.origin,
         carrier: supplier.carrier,
         unitPrice: base * supplier.price,
-        leadDays: between(supplier.lead),
+        leadDays: between(supplier.lead) + (border?.extraDays ?? 0),
         delayDays: late ? between(supplier.delay) : 0,
         rescued: late && rnd() < 0.4,
       });

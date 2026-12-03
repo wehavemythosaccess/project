@@ -30,14 +30,14 @@ The landing page speaks only to teams that build hardware. Suppliers should also
 
 ## Page structure
 
-Hero → lead → how it works → statement → demo → facts → **network** (new) → **for suppliers** (new) → control center preview (plus Advice tab) → comparison (builders / suppliers toggle) → closing (two calls to action).
+Hero → lead → how it works → statement → demo → facts → **for suppliers** (new: a dotted map of Europe per supplier with slow regions, expensive regions and a suggested supply center, then three insight cards) → control center preview (plus Advice tab) → comparison (builders / suppliers toggle) → closing (two calls to action).
 
 ## Plan
 
 | # | Deliverable | Files |
 |---|---|---|
 | 1 | `useInView` (ref, inView, seen) and `useSampleData` (orders, stats, advice from `lib/orders`) | `web/components/useInView.ts`, `web/components/useSampleData.ts` |
-| 2 | Network section: SVG of boards → Sourcery → suppliers, order dots out, delivery data back, one late line rescued; counters from sample data | `web/components/NetworkFlow.tsx`, `web/app/landing.css` |
+| 2 | Supplier map: dotted map of Europe with delivery-time, cost and supply-center layers (replaced the first network diagram on 2026-12-03) | `web/components/SupplierMap.tsx`, `web/lib/regions.ts`, `web/lib/europe-dots.ts` |
 | 3 | Supplier section: supplier picker, benchmark against anonymised peers, slipped lines and their cost, advice with lead-time comparison | `web/components/SupplierInsights.tsx`, `web/app/landing.css` |
 | 4 | Comparison with audience toggle | `web/components/Compare.tsx`, `web/app/page.tsx` |
 | 5 | Lead copy, nav link, Advice tab in the preview, second call to action | `web/app/page.tsx`, `web/components/SiteHeader.tsx`, `web/components/ControlPreview.tsx` |

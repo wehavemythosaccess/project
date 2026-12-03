@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import SupplierMap from "./SupplierMap";
 import { useInView } from "./useInView";
 import { useSampleData } from "./useSampleData";
 
@@ -13,7 +14,7 @@ const eur = (v: number) => `€${Math.round(v).toLocaleString("en-GB")}`;
  * against peers, which lines slipped and what that cost, and what we advise them to change.
  */
 export default function SupplierInsights() {
-  const { ref, seen } = useInView<HTMLDivElement>(0.2);
+  const { ref, inView, seen } = useInView<HTMLDivElement>(0.1);
   const data = useSampleData();
   const [picked, setPicked] = useState<string | null>(null);
 
@@ -27,7 +28,7 @@ export default function SupplierInsights() {
   const peers = stats.filter((s) => s !== you);
 
   return (
-    <div className="sup" ref={ref} data-seen={seen && data !== null}>
+    <div className="sup" ref={ref} data-seen={seen && data !== null} data-live={inView}>
       <div className="sup-pick" role="tablist" aria-label="Sample supplier">
         <span>View as</span>
         {stats.map((s) => (
@@ -36,6 +37,8 @@ export default function SupplierInsights() {
           </button>
         ))}
       </div>
+
+      {you && data && <SupplierMap orders={data.orders} you={you} />}
 
       {/* Re-keyed per supplier so the cards replay their entrance on a switch. */}
       <div className="sup-cards" key={you?.supplier ?? "loading"}>

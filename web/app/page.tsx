@@ -4,7 +4,6 @@ import Compare from "@/components/Compare";
 import ControlPreview from "@/components/ControlPreview";
 import Demo from "@/components/Demo";
 import HowItWorks from "@/components/HowItWorks";
-import NetworkFlow from "@/components/NetworkFlow";
 import ShaderBackground from "@/components/ShaderBackground";
 import SiteHeader from "@/components/SiteHeader";
 import SupplierInsights from "@/components/SupplierInsights";
@@ -101,30 +100,16 @@ export default function Page() {
             </ul>
           </section>
 
-          <section id="network" className="band network">
-            <div className="pro-section">
-              <p className="eyebrow">The network</p>
-              <h2>Every order makes the next one safer.</h2>
-              <p className="band-note">
-                Order lines go out to suppliers, and what happened to them comes back: what arrived
-                on time, what slipped, what had to be rescued. That record steers the next order
-                and tells each supplier where they lose business.
-              </p>
-              <NetworkFlow />
-            </div>
-          </section>
-
           <section id="suppliers" className="pro-section">
             <p className="eyebrow">For suppliers</p>
             <h2>
-              We see the whole order.
-              <br />
-              You get the part you were missing.
+              See where your orders get stuck.
             </h2>
             <p className="body">
-              A distributor sees its own sales. We see every line of the board, who delivered it and
-              when. Suppliers who work with us get that view of their own performance, and our
-              advice on what to change.
+              A distributor sees its own sales. We see every line of the board, who delivered it,
+              when, and at what price. So we can show a supplier the regions where delivery takes
+              too long, where customers pay too much, and where a supply center would win the
+              region back.
             </p>
             <SupplierInsights />
           </section>
