@@ -4,7 +4,7 @@ import { connection } from "next/server";
 
 export async function GET() {
   await connection(); // read the environment per request, not at build time
-  const configured = Boolean(process.env.CREEM_API_KEY && process.env.CREEM_PRODUCT_ID);
+  const configured = Boolean(process.env.CREEM_API_KEY);
   const base = process.env.CREEM_API_BASE ?? "https://test-api.creem.io";
   return Response.json({
     creem: configured ? (base.includes("test-api") ? "test" : "live") : "off",
