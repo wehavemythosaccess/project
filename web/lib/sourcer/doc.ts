@@ -2,7 +2,7 @@ import type { BomLine, Mode, Offer } from "../types";
 
 // Adapter between the demo and the sourcing backend's run document
 // (sourcer-backend/schema/sourcing-run.schema.json, contract in sourcer-backend/CONTRACT.md).
-// Pure functions only; the HTTP calls live in ./client.ts.
+// Pure functions only; the backend connection lives in ./client.ts.
 
 /** The parts of the run document this adapter reads. Unknown properties are ignored. */
 export interface RunDoc {
@@ -40,8 +40,6 @@ export const isFinished = (doc: RunDoc) => TERMINAL.has(doc.run.status);
 
 const STANDARD = new Set(["standard", "standard_via_aggregator"]);
 const GENERIC = new Set(["Capacitor", "Resistor", "Inductor"]);
-// A live line costs about a dozen paid queries, so the parts that are hardest to buy go first.
-const PRIORITY = ["IC", "Transistor", "Connector"];
 
 const BASIS: Record<string, string> = {
   in_stock: "In stock",
@@ -52,23 +50,11 @@ const BASIS: Record<string, string> = {
 /** The part term sent for a line: the value for real part numbers, "<value> <package>" for passives. */
 export const partTerm = (line: BomLine) => (GENERIC.has(line.category) ? `${line.val} ${line.pkg}` : line.val);
 
-/** Up to `max` lines for the real run, ICs first. Part terms must be unique: the backend merges equal ones. */
-export function pickLiveLines(lines: BomLine[], max: number): BomLine[] {
-  const rank = (l: BomLine) => {
-    const i = PRIORITY.indexOf(l.category);
-    return i === -1 ? PRIORITY.length : i;
-  };
-  const seen = new Set<string>();
-  return [...lines]
-    .sort((a, b) => rank(a) - rank(b))
-    .filter((l) => {
-      const key = partTerm(l).toLowerCase();
-      if (!l.val.trim() || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, max);
-}
+/**
+ * The lines for the real run: every line with a value. The backend merges lines with equal part
+ * terms into one (adding up the quantities); `docLineFor` maps each of them back to it.
+ */
+export const pickLiveLines = (lines: BomLine[]) => lines.filter((l) => l.val.trim());
 
 function cell(value: string | number): string {
   const text = String(value);
@@ -83,9 +69,9 @@ export function bomCsv(lines: BomLine[]): string {
   return ["mpn,qty,description,kind", ...rows].join("\n");
 }
 
-/** The document line for one of ours: the backend echoes the part term in `mpn`. */
+/** The document line for one of ours: the backend echoes the trimmed part term in `mpn`. */
 export const docLineFor = (doc: RunDoc, line: BomLine) =>
-  doc.lines.find((l) => l.mpn.toLowerCase() === partTerm(line).toLowerCase());
+  doc.lines.find((l) => l.mpn.toLowerCase() === partTerm(line).trim().toLowerCase());
 
 const DAY = 86_400_000;
 
