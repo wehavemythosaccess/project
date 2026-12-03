@@ -1,6 +1,6 @@
 // Tables behind the team dashboard ("control center"): the rules of the System page, rescues,
 // risk analyses with their findings, and the state of the integrations. Reducers are in index.ts.
-// Orders are not stored here: they belong to the ordering backend. Rows refer to an order line
+// Orders are in order_tables.ts. Rows here refer to an order line
 // only by the key `<orderId>:<lineIndex>`.
 import { table, t } from 'spacetimedb/server';
 

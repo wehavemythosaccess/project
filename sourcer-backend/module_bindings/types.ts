@@ -106,6 +106,18 @@ export const CheckIn = __t.object("CheckIn", {
 });
 export type CheckIn = __Infer<typeof CheckIn>;
 
+export const CreemEvent = __t.object("CreemEvent", {
+  id: __t.string(),
+  body: __t.string(),
+  signature: __t.string(),
+  receivedAt: __t.timestamp(),
+  handled: __t.bool(),
+});
+export type CreemEvent = __Infer<typeof CreemEvent>;
+
+export const CreemEventQueue = __t.object("CreemEventQueue", {});
+export type CreemEventQueue = __Infer<typeof CreemEventQueue>;
+
 export const Evidence = __t.object("Evidence", {
   url: __t.string(),
   raw: __t.option(__t.string()),
@@ -353,6 +365,42 @@ export const PriceBreak = __t.object("PriceBreak", {
   price: __t.f64(),
 });
 export type PriceBreak = __Infer<typeof PriceBreak>;
+
+export const PurchaseOrder = __t.object("PurchaseOrder", {
+  id: __t.string(),
+  runId: __t.string(),
+  board: __t.string(),
+  mode: __t.string(),
+  status: __t.string(),
+  totalCents: __t.u64(),
+  currency: __t.string(),
+  checkoutId: __t.string(),
+  detail: __t.string(),
+  placedAt: __t.timestamp(),
+  updatedAt: __t.timestamp(),
+  cartKey: __t.option(__t.string()),
+  cartTotalCents: __t.option(__t.u64()),
+  extraCents: __t.u64(),
+});
+export type PurchaseOrder = __Infer<typeof PurchaseOrder>;
+
+export const PurchaseOrderLine = __t.object("PurchaseOrderLine", {
+  key: __t.string(),
+  orderId: __t.string(),
+  lineIndex: __t.u32(),
+  part: __t.string(),
+  mpn: __t.string(),
+  qty: __t.u32(),
+  supplier: __t.string(),
+  supplierPn: __t.string(),
+  unitPriceEur: __t.f64(),
+  leadDays: __t.u32(),
+  sourceUrl: __t.string(),
+  status: __t.string(),
+  supplierOrderId: __t.string(),
+  detail: __t.string(),
+});
+export type PurchaseOrderLine = __Infer<typeof PurchaseOrderLine>;
 
 export const Query = __t.object("Query", {
   queryKey: __t.string(),
