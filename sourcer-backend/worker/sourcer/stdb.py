@@ -184,11 +184,28 @@ class RunQueue:
         rows = self.s.sql("SELECT * FROM run WHERE status = 'queued'")
         return sorted(rows, key=lambda r: str(r.get("created_at", "")))
 
+    def running_runs(self):
+        """Runs left in status running (by a worker process that has stopped; call at start-up only)."""
+        rows = self.s.sql("SELECT * FROM run WHERE status = 'running'")
+        return sorted(rows, key=lambda r: str(r.get("created_at", "")))
+
+    def shards_of(self, run_id):
+        """Shard specs of a run as stored: label, key_label, line_ids and the shard's status."""
+        rows = self.s.sql(f"SELECT * FROM shard WHERE run_id = {_lit(run_id)}")
+        return sorted(({"label": r["label"], "key_label": r["key_label"], "line_ids": list(r.get("line_ids") or []),
+                        "status": r.get("status")} for r in rows), key=lambda r: (len(r["label"]), r["label"]))
+
     def request_lines(self, run_id):
         rows = self.s.sql(f"SELECT * FROM run_request_line WHERE run_id = {_lit(run_id)}")
         keep = ("line_id", "mpn", "qty_per_board", "description", "ref_price_usd", "kind")
         out = [{k: r.get(k) for k in keep} for r in rows]
         return sorted(out, key=lambda r: (r["line_id"] is None, r["line_id"] or 0))
+
+    def seeded_lines(self, run_id):
+        """The BOM lines as seeded (bom_line), for a run that has no request lines (created by the CLI)."""
+        rows = self.s.sql(f"SELECT * FROM bom_line WHERE run_id = {_lit(run_id)}")
+        keep = ("line_id", "mpn", "qty_per_board", "description", "ref_price_usd", "kind")
+        return sorted(({k: r.get(k) for k in keep} for r in rows), key=lambda r: r["line_id"] or 0)
 
     def claim(self, run_id, worker_id, shards):
         """Claim a queued run. False if the module refuses (already claimed / not queued)."""
@@ -223,7 +240,7 @@ class RunWriter:
     # reducers that take the stage as an argument
     STAGE_ARG = ("ingest_offers", "ingest_verdicts")
     # announced with begin(), closed with done(); no rows
-    INTERMEDIATE = ("S1A", "S2", "S3R", "S3BR", "S5S", "S5P", "S5X", "S6C", "S6R", "S8R", "T0")
+    INTERMEDIATE = ("S1A", "S2", "S1G", "S2G", "S3R", "S3BR", "S5S", "S5P", "S5X", "S6C", "S6R", "S8R", "T0")
 
     def __init__(self, stdb, run_id, shard, key_label):
         self.s, self.run_id, self.shard, self.key_label = stdb, run_id, shard, key_label

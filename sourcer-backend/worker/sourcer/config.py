@@ -41,8 +41,9 @@ class Config:
     anchor_result_set: str          # any existing result set id (one-row cross join in S0 and T0)
     build_qty: int = 10
     destination: str = "FI"
-    batch_lines: int = 15
-    max_attempts: int = 2           # tries per query (first try included)
+    batch_lines: int = 10
+    max_attempts: int = 4           # tries per query (first try included), at least 3
+    max_generic: int = 3            # part numbers chosen per generic line
     poll_interval: float = 3.0      # seconds between polls of the run queue
     worker_id: str = ""
     max_concurrent_runs: int = 1
@@ -57,8 +58,9 @@ class Config:
             anchor_result_set=anchor,
             build_qty=_int("SOURCER_BUILD_QTY", 10),
             destination=os.environ.get("SOURCER_DESTINATION", "").strip().upper() or "FI",
-            batch_lines=_int("SOURCER_BATCH_LINES", 15),
-            max_attempts=_int("SOURCER_MAX_ATTEMPTS", 2),
+            batch_lines=_int("SOURCER_BATCH_LINES", 10),
+            max_attempts=_int("SOURCER_MAX_ATTEMPTS", 4, minimum=3),
+            max_generic=_int("SOURCER_MAX_GENERIC", 3),
             poll_interval=_float("SOURCER_POLL_INTERVAL_S", 3.0),
             worker_id=os.environ.get("SOURCER_WORKER_ID", "").strip() or f"{socket.gethostname()}-{os.getpid()}",
             max_concurrent_runs=_int("SOURCER_MAX_CONCURRENT_RUNS", 1),
