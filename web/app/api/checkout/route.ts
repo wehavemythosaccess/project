@@ -1,23 +1,21 @@
-import { createHash } from "node:crypto";
+import {
+  CreemError,
+  MAX_CENTS,
+  MIN_CENTS,
+  createOrderCheckout,
+  isConfigured,
+  verifyRedirect,
+} from "@/lib/creem";
 
-// Creem checkout for the whole BOM. One one-time product ("Mnemos order") is
-// charged with a per-order `custom_price`. Runs against Creem's test API unless
-// CREEM_API_BASE says otherwise.
-//
-// Env: CREEM_API_KEY, CREEM_PRODUCT_ID, optional CREEM_API_BASE.
-// Without them the route answers 503 and the UI falls back to a demo order.
+// Creem checkout for the whole BOM. Each order gets its own Creem product priced
+// at the order total; see lib/creem.ts. Without CREEM_API_KEY the route answers
+// 503 and the UI falls back to a demo order.
 //
 // The amount comes from the client because prices are still mocked client-side.
 // Once sourcing is server-side, compute the total here instead of trusting it.
 
-const API_BASE = process.env.CREEM_API_BASE ?? "https://test-api.creem.io";
-const MIN_CENTS = 100;
-const MAX_CENTS = 99_999_999;
-
 export async function POST(request: Request) {
-  const apiKey = process.env.CREEM_API_KEY;
-  const productId = process.env.CREEM_PRODUCT_ID;
-  if (!apiKey || !productId) {
+  if (!isConfigured()) {
     return Response.json({ error: "Creem is not configured." }, { status: 503 });
   }
 
@@ -27,36 +25,25 @@ export async function POST(request: Request) {
     return Response.json({ error: "Order total is outside what Creem accepts." }, { status: 400 });
   }
 
-  const response = await fetch(`${API_BASE}/v1/checkouts`, {
-    method: "POST",
-    headers: { "x-api-key": apiKey, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      product_id: productId,
-      units: 1,
-      custom_price: amountCents,
-      success_url: new URL("/", request.url).toString(),
-      metadata: { lines: Number(body?.lines) || 0, mode: String(body?.mode ?? "") },
-    }),
-  });
-  const checkout = await response.json().catch(() => null);
-  if (!response.ok || !checkout?.checkout_url) {
-    return Response.json({ error: "Creem did not create a checkout." }, { status: 502 });
+  try {
+    const checkout = await createOrderCheckout({
+      amountCents,
+      board: String(body?.board ?? ""),
+      lines: Number(body?.lines) || 0,
+      mode: String(body?.mode ?? ""),
+      promoCode: typeof body?.promoCode === "string" ? body.promoCode : undefined,
+      successUrl: new URL("/", request.url).toString(),
+    });
+    return Response.json(checkout);
+  } catch (error) {
+    const message =
+      error instanceof CreemError ? error.message : "Creem did not create a checkout.";
+    return Response.json({ error: message }, { status: 502 });
   }
-  return Response.json({ url: checkout.checkout_url });
 }
 
 /** Verifies the signature Creem appends to the success redirect. */
 export async function GET(request: Request) {
-  const apiKey = process.env.CREEM_API_KEY;
-  if (!apiKey) return Response.json({ paid: false }, { status: 503 });
-
-  const params = new URL(request.url).searchParams;
-  const signature = params.get("signature");
-  const parts: string[] = [];
-  for (const [key, value] of params) {
-    if (key !== "signature" && value !== "" && value !== "null") parts.push(`${key}=${value}`);
-  }
-  parts.push(`salt=${apiKey}`);
-  const expected = createHash("sha256").update(parts.join("|")).digest("hex");
-  return Response.json({ paid: signature !== null && signature === expected });
+  if (!isConfigured()) return Response.json({ paid: false }, { status: 503 });
+  return Response.json({ paid: verifyRedirect(new URL(request.url).searchParams) });
 }
