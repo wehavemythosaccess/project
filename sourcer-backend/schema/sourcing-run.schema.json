@@ -1,0 +1,923 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/wehavemythosaccess/project/sourcer-backend/schema/sourcing-run.schema.json",
+  "title": "Sourcing run",
+  "description": "Result of one BOM sourcing run: per BOM line the part's identity and lifecycle, offers from distributors and brokers with price, stock, delivery estimate and links, a verdict, and alternatives tagged drop-in or not. The same document is assembled in the browser from the subscribed tables and stored in the database when the run completes. Objects may carry additional properties; consumers must ignore what they do not know.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run",
+    "lines"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "run": {
+      "type": "object",
+      "required": [
+        "run_id",
+        "bom_name",
+        "status",
+        "build_qty",
+        "destination",
+        "created_at",
+        "finished_at",
+        "cost_usd",
+        "queries_ok",
+        "shards"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string"
+        },
+        "bom_name": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "complete",
+            "partial",
+            "failed"
+          ],
+          "description": "partial: at least one shard failed; the lines of the other shards are complete."
+        },
+        "build_qty": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Boards to build."
+        },
+        "destination": {
+          "type": "string",
+          "description": "ISO 3166 alpha-2 country the delivery estimate is for."
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "cost_usd": {
+          "type": "number"
+        },
+        "queries_ok": {
+          "type": "integer"
+        },
+        "shards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "key_label",
+              "status",
+              "line_ids"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "key_label": {
+                "type": "string",
+                "description": "Label of the API key that ran the shard (k0, k1, ...). Never the key."
+              },
+              "status": {
+                "enum": [
+                  "pending",
+                  "running",
+                  "done",
+                  "failed"
+                ]
+              },
+              "line_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/line"
+      }
+    }
+  },
+  "$defs": {
+    "line": {
+      "type": "object",
+      "required": [
+        "line_id",
+        "mpn",
+        "qty_per_board",
+        "need_qty",
+        "identity",
+        "verdict",
+        "offers",
+        "alternatives",
+        "progress"
+      ],
+      "properties": {
+        "line_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mpn": {
+          "type": "string",
+          "description": "Part number as given in the BOM."
+        },
+        "qty_per_board": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "need_qty": {
+          "type": "integer"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ref_price_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "identity": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Null until the preliminary stage has run.",
+          "required": [
+            "orderable_mpn",
+            "manufacturer",
+            "package",
+            "function",
+            "lifecycle",
+            "lifecycle_sources"
+          ],
+          "properties": {
+            "orderable_mpn": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Part number as distributors list it; later stages search for this."
+            },
+            "manufacturer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "package": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "function": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "lifecycle": {
+              "enum": [
+                "ACTIVE",
+                "NRND",
+                "LAST_TIME_BUY",
+                "OBSOLETE",
+                null
+              ]
+            },
+            "lifecycle_sources": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "raw": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "quote": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "datasheet_url": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uri"
+            },
+            "product_url": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uri"
+            }
+          }
+        },
+        "verdict": {
+          "$ref": "#/$defs/verdict"
+        },
+        "offers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/offer"
+          },
+          "description": "Standard offers first, then brokers; within a class by arrival date, then price."
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/alternative"
+          },
+          "description": "Present for lines whose verdict is not OK or whose lifecycle is not ACTIVE."
+        },
+        "progress": {
+          "type": "object",
+          "description": "Stage name to status, for lines still being worked on.",
+          "additionalProperties": {
+            "enum": [
+              "running",
+              "paging",
+              "done",
+              "failed",
+              "stale"
+            ]
+          }
+        }
+      }
+    },
+    "offer": {
+      "type": "object",
+      "description": "One seller's offer for one part number, as read from one page. Rows are kept even when uncertain; see flags.",
+      "required": [
+        "stage",
+        "seller",
+        "seller_class",
+        "offered_mpn",
+        "stock",
+        "currency",
+        "price_breaks",
+        "unit_price_at_need",
+        "delivery",
+        "links",
+        "evidence",
+        "check",
+        "flags",
+        "provenance"
+      ],
+      "properties": {
+        "stage": {
+          "enum": [
+            "S3",
+            "S3B",
+            "S6"
+          ],
+          "description": "S3: standard search and DigiKey fetch. S3B: broker search, run when no standard distributor covers the need. S6: offers for an alternative part."
+        },
+        "seller": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Canonical seller name where known, else the name as written."
+        },
+        "seller_class": {
+          "enum": [
+            "standard",
+            "standard_via_aggregator",
+            "broker",
+            "marketplace",
+            "unknown",
+            null
+          ],
+          "description": "standard: a large franchised distributor on its own site. standard_via_aggregator: such a distributor listed on an aggregator page. broker: independent stockist, unverified. marketplace: eBay, AliExpress and similar."
+        },
+        "offered_mpn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Part number as written in the offer; may be a packing variant of the searched one."
+        },
+        "stock": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stock_raw": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Stock as written on the page."
+        },
+        "moq": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 4217 code of all prices in this offer. Prices are not converted."
+        },
+        "price_breaks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "qty",
+              "price"
+            ],
+            "properties": {
+              "qty": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "price": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "unit_price_at_need": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Unit price at order_qty, in the offer's currency."
+        },
+        "order_qty": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Quantity one would have to order: the larger of need, MOQ and the smallest price break."
+        },
+        "packaging": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "date_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "condition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "warranty_claim": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The seller's own claim; not verified."
+        },
+        "delivery": {
+          "type": "object",
+          "description": "Estimated arrival at the destination. Time only: no customs delay, duty or VAT is modelled.",
+          "required": [
+            "basis",
+            "eta_earliest",
+            "eta_latest",
+            "ships_from",
+            "outside_eu",
+            "dispatch_days",
+            "transit_days",
+            "shipping_basis"
+          ],
+          "properties": {
+            "basis": {
+              "enum": [
+                "in_stock",
+                "incoming_stock",
+                "factory_lead_time",
+                "unknown",
+                null
+              ]
+            },
+            "eta_earliest": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            },
+            "eta_latest": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            },
+            "ships_from": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO 3166 alpha-2 country, when stated."
+            },
+            "outside_eu": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "description": "True when the shipment crosses the EU customs border."
+            },
+            "dispatch_days": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "Business days until dispatch."
+            },
+            "transit_days": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "Business days in transit."
+            },
+            "factory_lead_weeks": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "next_incoming_date": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date"
+            },
+            "next_incoming_qty": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "shipping_basis": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Which rule produced the estimate and which numbers were read from the page."
+            }
+          }
+        },
+        "links": {
+          "type": "object",
+          "description": "What a follow-up agent needs to verify or place the order.",
+          "required": [
+            "source_url",
+            "buy_url",
+            "search_url"
+          ],
+          "properties": {
+            "source_url": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uri",
+              "description": "Page the numbers were read from."
+            },
+            "buy_url": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uri",
+              "description": "Seller's own product or RFQ page when source_url is an aggregator."
+            },
+            "search_url": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uri",
+              "description": "Search for the part on the seller's site."
+            }
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "required": [
+            "stock",
+            "price"
+          ],
+          "properties": {
+            "stock": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Verbatim quotes from the page."
+            },
+            "price": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "check": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Result of re-reading the page at the end of the run. Null when the offer was not re-read.",
+          "required": [
+            "status",
+            "fresh_stock",
+            "fresh_unit_price",
+            "checked_at"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "confirmed",
+                "changed",
+                "unreadable"
+              ]
+            },
+            "fresh_stock": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "fresh_unit_price": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "checked_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            }
+          }
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Doubts about this row, for filtering. Known values: non_usd, placeholder_stock, price_zero, stale_incoming_date, variant_suffix, other_maker, aggregator_prose, no_evidence. Consumers must tolerate unknown values."
+        },
+        "provenance": {
+          "type": "object",
+          "required": [
+            "query_key",
+            "result_set_id",
+            "src"
+          ],
+          "properties": {
+            "query_key": {
+              "type": "string"
+            },
+            "result_set_id": {
+              "type": "string",
+              "description": "Keenable result set the row came from; readable for 30 days."
+            },
+            "src": {
+              "enum": [
+                "search",
+                "digikey_fetch",
+                "broker_search",
+                "aggregator_fetch",
+                null
+              ]
+            }
+          }
+        }
+      }
+    },
+    "verdict": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Availability and price judgement for one part number at the needed quantity. Null until the verdict stage has run.",
+      "required": [
+        "verdict",
+        "need_qty",
+        "total_standard_stock",
+        "best",
+        "ref_price_usd",
+        "price_ratio",
+        "lead_weeks_min",
+        "eta_standard_earliest",
+        "eta_overall_earliest"
+      ],
+      "properties": {
+        "verdict": {
+          "enum": [
+            "OK",
+            "UNAVAILABLE",
+            "PRICE_CRAZY",
+            "NO_PRICE",
+            "NO_DATA"
+          ],
+          "description": "OK: a standard distributor has enough stock at a sane USD price. UNAVAILABLE: no single standard distributor has stock covering need_qty. PRICE_CRAZY: best standard price is more than 3x the reference price. NO_PRICE: standard stock exists but no USD price was found. NO_DATA: no offer with stock or price."
+        },
+        "need_qty": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "qty_per_board times build_qty."
+        },
+        "total_standard_stock": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Stock summed over standard distributors (highest figure per distributor). A lower bound: not every distributor is readable."
+        },
+        "best": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "Cheapest standard-distributor offer with enough stock.",
+          "required": [
+            "seller",
+            "mpn",
+            "unit_price_usd",
+            "ext_price_usd",
+            "url"
+          ],
+          "properties": {
+            "seller": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mpn": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "unit_price_usd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "ext_price_usd": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "url": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uri"
+            }
+          }
+        },
+        "ref_price_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Reference unit price used for the PRICE_CRAZY check: the BOM's own value if given, else the median standard price."
+        },
+        "price_ratio": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "best.unit_price_usd divided by ref_price_usd."
+        },
+        "lead_weeks_min": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Shortest factory lead time stated by a standard distributor, in weeks."
+        },
+        "eta_standard_earliest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Earliest estimated arrival from a standard distributor."
+        },
+        "eta_overall_earliest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Earliest estimated arrival from any seller, brokers included."
+        },
+        "eta_standard_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
+        "eta_overall_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
+        "max_broker_stock": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_broker_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      }
+    },
+    "alternative": {
+      "type": "object",
+      "description": "A candidate replacement for the line's part.",
+      "required": [
+        "mpn",
+        "manufacturer",
+        "drop_in",
+        "tag_basis",
+        "evidence",
+        "urls",
+        "verdict",
+        "offers"
+      ],
+      "properties": {
+        "mpn": {
+          "type": "string"
+        },
+        "manufacturer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "drop_in": {
+          "enum": [
+            "drop_in",
+            "drop_in_check",
+            "not_drop_in",
+            "unverified"
+          ],
+          "description": "drop_in: same part in other packing; no layout or firmware change. drop_in_check: same footprint, but a stated difference needs an engineer's confirmation. not_drop_in: other package, pinout or function. unverified: not enough evidence either way."
+        },
+        "tag_basis": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the tag was given."
+        },
+        "diff_class": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "package_match": {
+          "enum": [
+            "same",
+            "different",
+            "unknown",
+            null
+          ]
+        },
+        "package": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "orderable": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "False when only a family name was found."
+        },
+        "differences": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "compatibility": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "n_pages": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "n_hosts": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "verdict": {
+          "$ref": "#/$defs/verdict"
+        },
+        "offers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/offer"
+          },
+          "description": "Empty until the alternative has been priced."
+        }
+      }
+    }
+  }
+}
