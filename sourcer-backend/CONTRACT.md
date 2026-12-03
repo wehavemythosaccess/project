@@ -388,7 +388,7 @@ placed -> priced -> paid -> ordering -> ordered
 any status that is not final (ordered, failed, cancelled) -> failed | cancelled
 ```
 
-Skipping ahead is allowed (`placed -> paid` directly), repeating the current status is a no-op,
+Skipping ahead is allowed (`placed -> paid` directly), repeating the current status keeps it and only stores a non-empty `checkout_id` or `detail`,
 any other move is refused with an error. A line starts `pending`.
 
 Reducers anyone may call (no login in front of the database, as for the dashboard: a known limit;

@@ -1264,8 +1264,9 @@ export const set_order_status = spacetimedb.reducer(
     if (checkoutId.length > 200) throw new SenderError('checkout_id is longer than 200 characters');
     const o = mustOrder(ctx, id);
     const move = orderMove(o.status, status);
-    if (move === 'same') return;
     if (!move) throw new SenderError(`order ${clip(id, 80)} is ${o.status}, cannot become ${status}`);
+    // The same status again changes no status but may add a checkout id or a newer detail.
+    if (move === 'same' && !checkoutId && !detail) return;
     ctx.db.purchaseOrder.id.update({
       ...o, status, checkoutId: checkoutId || o.checkoutId, detail: detail ? clip(detail, 1000) : o.detail,
       updatedAt: ctx.timestamp,
