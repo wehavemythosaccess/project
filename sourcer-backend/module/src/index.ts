@@ -5,6 +5,8 @@ import { assembleRunDoc } from './assemble';
 import { parseBomCsv, CsvError } from './csv';
 import { opsTables, DEFAULT_SETTINGS, RISK_SCOPES, RISK_SEVERITIES, RISK_CATEGORIES } from './ops_tables';
 import { orderTables, creemEvent, ORDER_MODES, ORDER_FLOW, ORDER_FINAL, ORDER_STATUSES, LINE_STATUSES } from './order_tables';
+import { agentTables } from './agent_tables';
+import { makeAgentHandlers } from './agent';
 
 // ---------------------------------------------------------------- nested types
 const Evidence = t.object('Evidence', { url: t.string(), raw: t.option(t.string()), quote: t.option(t.string()) });
@@ -316,8 +318,17 @@ const runDoc = table(
 );
 
 const spacetimedb = schema(
-  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables },
-  { env: { INGEST_IDENTITIES: t.string(), SERVICE_IDENTITIES: t.string(), AUTH_ISSUERS: t.string() } }
+  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables },
+  {
+    env: {
+      INGEST_IDENTITIES: t.string(),
+      SERVICE_IDENTITIES: t.string(),
+      AUTH_ISSUERS: t.string(),
+      // Ordering MCP (agent.ts): secret shared with the web app, and the web app's base URL.
+      SOURCER_MCP_SECRET: t.option(t.string()),
+      MCP_WEB_URL: t.option(t.string()),
+    },
+  }
 );
 export default spacetimedb;
 
@@ -1468,6 +1479,21 @@ export const getOrders = spacetimedb.httpHandler((ctx, req) => {
   return json(body);
 });
 
+// ---------------------------------------------------------------- ordering MCP for agents (agent.ts)
+const agent = makeAgentHandlers({
+  queueRun,
+  loadDoc: (db, runId) => {
+    const rows = collectRun(db, runId);
+    return rows ? assembleRunDoc(rows) : null;
+  },
+});
+export const mcp = spacetimedb.httpHandler(agent.mcp);
+export const mcpProtectedResource = spacetimedb.httpHandler(agent.protectedResource);
+export const agentKeysCreate = spacetimedb.httpHandler(agent.createKey);
+export const agentKeysList = spacetimedb.httpHandler(agent.listKeys);
+export const agentKeysRevoke = spacetimedb.httpHandler(agent.revokeKey);
+export const agentOrdersList = spacetimedb.httpHandler(agent.listOrders);
+
 export const routes = spacetimedb.httpRouter(
   new Router()
     .get('/doc', getDoc)
@@ -1475,4 +1501,11 @@ export const routes = spacetimedb.httpRouter(
     .get('/ops', getOps)
     .get('/orders', getOrders)
     .post('/creem-webhook', creemWebhook)
+    .post('/mcp', mcp)
+    .get('/mcp', mcp)
+    .get('/oauth-protected-resource', mcpProtectedResource)
+    .post('/agent/keys', agentKeysCreate)
+    .get('/agent/keys', agentKeysList)
+    .post('/agent/keys/revoke', agentKeysRevoke)
+    .get('/agent/orders', agentOrdersList)
 );

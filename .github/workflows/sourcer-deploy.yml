@@ -27,10 +27,13 @@ jobs:
           # Login requirement of the database: see sourcer-backend/deploy/README.md, "Callers".
           AUTH_ISSUERS: ${{ vars.SOURCER_AUTH_ISSUERS }}
           SERVICE_IDENTITIES: ${{ vars.SOURCER_SERVICE_IDENTITIES }}
+          # Ordering MCP for agents: see sourcer-backend/CONTRACT.md, "Ordering MCP".
+          SOURCER_MCP_SECRET: ${{ secrets.SOURCER_MCP_SECRET }}
+          MCP_WEB_URL: ${{ vars.MCP_WEB_URL }}
         run: |
           umask 077
-          printf 'KEENABLE_API_KEYS=%s\nVERDA_INFERENCE_API_KEY=%s\nVERDA_INFERENCE_MODEL=%s\nAUTH_ISSUERS=%s\nSERVICE_IDENTITIES=%s\n' \
-            "$KEENABLE_API_KEYS" "$VERDA_INFERENCE_API_KEY" "$VERDA_INFERENCE_MODEL" "$AUTH_ISSUERS" "$SERVICE_IDENTITIES" > /opt/sourcer/sourcer.env.new
+          printf 'KEENABLE_API_KEYS=%s\nVERDA_INFERENCE_API_KEY=%s\nVERDA_INFERENCE_MODEL=%s\nAUTH_ISSUERS=%s\nSERVICE_IDENTITIES=%s\nSOURCER_MCP_SECRET=%s\nMCP_WEB_URL=%s\n' \
+            "$KEENABLE_API_KEYS" "$VERDA_INFERENCE_API_KEY" "$VERDA_INFERENCE_MODEL" "$AUTH_ISSUERS" "$SERVICE_IDENTITIES" "$SOURCER_MCP_SECRET" "$MCP_WEB_URL" > /opt/sourcer/sourcer.env.new
           mv /opt/sourcer/sourcer.env.new /opt/sourcer/sourcer.env
       - name: Build and start
         working-directory: sourcer-backend/deploy
