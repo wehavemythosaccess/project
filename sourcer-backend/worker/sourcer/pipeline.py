@@ -22,6 +22,8 @@ SECOND_PASS_BATCH = 1000        # batch number offset of the second S4 (keeps it
 STOPPED = "worker stopped"
 EMPTY_FROM = "produced 0 rows"     # server error of a SEM_* stage whose input came out empty
 BROKER_VERDICTS = {"UNAVAILABLE", "NO_PRICE", "NO_DATA"}
+PICK_URLS = ("eta_standard_url", "eta_overall_url", "best_auth_url")
+INTERMEDIATE = "done"           # mode of stages whose rows are never read: sent with show_preview, nothing read back
 
 
 class StageFailed(Exception):
@@ -31,7 +33,7 @@ class StageFailed(Exception):
 class Outcome(NamedTuple):
     result_set_id: str
     total_rows: int | None
-    rows: list[dict] | None     # only filled for collect queries
+    rows: list[dict] | None     # only filled for the verdict stages (small) and for collect queries
     degraded: bool
     side_sets: tuple[str, ...] = ()   # result sets the server stored besides this one (S5P: the search pages)
 
@@ -151,6 +153,7 @@ class _Shard:
         batches = [self.lines[i:i + step] for i in range(0, len(self.lines), step)]
         offer_sets: list[str] = []          # final offers of each batch (and of its alternatives)
         verdict_sets: list[str] = []
+        final_verdicts: list[dict] = []     # rows of the verdicts that stand at the end (for the refresh picks)
         for b, chunk in enumerate(batches, start=1):
             chunk_ids = [x["line_id"] for x in chunk]
             if len(batches) == 1:
@@ -164,21 +167,23 @@ class _Shard:
             self.stage("S2", "candidates", **kw)
             self.stage("S3R", "offers_raw", **kw)
             self.stage("S3", "offers", **kw)
-            self.stage("S4", "verdict", **kw)
+            out = self.stage("S4", "verdict", **kw)
             batch_offers, batch_verdict = ids["offers"], ids["verdict"]
+            verdict_rows = self.rows_of(out, "verdict", **kw)
 
-            # broker branch: lines with no usable standard answer
-            rows = self.query("XV", "verdict_rows", f"SELECT line_id, verdict FROM {ids['verdict']}",
-                              collect=True, **kw)
-            if any(r.get("verdict") in BROKER_VERDICTS for r in rows) and self.stage("S3BR", "broker_raw", **kw):
+            # broker branch: lines with no usable standard answer (decided from the S4 rows already in hand)
+            if any(r.get("verdict") in BROKER_VERDICTS for r in verdict_rows) and self.stage_or_empty(
+                    "S3BR", "broker_raw", "no broker pages for the lines without a standard answer, S3B skipped",
+                    b, **kw):
                 self.stage("S3B", "offers_b", over={"offers_raw": ids["broker_raw"]}, **kw)
                 ids["offers_s3"], ids["offers_s3b"] = ids["offers"], ids["offers_b"]
-                ids["offers"] = batch_offers = self.merge([ids["offers_s3"], ids["offers_s3b"]], "XM",
-                                                          "offers_union", **kw)
-                self.stage("S4", "verdict", batch=b + SECOND_PASS_BATCH, line_ids=chunk_ids)
+                ids["offers"] = batch_offers = union_ids([ids["offers_s3"], ids["offers_s3b"]])
+                out = self.stage("S4", "verdict", batch=b + SECOND_PASS_BATCH, line_ids=chunk_ids)
                 batch_verdict = ids["verdict"]
+                verdict_rows = self.rows_of(out, "verdict", batch=b + SECOND_PASS_BATCH, line_ids=chunk_ids)
             offer_sets.append(batch_offers)
             verdict_sets.append(batch_verdict)
+            final_verdicts.extend(verdict_rows)
 
             # alternatives branch: S5S decides in SQL (verdict and lifecycle) which lines get one
             seed_out = self.stage("S5S", "alt_seed", **kw)
@@ -193,30 +198,48 @@ class _Shard:
             if alts.total_rows == 0:
                 continue
             self.stage("S6C", "alt_candidates", **kw)
-            try:
-                self.stage("S6R", "alt_offers_raw", over={"candidates": ids["alt_candidates"]}, **kw)
-            except StageFailed as e:
-                if EMPTY_FROM not in str(e):
-                    raise
-                # no page about any alternative survived the part number filter: nothing to price
-                log.warning("run=%s shard=%s batch=%d: no pages for the alternatives, S6 and S6V skipped",
-                            self.run_id, self.label, b)
+            if not self.stage_or_empty("S6R", "alt_offers_raw", "no offers for the alternatives, S6 and S6V skipped",
+                                       b, over={"candidates": ids["alt_candidates"]}, **kw):
                 continue
             self.stage("S6", "alt_offers", over={"offers_raw": ids["alt_offers_raw"],
                                                  "candidates": ids["alt_candidates"]}, **kw)
-            self.stage("S6V", "alt_verdict", over={"offers": ids["alt_offers"]}, **kw)
+            out = self.stage("S6V", "alt_verdict", over={"offers": ids["alt_offers"]}, **kw)
             offer_sets.append(ids["alt_offers"])
             verdict_sets.append(ids["alt_verdict"])
+            final_verdicts.extend(self.rows_of(out, "alt_verdict", **kw))
 
-        # refresh the offers behind the best answers of every line
-        ids["offers"] = self.merge(offer_sets, "XMO", "offers_all", batch=0, line_ids=self.line_ids)
-        ids["verdict"] = self.merge(verdict_sets, "XMV", "verdict_all", batch=0, line_ids=self.line_ids)
-        picks = self.query("XP", "picks", PICKS_SQL.format(offers=ids["offers"], verdict=ids["verdict"]),
-                           batch=0, line_ids=self.line_ids, rows_out=True)
-        if picks.total_rows != 0 and self.stage("S8R", "refresh_raw", batch=0):
-            self.stage("S8", "checks", batch=0)
+        # refresh the offers behind the best answers of every line. The picks are not a query of their own: S8R and
+        # S8 take them as a subquery over the merged offer and verdict sets (unions written into the SQL).
+        if any(r.get(c) for r in final_verdicts for c in PICK_URLS):
+            ids["picks"] = "(" + PICKS_SQL.format(offers=union_ids(offer_sets), verdict=union_ids(verdict_sets)) + ")"
+            if self.stage_or_empty("S8R", "refresh_raw", "nothing to refresh", 0, line_ids=self.line_ids):
+                self.stage("S8", "checks", batch=0)
 
     # -- stage helpers
+    def stage_or_empty(self, name: str, out: str, message: str, batch: int, **kw) -> bool:
+        """Run an intermediate stage that fills `out`. False, with a warning, when the server says its input was
+        empty ("produced 0 rows") or when its result set has no rows: the stages reading it cannot run."""
+        try:
+            res = self.stage(name, out, batch=batch, **kw)
+        except StageFailed as e:
+            if EMPTY_FROM not in str(e):
+                raise
+            res = None
+        if res is None or res.total_rows == 0:
+            log.warning("run=%s shard=%s batch=%d: %s", self.run_id, self.label, batch, message)
+            return False
+        return True
+
+    def rows_of(self, out: Outcome | None, ref: str, *, batch: int, line_ids: list[int]) -> list[dict]:
+        """Rows of an ingested verdict stage: those just ingested, or (when the stage was reused on a resume)
+        read back with one collect query."""
+        if out is None:
+            return []
+        if out.rows is not None:
+            return out.rows
+        return self.query("XV", f"{ref}_rows", "SELECT line_id, role, verdict, eta_standard_url, eta_overall_url, "
+                          f"best_auth_url FROM {self.ids[ref]}", collect=True, batch=batch, line_ids=line_ids)
+
     def stage(self, name: str, out: str, *, batch: int, line_ids: list[int] | None = None,
               over: dict[str, str] | None = None) -> Outcome | None:
         """Render a stage from the ids so far (plus overrides), execute it, store its result set id as `out`.
@@ -231,28 +254,20 @@ class _Shard:
             params["values"] = seed_values(self.lines)
         sql = render(name, {**self.ids, **(over or {})}, params)
         res = self.execute(name, sql, batch=batch, line_ids=line_ids or self.line_ids, tag=out,
-                           mode="ingest" if st.ingest else "done", order_by=st.order_by)
+                           mode="ingest" if st.ingest else INTERMEDIATE, order_by=st.order_by)
         self.ids[out] = res.result_set_id
         return res
 
     def query(self, name: str, out: str, sql: str, *, batch: int, line_ids: list[int],
-              collect: bool = False, rows_out: bool = False):
-        """Helper query (stage name starts with X). Returns the rows (collect), the Outcome (rows_out),
-        else the result set id. Stores the id as `out`."""
+              collect: bool = False):
+        """Helper query (stage name starts with X). Returns the rows (collect), else the result set id.
+        Stores the id as `out`."""
         res = self.execute(name, sql, batch=batch, line_ids=line_ids, tag=out,
-                           mode="collect" if collect else "done", order_by="line_id")
+                           mode="collect" if collect else INTERMEDIATE, order_by="line_id")
         self.ids[out] = res.result_set_id
         if collect:
             return res.rows
-        return res if rows_out else res.result_set_id
-
-    def merge(self, set_ids: list[str], name: str, out: str, *, batch: int, line_ids: list[int]) -> str:
-        """Result set id holding the union of the given sets (the only one is returned as it is)."""
-        unique = list(dict.fromkeys(set_ids))
-        if len(unique) == 1:
-            return unique[0]
-        sql = " UNION ALL BY NAME ".join(f"SELECT * FROM {i}" for i in unique)
-        return self.query(name, out, sql, batch=batch, line_ids=line_ids)
+        return res.result_set_id
 
     # -- resume: a query that finished earlier in this run with the same SQL is not run (and paid) again
     def load_prior(self) -> None:
@@ -290,7 +305,8 @@ class _Shard:
 
     def execute(self, stage: str, sql: str, *, batch: int, line_ids: list[int], tag: str, mode: str,
                 order_by: str | None = None) -> Outcome:
-        """mode: 'ingest' (rows go to the database), 'done' (intermediate), 'collect' (rows read back)."""
+        """mode: 'ingest' (rows go to the database and are returned), 'done' (intermediate: sent with show_preview,
+        its rows are never returned or read back), 'collect' (rows read back)."""
         label = self.key_label
         timeouts = 0
         if mode != "collect":
@@ -355,22 +371,26 @@ class _Shard:
                 mark[0] += n
                 return n, round(n * COST_USD, 2)
 
-            res = client.select(sql)
-            complete = res.rows is not None and not res.preview_only
+            res = client.select(sql, show_preview=mode == INTERMEDIATE)
             rows = None
             if mode == "ingest":
-                self._ingest(writer, qk, client, stage, res, order_by, take)
+                rows = self._ingest(writer, qk, client, stage, res, order_by, take)
             else:
+                complete = res.rows is not None and not res.preview_only
                 if mode == "collect":
                     rows = res.rows if complete else [r for _, page, _ in client.fetch_all(
-                        res.result_set_id, order_by or "line_id", total_rows=res.total_rows) for r in page]
+                        res.result_set_id, order_by or "line_id", total_rows=res.total_rows, stage=stage,
+                        sample_rows=res.sample_rows) for r in page]
                 total = res.total_rows if res.total_rows is not None else (len(res.rows) if complete else None)
                 n, cost = take()
                 writer.done(qk, res.result_set_id, total, res.duration_ms, res.notes, cost, n)
         total = res.total_rows if res.total_rows is not None else (len(rows) if rows is not None else None)
         return Outcome(res.result_set_id, total, rows, res.degraded, tuple(res.side_result_sets))
 
-    def _ingest(self, writer, qk, client, stage, res, order_by, take) -> None:
+    def _ingest(self, writer, qk, client, stage, res, order_by, take) -> list[dict]:
+        """Send the rows of an ingested stage page by page; returns the rows when the stage is a verdict stage."""
+        keep: list[dict] | None = [] if stage in ("S4", "S6V") else None
+
         def send(page_no, offset, rows, page_rs, is_last):
             n, cost = take()
             writer.page(qk, stage, map_rows(stage, rows), page_no=page_no, offset=offset, is_last=is_last,
@@ -378,15 +398,18 @@ class _Shard:
                         page_result_set_id=page_rs, preview_only=res.preview_only,
                         notes=res.notes if page_no == 0 else [], duration_ms=res.duration_ms if page_no == 0 else None,
                         cost_usd=cost, n_queries=n)
+            if keep is not None:
+                keep.extend(rows)
 
         if res.rows is not None and not res.preview_only:
             send(0, 0, res.rows, "", True)
-            return
+            return keep
         if not order_by:
             raise StageFailed(f"{stage}: preview-only result and the stage has no order_by")
         prev = None                  # hold one page back so that the last one can be flagged
         n = 0
-        for offset, rows, page_rs in client.fetch_all(res.result_set_id, order_by, total_rows=res.total_rows):
+        for offset, rows, page_rs in client.fetch_all(res.result_set_id, order_by, total_rows=res.total_rows,
+                                                      stage=stage, sample_rows=res.sample_rows):
             if prev is not None:
                 send(*prev, False)
             prev = (n, offset, rows, page_rs)
@@ -395,6 +418,15 @@ class _Shard:
             send(0, 0, [], "", True)
         else:
             send(*prev, True)
+        return keep
+
+
+def union_ids(set_ids: list[str]) -> str:
+    """What stands for the union of result sets in a template: the only id as it is, else a subquery."""
+    unique = list(dict.fromkeys(set_ids))
+    if len(unique) == 1:
+        return unique[0]
+    return "(" + " UNION ALL BY NAME ".join(f"SELECT * FROM {i}" for i in unique) + ")"
 
 
 # Offers behind the best answers of each line: eta_standard_url, eta_overall_url and best_auth_url.
