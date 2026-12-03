@@ -1488,6 +1488,7 @@ const agent = makeAgentHandlers({
   },
 });
 export const mcp = spacetimedb.httpHandler(agent.mcp);
+export const mcpProtectedResource = spacetimedb.httpHandler(agent.protectedResource);
 export const agentKeysCreate = spacetimedb.httpHandler(agent.createKey);
 export const agentKeysList = spacetimedb.httpHandler(agent.listKeys);
 export const agentKeysRevoke = spacetimedb.httpHandler(agent.revokeKey);
@@ -1502,6 +1503,7 @@ export const routes = spacetimedb.httpRouter(
     .post('/creem-webhook', creemWebhook)
     .post('/mcp', mcp)
     .get('/mcp', mcp)
+    .get('/oauth-protected-resource', mcpProtectedResource)
     .post('/agent/keys', agentKeysCreate)
     .get('/agent/keys', agentKeysList)
     .post('/agent/keys/revoke', agentKeysRevoke)

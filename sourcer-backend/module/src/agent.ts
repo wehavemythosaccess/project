@@ -580,17 +580,57 @@ function rpc(ctx: Any, deps: AgentDeps, caller: Caller, msg: Any): Any {
   }
 }
 
+// ---------------------------------------------------------------- OAuth discovery (RFC 9728)
+// Agents that speak MCP OAuth (Codex, Claude Code) get a 401 that points at this server's protected
+// resource metadata, which names the web app (MCP_WEB_URL) as the authorization server. The web app
+// signs the user in with Clerk and hands the agent an API key as its access token (web/lib/oauth.ts).
+
+/** Public URL of this module's routes, e.g. https://sourcer.example/v1/database/sourcer/route. */
+function routeBase(req: Any): string {
+  const raw: string = req.url || req.uri || '';
+  const abs = /^(https?):\/\/([^/]+)(\/[^?]*)?/.exec(raw);
+  const proto = req.headers.get('x-forwarded-proto') ?? abs?.[1] ?? 'http';
+  const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? abs?.[2] ?? 'localhost';
+  const path = (abs ? abs[3] ?? '/' : raw.split('?')[0]).replace(/\/(mcp|oauth-protected-resource)\/?$/, '');
+  return `${proto}://${host}${path}`;
+}
+
+function webOrigin(ctx: Any): string | null {
+  const url = String(ctx.env.MCP_WEB_URL ?? '').replace(/\/$/, '');
+  return /^https?:\/\//.test(url) ? url : null;
+}
+
 // ---------------------------------------------------------------- HTTP handlers
 export function makeAgentHandlers(deps: AgentDeps) {
-  /** POST /mcp: one JSON-RPC message per request (no batches), answered with plain JSON. GET: 405, no SSE stream. */
+  /** GET /oauth-protected-resource: where agents sign in for this server. */
+  const protectedResource = (ctx: Any, req: Any) => {
+    const web = webOrigin(ctx);
+    if (!web) return json({ error: 'OAuth is not configured (MCP_WEB_URL)' }, 404);
+    return json(
+      {
+        resource: `${routeBase(req)}/mcp`,
+        authorization_servers: [web],
+        bearer_methods_supported: ['header'],
+        scopes_supported: ['orders'],
+        resource_name: 'Sourcery',
+        resource_documentation: `${web}/dashboard/agents`,
+      },
+      200,
+      { 'cache-control': 'public, max-age=300' }
+    );
+  };
+
+  /** POST /mcp: one JSON-RPC message per request (no batches), answered with plain JSON. GET: 401 without a key, else 405 (no SSE stream). */
   const mcp = (ctx: Any, req: Any) => {
-    if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, { allow: 'POST' });
+    // Auth first: OAuth clients probe with a GET and read the WWW-Authenticate hint from the 401.
     const caller = authenticate(ctx, req);
     if (!caller) {
-      return json({ error: 'invalid_token', error_description: 'Send Authorization: Bearer <API key> from the Sourcery dashboard.' }, 401, {
-        'www-authenticate': 'Bearer realm="sourcery", error="invalid_token"',
+      const hint = webOrigin(ctx) ? `, resource_metadata="${routeBase(req)}/oauth-protected-resource", scope="orders"` : '';
+      return json({ error: 'invalid_token', error_description: 'Sign in through your agent (OAuth) or send Authorization: Bearer <API key> from the Sourcery dashboard.' }, 401, {
+        'www-authenticate': `Bearer realm="sourcery", error="invalid_token"${hint}`,
       });
     }
+    if (req.method !== 'POST') return json({ error: 'Use POST' }, 405, { allow: 'POST' });
     let msg: Any;
     try {
       msg = req.json();
@@ -670,5 +710,5 @@ export function makeAgentHandlers(deps: AgentDeps) {
     return json({ orders });
   };
 
-  return { mcp, createKey, listKeys, revokeKey, listOrders };
+  return { mcp, protectedResource, createKey, listKeys, revokeKey, listOrders };
 }

@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 import { Card, PageHead, Tag, eur } from "@/components/dashboard/ui";
 import type { AgentKey, AgentOrder } from "@/app/api/agents/route";
 
-// Setup for the Sourcery MCP server, which runs inside the SpacetimeDB sourcing backend:
-// API keys, copy-paste config for agent clients, and the orders agents placed.
+// Setup for the Sourcery MCP server, which runs inside the SpacetimeDB sourcing backend.
+// Agents that speak MCP OAuth (Codex, Claude Code) connect by signing in here with Clerk
+// (/dashboard/agents/authorize); others use an API key made on this page. Both kinds of key are
+// listed and revocable below, next to the orders agents placed.
 
 const TOOLS: [string, string][] = [
   ["source_bom", "Starts sourcing a BOM and returns a quote id"],
@@ -16,11 +18,32 @@ const TOOLS: [string, string][] = [
   ["get_order", "One order with its lines and payment state"],
 ];
 
+type OAuthClient = "codex" | "claude-code";
+const OAUTH_CLIENTS: [OAuthClient, string][] = [
+  ["codex", "Codex"],
+  ["claude-code", "Claude Code"],
+];
+
+function oauthSnippet(client: OAuthClient, url: string): { where: string; code: string } {
+  switch (client) {
+    case "codex":
+      return {
+        where: "Run in a terminal. The login opens this site in your browser: sign in and allow Codex.",
+        code: `codex mcp add sourcery --url ${url}\ncodex mcp login sourcery`,
+      };
+    case "claude-code":
+      return {
+        where: "Run in a terminal, then type /mcp in Claude Code, pick sourcery and choose Authenticate.",
+        code: `claude mcp add --transport http --scope user sourcery ${url}`,
+      };
+  }
+}
+
 type Client = "claude-code" | "claude-desktop" | "cursor" | "curl";
 const CLIENTS: [Client, string][] = [
-  ["claude-code", "Claude Code"],
   ["claude-desktop", "Claude Desktop"],
   ["cursor", "Cursor"],
+  ["claude-code", "Claude Code"],
   ["curl", "Test with curl"],
 ];
 
@@ -94,7 +117,8 @@ export default function Agents() {
   const [state, setState] = useState<State>(null);
   const [name, setName] = useState("");
   const [fresh, setFresh] = useState<{ key: string; name: string } | null>(null);
-  const [client, setClient] = useState<Client>("claude-code");
+  const [client, setClient] = useState<Client>("claude-desktop");
+  const [oauthClient, setOauthClient] = useState<OAuthClient>("codex");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -137,12 +161,13 @@ export default function Agents() {
 
   const url = state && "mcpUrl" in state && state.mcpUrl ? state.mcpUrl : "https://<sourcer-host>/v1/database/sourcer/route/mcp";
   const shown = snippet(client, url, fresh?.key ?? "<YOUR_API_KEY>");
+  const signIn = oauthSnippet(oauthClient, url);
 
   return (
     <>
       <PageHead title="Agents" note="Let an AI agent source and order parts through the Sourcery MCP server" />
 
-      <Card title="MCP server" note="Runs inside the SpacetimeDB sourcing backend · Streamable HTTP · API key">
+      <Card title="MCP server" note="Runs inside the SpacetimeDB sourcing backend · Streamable HTTP · OAuth or API key">
         <div className="mcp-url">
           <code>{url}</code>
           <Copy text={url} />
@@ -161,7 +186,27 @@ export default function Agents() {
         </p>
       </Card>
 
-      <Card title="1 · Create an API key" note="A key acts as your account. Anyone holding it can place orders that you pay for.">
+      <Card
+        title="1 · Connect with sign-in"
+        note="Recommended. The agent opens this site, you sign in and allow it; no key to copy"
+        action={
+          <div className="seg" role="tablist">
+            {OAUTH_CLIENTS.map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={oauthClient === id} onClick={() => setOauthClient(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        <p className="muted small">{signIn.where}</p>
+        <div className="mcp-code">
+          <pre>{signIn.code}</pre>
+          <Copy text={signIn.code} />
+        </div>
+      </Card>
+
+      <Card title="Or use an API key" note="For clients without sign-in. A key acts as your account: anyone holding it can place orders that you pay for.">
         {!state && <p className="muted">Loading…</p>}
         {state && "problem" in state && state.problem === 401 && (
           <div className="account-empty">
@@ -230,14 +275,14 @@ export default function Agents() {
                 ))}
               </ul>
             ) : (
-              <p className="muted small mcp-note">No keys yet.</p>
+              <p className="muted small mcp-note">No keys yet. Agents that sign in get their own key, listed here.</p>
             )}
           </>
         )}
       </Card>
 
       <Card
-        title="2 · Connect your agent"
+        title="Set up a client with an API key"
         action={
           <div className="seg" role="tablist">
             {CLIENTS.map(([id, label]) => (
@@ -256,7 +301,7 @@ export default function Agents() {
         {!fresh && <p className="muted small mcp-note">Replace &lt;YOUR_API_KEY&gt; with your key, or create one above to fill it in.</p>}
       </Card>
 
-      <Card title="3 · Ask it to order" note="For example">
+      <Card title="2 · Ask it to order" note="For example">
         <pre className="mcp-prompt">
           Source the BOM in bom.csv for 10 boards of &quot;motor-driver-v3&quot; with Sourcery, show me the cheapest and
           fastest totals, and once I pick one place the order and give me the payment link.

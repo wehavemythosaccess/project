@@ -1,3 +1,5 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
 // Server-only link to the ordering MCP server, which lives in the SpacetimeDB module
 // (sourcer-backend/module/src/agent.ts). Agents talk to the module directly; the web app only
 // manages API keys and reads the customer's agent orders through the module's /route/agent/*
@@ -30,4 +32,27 @@ export async function agentRoute<T>(path: string, init?: { method?: "GET" | "POS
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new AgentBackendError(data?.error ?? `MCP server answered ${res.status}`);
   return data as T;
+}
+
+const KEY_PREFIX = "srcy_";
+
+/**
+ * Creates an API key for a customer and registers its hash with the MCP server. Returns the key,
+ * which is shown once (dashboard) or handed to an agent as its OAuth access token.
+ */
+export async function createAgentKey(customer: { id: string; email: string; name: string }, name: string): Promise<string> {
+  const key = KEY_PREFIX + randomBytes(24).toString("base64url");
+  await agentRoute("keys", {
+    method: "POST",
+    body: {
+      keyId: randomUUID(),
+      hash: createHash("sha256").update(key).digest("hex"),
+      prefix: key.slice(0, KEY_PREFIX.length + 6),
+      name: name.slice(0, 60),
+      userId: customer.id,
+      userEmail: customer.email,
+      userName: customer.name,
+    },
+  });
+  return key;
 }

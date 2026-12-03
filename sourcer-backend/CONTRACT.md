@@ -289,6 +289,14 @@ hashes the key (SHA-256) and looks it up in `api_key`. Tools:
   `set_order_status`, as for every order.
 - `list_orders`, `get_order`: the caller's orders, read from `purchase_order` and its lines.
 
+Sign-in (OAuth 2.1): agents that speak MCP OAuth (Codex, Claude Code) need no key. A request
+without a valid key (any method) gets 401 with `WWW-Authenticate: Bearer ...,
+resource_metadata="<routes>/oauth-protected-resource"`; `GET /route/oauth-protected-resource`
+(RFC 9728) names `MCP_WEB_URL` as the authorization server. The web app (`web/lib/oauth.ts`) does
+dynamic client registration, the consent page (`/dashboard/agents/authorize`, Clerk sign-in) and the
+token exchange (PKCE S256); the access token it issues is an API key registered through
+`/route/agent/keys`, so the module checks it like any other key.
+
 Routes for the web app only, authenticated with header `x-sourcery-secret: <SOURCER_MCP_SECRET>`:
 `POST /route/agent/keys` `{keyId, hash, prefix, name, userId, userEmail, userName}` registers a key
 the web app made (the key itself never reaches the module), `GET /route/agent/keys?user=<id>`,

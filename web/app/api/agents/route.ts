@@ -1,6 +1,5 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { getCustomer, unauthorized } from "@/lib/account";
-import { AgentBackendError, agentConfigured, agentRoute, mcpUrl } from "@/lib/sourcer/agent";
+import { AgentBackendError, agentConfigured, agentRoute, createAgentKey, mcpUrl } from "@/lib/sourcer/agent";
 
 // Agent setup for the signed-in customer. The MCP server and its tables live in the SpacetimeDB
 // module; this route makes keys (only the hash leaves the web app) and proxies the module's
@@ -30,8 +29,6 @@ export interface AgentOrder {
   lineCount: number;
 }
 
-const KEY_PREFIX = "srcy_";
-
 const failed = (error: unknown) =>
   Response.json(
     { error: error instanceof AgentBackendError ? error.message : "The MCP server could not be reached." },
@@ -59,21 +56,8 @@ export async function POST(request: Request) {
   if (!customer) return unauthorized();
   const body = await request.json().catch(() => null);
   const name = typeof body?.name === "string" && body.name.trim() ? body.name.trim().slice(0, 60) : "Agent";
-  const key = KEY_PREFIX + randomBytes(24).toString("base64url");
-  const keyId = randomUUID();
   try {
-    await agentRoute("keys", {
-      method: "POST",
-      body: {
-        keyId,
-        hash: createHash("sha256").update(key).digest("hex"),
-        prefix: key.slice(0, KEY_PREFIX.length + 6),
-        name,
-        userId: customer.id,
-        userEmail: customer.email,
-        userName: customer.name,
-      },
-    });
+    const key = await createAgentKey(customer, name);
     return Response.json({ key, name });
   } catch (error) {
     return failed(error);
