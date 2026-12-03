@@ -35,20 +35,29 @@ import {
 
 // Import all reducer arg schemas
 import BeginQueryReducer from "./begin_query_reducer";
+import ClaimAnalysisReducer from "./claim_analysis_reducer";
 import ClaimRunReducer from "./claim_run_reducer";
 import CreateRunReducer from "./create_run_reducer";
 import DeleteRunReducer from "./delete_run_reducer";
+import FailAnalysisReducer from "./fail_analysis_reducer";
 import FailQueryReducer from "./fail_query_reducer";
 import FinishQueryReducer from "./finish_query_reducer";
 import FinishShardReducer from "./finish_shard_reducer";
 import IngestAlternativesReducer from "./ingest_alternatives_reducer";
 import IngestChecksReducer from "./ingest_checks_reducer";
+import IngestFindingsReducer from "./ingest_findings_reducer";
 import IngestOffersReducer from "./ingest_offers_reducer";
 import IngestPrelimReducer from "./ingest_prelim_reducer";
 import IngestSeedReducer from "./ingest_seed_reducer";
 import IngestVerdictsReducer from "./ingest_verdicts_reducer";
 import RebuildDocReducer from "./rebuild_doc_reducer";
+import ReportStatusReducer from "./report_status_reducer";
+import RequestRiskAnalysisReducer from "./request_risk_analysis_reducer";
 import RequestRunReducer from "./request_run_reducer";
+import RescueLinesReducer from "./rescue_lines_reducer";
+import SetFindingStatusReducer from "./set_finding_status_reducer";
+import SetSettingsReducer from "./set_settings_reducer";
+import UnrescueLineReducer from "./unrescue_line_reducer";
 import UploadBomCsvReducer from "./upload_bom_csv_reducer";
 
 // Import all procedure arg schemas
@@ -56,11 +65,16 @@ import UploadBomCsvReducer from "./upload_bom_csv_reducer";
 // Import all table schema definitions
 import AlternativeRow from "./alternative_table";
 import BomLineRow from "./bom_line_table";
+import IntegrationStatusRow from "./integration_status_table";
 import LineStageRow from "./line_stage_table";
 import OfferRow from "./offer_table";
 import OfferCheckRow from "./offer_check_table";
+import OpsSettingsRow from "./ops_settings_table";
 import PrelimRow from "./prelim_table";
 import QueryRow from "./query_table";
+import RescueRow from "./rescue_table";
+import RiskAnalysisRow from "./risk_analysis_table";
+import RiskFindingRow from "./risk_finding_table";
 import RunRow from "./run_table";
 import RunDocRow from "./run_doc_table";
 import RunRequestLineRow from "./run_request_line_table";
@@ -105,6 +119,17 @@ const tablesSchema = __schema({
       { name: 'bom_line_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, BomLineRow),
+  integrationStatus: __table({
+    name: 'integration_status',
+    indexes: [
+      { accessor: 'name', name: 'integration_status_name_idx_btree', algorithm: 'btree', columns: [
+        'name',
+      ] },
+    ],
+    constraints: [
+      { name: 'integration_status_name_key', constraint: 'unique', columns: ['name'] },
+    ],
+  }, IntegrationStatusRow),
   lineStage: __table({
     name: 'line_stage',
     indexes: [
@@ -153,6 +178,17 @@ const tablesSchema = __schema({
       { name: 'offer_check_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, OfferCheckRow),
+  opsSettings: __table({
+    name: 'ops_settings',
+    indexes: [
+      { accessor: 'id', name: 'ops_settings_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+    ],
+    constraints: [
+      { name: 'ops_settings_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, OpsSettingsRow),
   prelim: __table({
     name: 'prelim',
     indexes: [
@@ -188,6 +224,51 @@ const tablesSchema = __schema({
       { name: 'query_seq_key', constraint: 'unique', columns: ['seq'] },
     ],
   }, QueryRow),
+  rescue: __table({
+    name: 'rescue',
+    indexes: [
+      { accessor: 'key', name: 'rescue_key_idx_btree', algorithm: 'btree', columns: [
+        'key',
+      ] },
+      { accessor: 'orderId', name: 'rescue_order_id_idx_btree', algorithm: 'btree', columns: [
+        'orderId',
+      ] },
+    ],
+    constraints: [
+      { name: 'rescue_key_key', constraint: 'unique', columns: ['key'] },
+    ],
+  }, RescueRow),
+  riskAnalysis: __table({
+    name: 'risk_analysis',
+    indexes: [
+      { accessor: 'id', name: 'risk_analysis_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'scope', name: 'risk_analysis_scope_idx_btree', algorithm: 'btree', columns: [
+        'scope',
+      ] },
+    ],
+    constraints: [
+      { name: 'risk_analysis_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, RiskAnalysisRow),
+  riskFinding: __table({
+    name: 'risk_finding',
+    indexes: [
+      { accessor: 'analysisId', name: 'risk_finding_analysis_id_idx_btree', algorithm: 'btree', columns: [
+        'analysisId',
+      ] },
+      { accessor: 'id', name: 'risk_finding_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'scope', name: 'risk_finding_scope_idx_btree', algorithm: 'btree', columns: [
+        'scope',
+      ] },
+    ],
+    constraints: [
+      { name: 'risk_finding_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, RiskFindingRow),
   run: __table({
     name: 'run',
     indexes: [
@@ -260,20 +341,29 @@ const tablesSchema = __schema({
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
 const reducersSchema = __reducers(
   __reducerSchema("begin_query", BeginQueryReducer),
+  __reducerSchema("claim_analysis", ClaimAnalysisReducer),
   __reducerSchema("claim_run", ClaimRunReducer),
   __reducerSchema("create_run", CreateRunReducer),
   __reducerSchema("delete_run", DeleteRunReducer),
+  __reducerSchema("fail_analysis", FailAnalysisReducer),
   __reducerSchema("fail_query", FailQueryReducer),
   __reducerSchema("finish_query", FinishQueryReducer),
   __reducerSchema("finish_shard", FinishShardReducer),
   __reducerSchema("ingest_alternatives", IngestAlternativesReducer),
   __reducerSchema("ingest_checks", IngestChecksReducer),
+  __reducerSchema("ingest_findings", IngestFindingsReducer),
   __reducerSchema("ingest_offers", IngestOffersReducer),
   __reducerSchema("ingest_prelim", IngestPrelimReducer),
   __reducerSchema("ingest_seed", IngestSeedReducer),
   __reducerSchema("ingest_verdicts", IngestVerdictsReducer),
   __reducerSchema("rebuild_doc", RebuildDocReducer),
+  __reducerSchema("report_status", ReportStatusReducer),
+  __reducerSchema("request_risk_analysis", RequestRiskAnalysisReducer),
   __reducerSchema("request_run", RequestRunReducer),
+  __reducerSchema("rescue_lines", RescueLinesReducer),
+  __reducerSchema("set_finding_status", SetFindingStatusReducer),
+  __reducerSchema("set_settings", SetSettingsReducer),
+  __reducerSchema("unrescue_line", UnrescueLineReducer),
   __reducerSchema("upload_bom_csv", UploadBomCsvReducer),
 );
 

@@ -12,6 +12,8 @@ Runs the sourcer service at `https://sourcer.strau.org` on a Verda VM (`CPU.4V.1
 | `POST /v1/identity`, `POST /v1/identity/websocket-token` | anonymous browser identity |
 | `POST /v1/database/sourcer/call/upload_bom_csv` | queue a run |
 | `GET /v1/database/sourcer/route/doc`, `/route/doc-live` | run document |
+| `POST /v1/database/sourcer/call/set_settings`, `rescue_lines`, `unrescue_line`, `request_risk_analysis`, `set_finding_status` | dashboard actions |
+| `GET /v1/database/sourcer/route/ops` | dashboard snapshot |
 | `GET /v1/ping` | health |
 
 Client: `DbConnection.builder().withUri('wss://sourcer.strau.org').withDatabaseName('sourcer')`.
@@ -21,6 +23,7 @@ Client: `DbConnection.builder().withUri('wss://sourcer.strau.org').withDatabaseN
 `.github/workflows/sourcer-deploy.yml` runs on every push to `main` that touches `sourcer-backend/**`, on the self-hosted runner `verda-sourcer` (label `sourcer`) on the VM itself. It writes `/opt/sourcer/sourcer.env` (mode 0600) from the repo secret `KEENABLE_API_KEYS`, then runs `docker compose up -d --build --wait`. A code-only change rebuilds in seconds; a cold build takes about 40 s.
 
 - A deploy never deletes data: the module is published without `--delete-data`. See "Schema changes" below for what a deploy can and cannot change.
+- The risk worker (`python -m sourcer risk`, dashboard findings) starts only when the repo secret `VERDA_INFERENCE_API_KEY` is set: an inference API key of a Verda project with at least one model enabled under Inference > Models. Repo variable `VERDA_INFERENCE_MODEL` picks the model; unset, the worker takes the first enabled one of `deepseek-4-1-flash-1017`, `glm-5-4`, `kimi-k3-1-pro`.
 - The worker starts only when `KEENABLE_API_KEYS` and `SOURCER_ANCHOR_RESULT_SET` are set; otherwise the database runs and runs stay queued.
 - By hand on the VM: `docker compose -f sourcer-backend/deploy/compose.yml up -d --build --wait` from a checkout, and `docker compose -p sourcer logs -f` for logs.
 
