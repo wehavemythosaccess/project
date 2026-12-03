@@ -208,7 +208,7 @@ ul {
   text-align: center;
 }
 
-/* Hackathon credit under the wordmark */
+/* Hackathon credit, centred under the wordmark */
 .hero-credit {
   position: absolute;
   left: 50%;
@@ -222,7 +222,7 @@ ul {
 
 .hero-credit img {
   display: block;
-  width: clamp(200px, 24vw, 340px);
+  width: clamp(160px, 18vw, 260px);
   height: auto;
   transition: transform 0.3s ease;
 }
