@@ -390,24 +390,10 @@ function RoomLight() {
   return null;
 }
 
-/** Light curtain that sweeps the board while sourcing runs. */
-function Scan({ width, depth, material }: { width: number; depth: number; material: Material }) {
-  const mesh = useRef<Mesh>(null);
-  useFrame(({ clock }) => {
-    if (mesh.current) mesh.current.position.x = (Math.sin(clock.elapsedTime * 1.4) * width) / 2;
-  });
-  return (
-    <mesh ref={mesh} material={material}>
-      <boxGeometry args={[0.2, 16, depth + 6]} />
-    </mesh>
-  );
-}
-
 export default function BoardView({
   placements,
   states,
   hover,
-  scanning,
   art,
   paused,
 }: {
@@ -416,7 +402,6 @@ export default function BoardView({
   paused: boolean;
   states: Record<string, PartState>;
   hover: string | null;
-  scanning: boolean;
 }) {
   const materials = useMemo<Materials>(
     () => ({
@@ -449,18 +434,6 @@ export default function BoardView({
     }),
     [],
   );
-  const scanMaterial = useMemo(
-    () =>
-      new MeshBasicMaterial({
-        color: GLOW,
-        transparent: true,
-        opacity: 0.16,
-        blending: AdditiveBlending,
-        depthWrite: false,
-      }),
-    [],
-  );
-
   const layout = useMemo(() => {
     // Without artwork the outline is unknown: approximate it from the placements.
     const xs = placements.map((p) => p.x);
@@ -551,7 +524,6 @@ export default function BoardView({
         </Suspense>
       )}
       {art?.model && <RoomLight />}
-      {scanning && <Scan width={layout.w} depth={layout.d} material={scanMaterial} />}
       <OrbitControls
         makeDefault
         enableDamping
