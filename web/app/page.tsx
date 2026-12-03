@@ -36,6 +36,15 @@ export default function Page() {
           <h1 className="enter">
             <span className="wordmark ink">Sourcery</span>
           </h1>
+          <a
+            className="hero-credit label enter"
+            href="https://iterate.inc/arctic-express-hackathon"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Built at
+            <img src="/arctic-express-hero.png" alt="Arctic Express Hackathon, by Aaltoes and Iterate" width={726} height={244} />
+          </a>
         </section>
 
         <div className="pro">
