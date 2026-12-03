@@ -5,12 +5,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readUpload, parsePlacements, toBom } from "@/lib/board";
 import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
 import type { BomLine, Mode, Offer, Placement, SourcedItem } from "@/lib/types";
-import type { PartState } from "./BoardView";
+import type { BoardArt, PartState } from "./BoardView";
 
 const BoardView = dynamic(() => import("./BoardView"), { ssr: false });
 
 const SAMPLE_URL = "/sample/omodri_laas-all-pos.csv";
 const SAMPLE_NAME = "ODRI uDriver v3";
+const SAMPLE_ART = {
+  top: "/sample/board-top.svg",
+  bottom: "/sample/board-bottom.svg",
+  // From public/sample/board.json, written by scripts/render-board.mjs.
+  x: 0,
+  y: -50,
+  width: 50,
+  height: 50,
+} satisfies BoardArt;
 const STORE_KEY = "mnemos-order";
 const MODES: Mode[] = ["cheapest", "best", "fastest"];
 
@@ -142,6 +151,11 @@ export default function Demo() {
   const current = summary(mode);
   const sourcedLines = lines.filter((line) => sourced[line.id]);
   const lateCount = lines.filter(isLate).length;
+  // Latest arrivals, newest last. Object keys keep insertion order, i.e. arrival order.
+  const recent = Object.keys(sourced)
+    .slice(-4)
+    .map((id) => lines.find((line) => line.id === id))
+    .filter((line): line is BomLine => Boolean(line));
 
   const states: Record<string, PartState> = {};
   for (const line of sourcedLines) states[line.id] = isLate(line) ? "late" : "sourced";
@@ -193,7 +207,13 @@ export default function Demo() {
         }}
       >
         {placements.length > 0 ? (
-          <BoardView placements={placements} states={states} hover={hover} />
+          <BoardView
+            placements={placements}
+            states={states}
+            hover={hover}
+            scanning={phase === "sourcing"}
+            art={name === SAMPLE_NAME ? SAMPLE_ART : undefined}
+          />
         ) : (
           <div className="dropzone">
             <p className="display-s">Drop a board</p>
@@ -209,6 +229,25 @@ export default function Demo() {
               `${sourcedLines.length} / ${lines.length} lines sourced · ${placements.length} parts`}
           </span>
         </div>
+        {placements.length > 0 && (
+          <>
+            <div className="progress" aria-hidden>
+              <span style={{ width: `${(sourcedLines.length / lines.length) * 100}%` }} />
+            </div>
+            <ul className="hud label" aria-live="off">
+              {phase === "sourcing" ? (
+                recent.map((line) => (
+                  <li key={line.id}>
+                    <span className="dim">Found</span> {line.val} <span className="dim">×</span>
+                    {line.qty} <span className="dim">→</span> {sourced[line.id].offers[mode].supplier}
+                  </li>
+                ))
+              ) : (
+                <li>All {lines.length} lines found</li>
+              )}
+            </ul>
+          </>
+        )}
         <div className="viewer-actions">
           <button className="btn" onClick={loadSample}>
             Use sample board

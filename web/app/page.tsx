@@ -22,6 +22,7 @@ const FEATURES = [
 export default function Page() {
   return (
     <>
+      <ShaderBackground />
       <Chrome />
       <header className="header label">
         <a href="#intro" className="brand">
@@ -40,9 +41,8 @@ export default function Page() {
       </header>
 
       <main>
-        <section id="intro" className="hero">
-          <ShaderBackground />
-          <div className="hero-top label">
+        <section id="intro" className="hero" data-lens>
+          <div className="hero-top label enter">
             <p>
               Hardware
               <br />
@@ -54,8 +54,10 @@ export default function Page() {
               Order every part with one click.
             </p>
           </div>
-          <h1 className="wordmark">Mnemos</h1>
-          <div className="hero-bottom label">
+          <h1 className="enter">
+            <span className="wordmark rough-lg">Mnemos</span>
+          </h1>
+          <div className="hero-bottom label enter">
             <span>(Scroll)</span>
             <span>/01</span>
           </div>
@@ -63,11 +65,13 @@ export default function Page() {
 
         <section id="about" className="section">
           <p className="index label">/02</p>
-          <p className="statement reveal">
-            Mnemos turns a board file into a complete order. Upload your design, watch every part
-            get sourced in 3D, choose between cheap and fast, and pay for the whole bill of
-            materials with one click.
-          </p>
+          <div className="reveal">
+            <p className="statement rough-md">
+              Mnemos turns a board file into a complete order. Upload your design, watch every
+              part get sourced in 3D, choose between cheap and fast, and pay for the whole bill of
+              materials with one click.
+            </p>
+          </div>
           <div className="aside label reveal">
             <p>The problem</p>
             <p className="dim">
@@ -79,7 +83,9 @@ export default function Page() {
 
         <section id="demo" className="section">
           <p className="index label">/03</p>
-          <h2 className="display reveal">The MVP</h2>
+          <div className="reveal">
+            <h2 className="display rough-lg">The MVP</h2>
+          </div>
           <Demo />
         </section>
 
@@ -89,7 +95,7 @@ export default function Page() {
           <ul className="features">
             {FEATURES.map(([title, text, state]) => (
               <li key={title} className="reveal">
-                <h3 className="display-m">{title}</h3>
+                <h3 className="display-m rough-md">{title}</h3>
                 <p className="label">{text}</p>
                 <p className="label dim">{state}</p>
               </li>
@@ -97,19 +103,21 @@ export default function Page() {
           </ul>
         </section>
 
-        <section id="contact" className="section contact">
+        <section id="contact" className="section contact" data-lens>
           <p className="index label">/05</p>
-          <p className="statement reveal">
-            Building hardware?
-            <br />
-            Get every part on time.
-          </p>
+          <div className="reveal">
+            <p className="statement rough-md">
+              Building hardware?
+              <br />
+              Get every part on time.
+            </p>
+          </div>
           <a className="btn big" href="#demo">
             Try the demo
           </a>
-          <p className="wordmark outro" aria-hidden>
-            Mnemos
-          </p>
+          <div className="reveal outro" aria-hidden>
+            <p className="wordmark rough-lg">Mnemos</p>
+          </div>
           <footer className="footer label dim">
             <span>©Mnemos 2026</span>
             <span>Sample board: ODRI uDriver v3, BSD-3-Clause</span>

@@ -9,6 +9,7 @@ precision highp float;
 uniform vec2 r;
 uniform float t;
 uniform vec2 m;
+uniform float k;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){
   vec2 i=floor(p),f=fract(p);
@@ -26,16 +27,22 @@ void main(){
   p.x*=aspect;
   vec2 mm=vec2(m.x*aspect,m.y);
   float d=length(p-mm);
-  p+=(p-mm)*.35*exp(-d*2.5);
-  vec2 q=vec2(fbm(p*1.1+t*.05),fbm(p*1.1+vec2(5.2,1.3)-t*.04));
-  float f=fbm(p*.9+q*2.4+t*.02);
-  float band=smoothstep(.44,.62,f);
-  vec3 c=mix(vec3(.008,.06,.07),vec3(.56,.64,.63),band);
-  c+=(hash(gl_FragCoord.xy+fract(t)*91.7)-.5)*.17;
+  p+=(p-mm)*.4*exp(-d*2.2);
+  vec2 q=vec2(fbm(p*.7+t*.04),fbm(p*.7+vec2(5.2,1.3)-t*.03));
+  float f=fbm(p*.6+q*1.9+t*.015);
+  float band=smoothstep(.36,.68,f);
+  vec3 dark=vec3(.004,.035,.042);
+  vec3 c=dark*(.35+.65*k)+(vec3(.60,.68,.67)-dark)*band*k;
+  c+=(hash(gl_FragCoord.xy+fract(t)*91.7)-.5)*.15*(.35+.65*k);
   gl_FragColor=vec4(c,1.);
 }`;
 
-/** Grainy, slowly flowing background that bends around the pointer. */
+const DIM = 0.2;
+
+/**
+ * Grainy, slowly flowing background behind the whole page. It bends around the
+ * pointer, is at full strength in the first and last screen, and dims in between.
+ */
 export default function ShaderBackground() {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -64,12 +71,12 @@ export default function ShaderBackground() {
     const uR = gl.getUniformLocation(program, "r");
     const uT = gl.getUniformLocation(program, "t");
     const uM = gl.getUniformLocation(program, "m");
+    const uK = gl.getUniformLocation(program, "k");
 
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const target = { x: 0.5, y: 0.5 };
     const mouse = { x: 0.5, y: 0.5 };
     let frame = 0;
-    let visible = true;
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio, 1.5);
@@ -77,36 +84,41 @@ export default function ShaderBackground() {
       canvas.height = canvas.clientHeight * dpr;
       gl.viewport(0, 0, canvas.width, canvas.height);
     };
+    const strength = () => {
+      const vh = window.innerHeight;
+      const fromTop = 1 - window.scrollY / (vh * 0.9);
+      const fromBottom =
+        1 - (document.documentElement.scrollHeight - window.scrollY - vh) / (vh * 0.9);
+      return Math.min(1, Math.max(DIM, fromTop, fromBottom));
+    };
     const draw = (now: number) => {
       mouse.x += (target.x - mouse.x) * 0.05;
       mouse.y += (target.y - mouse.y) * 0.05;
       gl.uniform2f(uR, canvas.width, canvas.height);
       gl.uniform1f(uT, now / 1000);
       gl.uniform2f(uM, mouse.x, mouse.y);
+      gl.uniform1f(uK, strength());
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (!still && visible) frame = requestAnimationFrame(draw);
+      if (!still) frame = requestAnimationFrame(draw);
     };
     const onMove = (e: PointerEvent) => {
-      const box = canvas.getBoundingClientRect();
-      target.x = (e.clientX - box.left) / box.width;
-      target.y = 1 - (e.clientY - box.top) / box.height;
+      target.x = e.clientX / window.innerWidth;
+      target.y = 1 - e.clientY / window.innerHeight;
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      const was = visible;
-      visible = entry.isIntersecting;
-      if (visible && !was && !still) frame = requestAnimationFrame(draw);
-    });
+    const redraw = () => {
+      if (still) frame = requestAnimationFrame(draw);
+    };
 
     resize();
-    observer.observe(canvas);
     window.addEventListener("resize", resize);
     window.addEventListener("pointermove", onMove);
+    window.addEventListener("scroll", redraw, { passive: true });
     frame = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(frame);
-      observer.disconnect();
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("scroll", redraw);
     };
   }, []);
 

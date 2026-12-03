@@ -22,6 +22,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/three": "^0.187.0",
+    "pcb-stackup": "^4.2.8",
     "typescript": "^5"
   }
 }
