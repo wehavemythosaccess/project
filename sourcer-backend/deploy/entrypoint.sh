@@ -43,16 +43,27 @@ PY
 fi
 
 # 3. Publish the bundled module. The CLI's owner identity is in $ROOT/config/cli.toml, so it is the
-# same on every start. SOURCER_DELETE_DATA=on-conflict lets a breaking schema change through by
-# wiping the database; with "never" such a publish fails and the container keeps restarting.
-INGEST_IDENTITIES=$(cat "$STATE/worker-identity") st publish "$DB" \
+# same on every start. A publish never deletes data: there is no --delete-data, and "break-clients"
+# is not confirmed, so a change that needs a manual migration (a column type, say) or that drops a
+# table is refused. The database then keeps serving the previously published module with all its
+# rows, the worker stays off (it was built for the new schema) and the container never becomes
+# healthy, so the deploy fails instead of wiping anything.
+if INGEST_IDENTITIES=$(cat "$STATE/worker-identity") st publish "$DB" \
   --server "$STDB_URL" --js-path /app/module/bundle.js \
-  --delete-data="${SOURCER_DELETE_DATA:-never}" --yes=skip-login,remote,migrate,break-clients,delete-data
-log "module published to $DB"
-touch /tmp/ready
+  --yes=skip-login,remote,migrate < /dev/null; then
+  log "module published to $DB"
+  touch /tmp/ready
+  published=1
+else
+  published=0
+  log "PUBLISH FAILED, DATA KEPT: $DB still runs the previous module and the worker is not started."
+  log "Make the schema change additive, or migrate the database by hand: sourcer-backend/deploy/README.md."
+fi
 
 # 4. Worker. Without Keenable keys or an anchor result set the database still runs, but runs stay queued.
-if [ -n "${KEENABLE_API_KEYS:-}${KEENABLE_KEYS_FILE:-}" ] && [ -n "${SOURCER_ANCHOR_RESULT_SET:-}" ]; then
+if [ "$published" = 0 ]; then
+  :
+elif [ -n "${KEENABLE_API_KEYS:-}${KEENABLE_KEYS_FILE:-}" ] && [ -n "${SOURCER_ANCHOR_RESULT_SET:-}" ]; then
   (cd /app/worker && STDB_TOKEN=$(cat "$STATE/worker-token") exec python3 -m sourcer serve) &
   pids+=($!)
   log "worker started"
