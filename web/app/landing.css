@@ -1186,6 +1186,30 @@
   opacity: 1;
 }
 
+/* Dashboard pill with the signed-in user's avatar, next to the demo button */
+.site-dashboard {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: -20px;
+  padding: 5px 14px 5px 5px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+
+.site-dashboard:hover {
+  background: rgba(127, 127, 127, 0.15);
+}
+
+.site-dashboard img {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 /* ---- Supplier side ------------------------------------------------------ */
 
 .lead-second {
