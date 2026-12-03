@@ -181,10 +181,8 @@ class _Shard:
             verdict_sets.append(batch_verdict)
 
             # alternatives branch: S5S decides in SQL (verdict and lifecycle) which lines get one
-            self.stage("S5S", "alt_seed", **kw)
-            n = self.query("XC", "alt_count", f"SELECT count(*) AS n FROM {ids['alt_seed']}",
-                           collect=True, **kw)
-            if not n or not int(n[0].get("n") or 0):
+            seed_out = self.stage("S5S", "alt_seed", **kw)
+            if not seed_out.total_rows:          # no line needs an alternative (and a 0-row set cannot be queried)
                 continue
             pages = self.stage("S5P", "alt_pages_found", **kw)
             if not pages.side_sets:
@@ -349,29 +347,37 @@ class _Shard:
     def _attempt(self, writer, qk, label, stage, sql, mode, order_by) -> Outcome:
         client = self.pool.client(label)
         with self.pool.slot(label):
+            mark = [client.ok_count]
+
+            def take() -> tuple[int, float]:
+                """Queries made by this thread since the last call: (count, cost). Probes and pages count."""
+                n = client.ok_count - mark[0]
+                mark[0] += n
+                return n, round(n * COST_USD, 2)
+
             res = client.select(sql)
             complete = res.rows is not None and not res.preview_only
             rows = None
             if mode == "ingest":
-                self._ingest(writer, qk, client, stage, res, order_by)
+                self._ingest(writer, qk, client, stage, res, order_by, take)
             else:
                 if mode == "collect":
                     rows = res.rows if complete else [r for _, page, _ in client.fetch_all(
                         res.result_set_id, order_by or "line_id", total_rows=res.total_rows) for r in page]
                 total = res.total_rows if res.total_rows is not None else (len(res.rows) if complete else None)
-                writer.done(qk, res.result_set_id, total, res.duration_ms, res.notes, COST_USD)
+                n, cost = take()
+                writer.done(qk, res.result_set_id, total, res.duration_ms, res.notes, cost, n)
         total = res.total_rows if res.total_rows is not None else (len(rows) if rows is not None else None)
         return Outcome(res.result_set_id, total, rows, res.degraded, tuple(res.side_result_sets))
 
-    def _ingest(self, writer, qk, client, stage, res, order_by) -> None:
-        complete = res.rows is not None and not res.preview_only    # else the stage query and every page cost
-
+    def _ingest(self, writer, qk, client, stage, res, order_by, take) -> None:
         def send(page_no, offset, rows, page_rs, is_last):
+            n, cost = take()
             writer.page(qk, stage, map_rows(stage, rows), page_no=page_no, offset=offset, is_last=is_last,
                         total_rows=res.total_rows, result_set_id=res.result_set_id,
                         page_result_set_id=page_rs, preview_only=res.preview_only,
                         notes=res.notes if page_no == 0 else [], duration_ms=res.duration_ms if page_no == 0 else None,
-                        cost_usd=COST_USD * (2 if page_no == 0 and not complete else 1))
+                        cost_usd=cost, n_queries=n)
 
         if res.rows is not None and not res.preview_only:
             send(0, 0, res.rows, "", True)

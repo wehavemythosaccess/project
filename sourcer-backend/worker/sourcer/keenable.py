@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import socket
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -113,14 +114,23 @@ def parse_response(msg: dict, duration_ms: int = 0) -> SelectResult:
 
 
 class KeenableClient:
+    # Page size for reading result sets back, shared by all clients. Offer rows are large: 200 and 100 came back
+    # as previews in live runs, 25 did not, and every probe is a charged query, so start at 25.
+    page_hint = 25
+
     def __init__(self, key: KeyRef, timeout_s: int = 600):
         self._key = key
         self.label = key.label
         self.timeout_s = timeout_s
-        self.page_hint = 200       # largest page size not seen to come back as a preview
+        self._tls = threading.local()
 
     def __repr__(self) -> str:
         return f"KeenableClient(label={self.label!r})"
+
+    @property
+    def ok_count(self) -> int:
+        """Successful queries made by the calling thread (each is charged)."""
+        return getattr(self._tls, "n", 0)
 
     # -- wire ---------------------------------------------------------------
     def _rpc(self, method: str, params: dict | None, id_: int | None, sid: str | None) -> tuple[Any, str | None]:
@@ -226,6 +236,7 @@ class KeenableClient:
         except KeenableError as e:
             log.warning("key=%s query failed after %dms: %s", self.label, ms, e.message[:200])
             raise
+        self._tls.n = self.ok_count + 1
         log.info("key=%s duration_ms=%d result_set=%s rows=%s degraded=%s skipped=%d", self.label, ms,
                  res.result_set_id, res.total_rows, res.degraded, res.skipped)
         return res
@@ -249,7 +260,7 @@ class KeenableClient:
                         f"result set {result_set_id} page at offset {offset} is preview-only "
                         f"even with page size {page}", retryable=False)
                 page = max(MIN_PAGE, page // 2)
-                self.page_hint = page
+                KeenableClient.page_hint = page
                 log.info("key=%s page preview-only, halving page size to %d", self.label, page)
             rows = res.rows or []
             if not rows:

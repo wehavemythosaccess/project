@@ -240,24 +240,25 @@ class RunWriter:
         return qk
 
     def page(self, qk, stage, rows, *, page_no=0, offset=0, is_last=True, total_rows=None, result_set_id="",
-             page_result_set_id="", preview_only=False, notes=(), duration_ms=None, cost_usd=0.10):
+             page_result_set_id="", preview_only=False, notes=(), duration_ms=None, cost_usd=0.10, n_queries=1):
         reducer = self.REDUCER.get(stage)
         if reducer is None:
             raise ValueError(f"stage {stage!r} has no rows to ingest (use done() for intermediate stages)")
         meta = {"page_no": page_no, "offset": offset, "is_last": is_last, "total_rows": opt(total_rows),
                 "result_set_id": result_set_id, "page_result_set_id": page_result_set_id,
                 "preview_only": preview_only, "notes": list(notes), "duration_ms": opt(duration_ms),
-                "cost_usd": cost_usd, "sent_at_ms": time.time() * 1000}
+                "cost_usd": cost_usd, "n_queries": n_queries, "sent_at_ms": time.time() * 1000}
         args = {"run_id": self.run_id, "query_key": qk, "meta": meta, "rows": rows}
         if reducer in self.STAGE_ARG:
             args["stage"] = stage
         self.s.call(reducer, args)
 
-    def done(self, qk, result_set_id="", total_rows=None, duration_ms=None, notes=(), cost_usd=0.10):
+    def done(self, qk, result_set_id="", total_rows=None, duration_ms=None, notes=(), cost_usd=0.10, n_queries=1):
         """Close an intermediate query (no rows ingested) so the frontend sees its progress."""
         self.s.call("finish_query", {"run_id": self.run_id, "query_key": qk, "result_set_id": result_set_id,
                                      "total_rows": opt(total_rows), "duration_ms": opt(duration_ms),
-                                     "notes": list(notes), "cost_usd": cost_usd})
+                                     "notes": list(notes), "cost_usd": cost_usd,
+                                     "n_queries": n_queries})
 
     def fail(self, qk, error, duration_ms=None, notes=()):
         self.s.call("fail_query", {"run_id": self.run_id, "query_key": qk, "error": error,

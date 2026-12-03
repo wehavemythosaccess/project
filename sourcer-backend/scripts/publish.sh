@@ -1,4 +1,5 @@
 #!/bin/sh
+# Extra arguments go to `spacetime publish`; a schema change that cannot migrate needs: --delete-data=on-conflict --yes=delete-data,break-clients
 # Install module dependencies, publish the module to STDB_DB on STDB_URL, set INGEST_IDENTITIES to the worker identity.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,7 +22,7 @@ fi
 # environment (checked on 2.17.0, also when republishing an existing database).
 export INGEST_IDENTITIES=$WORKER_IDENTITY
 # --server (name or URL), --module-path and --yes=<prompt list> are in `spacetime publish --help` (2.17.0).
-"$SPACETIME_BIN" publish "$STDB_DB" --server "$STDB_URL" --module-path "$root/module" --yes=skip-login,remote
+"$SPACETIME_BIN" publish "$STDB_DB" --server "$STDB_URL" --module-path "$root/module" --yes=skip-login,remote "$@"
 
 echo "published $STDB_DB on $STDB_URL; stored environment:"
 # Show the stored environment so INGEST_IDENTITIES can be checked (`spacetime env list --server` per --help).
