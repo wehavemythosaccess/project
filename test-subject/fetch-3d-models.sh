@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Fetch the project-local STEP models that source/omodri_laas.kicad_pcb references
+# Fetch (or re-verify) the project-local STEP models that source/omodri_laas.kicad_pcb references
 # as ${KIPRJMOD}/3D/<file>, at the pinned upstream commit, into source/3D/.
+# The files are committed; this re-checks them and restores any missing or changed.
 #
 # Usage: test-subject/fetch-3d-models.sh [dest-dir]   (default: test-subject/source/3D)
 #
