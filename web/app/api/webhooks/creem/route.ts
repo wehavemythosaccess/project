@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { markOrderPaid } from "@/lib/agent/orders";
 import { getCart, placeOrder } from "@/lib/mouser";
 
 // POST /api/webhooks/creem
@@ -60,6 +61,11 @@ export async function POST(request: Request) {
   if (event.eventType !== "checkout.completed") return Response.json({ ignored: event.eventType });
 
   const checkout = event.object ?? {};
+  // Orders placed by agents through /api/mcp carry their order id: mark it paid.
+  const orderId = typeof checkout.metadata?.orderId === "string" ? checkout.metadata.orderId : null;
+  if (orderId && checkout.order?.status === "paid") {
+    await markOrderPaid(orderId).catch((error) => log("mark_paid_failed", { orderId, error: String(error) }));
+  }
   const cartKey = typeof checkout.metadata?.cartKey === "string" ? checkout.metadata.cartKey : null;
   if (!cartKey) return Response.json({ ignored: "no cartKey (demo order)" });
   if (checkout.order?.status !== "paid") return Response.json({ ignored: `order ${checkout.order?.status}` });
