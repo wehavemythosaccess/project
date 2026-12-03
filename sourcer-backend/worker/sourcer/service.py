@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 
-from . import pipeline
+from . import cache, pipeline
 from .config import Config
 from .pipeline import STOPPED
 from .pool import KeyPool
@@ -130,7 +130,8 @@ def _try_resume(queue: RunQueue, item: dict, pool: KeyPool, stdb: Stdb, cfg: Con
         return
     shards = []
     for i, sp in enumerate(stored):
-        key = sp["key_label"] if sp["key_label"] in pool.labels else pool.labels[i % len(pool.labels)]
+        keep = sp["key_label"] in pool.labels or sp["label"] == cache.SHARD
+        key = sp["key_label"] if keep else pool.labels[i % len(pool.labels)]
         shards.append({"label": sp["label"], "key_label": key, "line_ids": sp["line_ids"], "status": sp["status"]})
     todo = [{k: v for k, v in sp.items() if k != "status"} for sp in shards if sp["status"] != "done"]
     run_cfg = dataclasses.replace(cfg, build_qty=int(item.get("build_qty") or cfg.build_qty),
@@ -154,7 +155,10 @@ def _try_start(queue: RunQueue, item: dict, pool: KeyPool, stdb: Stdb, cfg: Conf
         if not lines:
             log.warning("run %s is queued but has no lines, skipped", run_id)
             return
-        shards = pipeline.make_shards(lines, pool.labels, cfg.max_shards)
+        cached = cache.plan(queue, run_id, cfg)         # lines sourced before: replayed, not sent to Keenable
+        shards = pipeline.make_shards([x for x in lines if x["line_id"] not in cached], pool.labels, cfg.max_shards)
+        if cached:
+            shards.append(cache.shard_of(cached))
         if not queue.claim(run_id, cfg.worker_id, shards):
             return                                       # another worker was faster
     except Exception as e:                               # noqa: BLE001
@@ -168,10 +172,21 @@ def _try_start(queue: RunQueue, item: dict, pool: KeyPool, stdb: Stdb, cfg: Conf
 def _launch(run_id: str, lines: list[dict], shards: list[dict], pool: KeyPool, stdb: Stdb, run_cfg: Config,
             active: dict[str, _Active], what: str) -> None:
     entry = _Active(run_id, shards)
+    cached = [i for sp in shards if sp["label"] == cache.SHARD for i in sp["line_ids"]]
+    sourced = [sp for sp in shards if sp["label"] != cache.SHARD]
 
     def target() -> None:
         try:
-            failed = pipeline.run(run_id, lines, pool, stdb, run_cfg, stop=entry.stop, shards=shards)
+            failed: list[str] = []
+            replay = threading.Thread(
+                target=lambda: cache.replay(run_id, cached, stdb, run_cfg, entry.stop) or failed.append(cache.SHARD),
+                name=f"cache-{run_id}", daemon=True)
+            if cached:
+                replay.start()
+            if sourced:                                  # an empty list would make pipeline.run split all lines
+                failed += pipeline.run(run_id, lines, pool, stdb, run_cfg, stop=entry.stop, shards=sourced)
+            if cached:
+                replay.join()
             log.info("run %s finished, failed shards: %s", run_id, ", ".join(failed) or "none")
         except Exception:                                # noqa: BLE001
             log.exception("run %s crashed", run_id)
@@ -179,5 +194,6 @@ def _launch(run_id: str, lines: list[dict], shards: list[dict], pool: KeyPool, s
 
     entry.thread = threading.Thread(target=target, name=f"run-{run_id}", daemon=True)
     active[run_id] = entry
-    log.info("%s run %s (%d lines, %d shards)", what, run_id, len(lines), len(shards))
+    log.info("%s run %s (%d lines, %d of them from the cache, %d shards)", what, run_id, len(lines), len(cached),
+             len(shards))
     entry.thread.start()

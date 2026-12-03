@@ -49,6 +49,8 @@ class Config:
     max_concurrent_runs: int = 2
     queue_ttl_s: int = 1800         # queued runs older than this are cancelled (expired in queue)
     max_shards: int = 0             # 0: one shard per key; otherwise at most this many shards
+    cache_ttl_s: int = 86400        # lines sourced at most this long ago are replayed from the cache; 0: never
+    cache_replay_gap_s: float = 0.25    # pause between two replayed lines
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -67,4 +69,6 @@ class Config:
             max_concurrent_runs=_int("SOURCER_MAX_CONCURRENT_RUNS", 2),
             queue_ttl_s=_int("SOURCER_QUEUE_TTL_S", 1800),
             max_shards=_int("SOURCER_MAX_SHARDS", 0, minimum=0),
+            cache_ttl_s=_int("SOURCER_CACHE_TTL_S", 86400, minimum=0),
+            cache_replay_gap_s=_float("SOURCER_CACHE_REPLAY_GAP_S", 0.25),
         )

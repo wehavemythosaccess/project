@@ -54,7 +54,9 @@ import IngestSeedReducer from "./ingest_seed_reducer";
 import IngestVerdictsReducer from "./ingest_verdicts_reducer";
 import MarkCreemEventHandledReducer from "./mark_creem_event_handled_reducer";
 import PlaceOrderReducer from "./place_order_reducer";
+import PlanCacheReducer from "./plan_cache_reducer";
 import RebuildDocReducer from "./rebuild_doc_reducer";
+import ReplayLineReducer from "./replay_line_reducer";
 import ReportStatusReducer from "./report_status_reducer";
 import RequestRiskAnalysisReducer from "./request_risk_analysis_reducer";
 import RequestRunReducer from "./request_run_reducer";
@@ -72,8 +74,10 @@ import UploadBomCsvReducer from "./upload_bom_csv_reducer";
 // Import all table schema definitions
 import AlternativeRow from "./alternative_table";
 import BomLineRow from "./bom_line_table";
+import CachedLineRow from "./cached_line_table";
 import CreemEventQueueRow from "./creem_event_queue_table";
 import IntegrationStatusRow from "./integration_status_table";
+import LineCacheRow from "./line_cache_table";
 import LineStageRow from "./line_stage_table";
 import OfferRow from "./offer_table";
 import OfferCheckRow from "./offer_check_table";
@@ -129,6 +133,20 @@ const tablesSchema = __schema({
       { name: 'bom_line_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, BomLineRow),
+  cachedLine: __table({
+    name: 'cached_line',
+    indexes: [
+      { accessor: 'id', name: 'cached_line_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'runId', name: 'cached_line_run_id_idx_btree', algorithm: 'btree', columns: [
+        'runId',
+      ] },
+    ],
+    constraints: [
+      { name: 'cached_line_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, CachedLineRow),
   integrationStatus: __table({
     name: 'integration_status',
     indexes: [
@@ -140,6 +158,20 @@ const tablesSchema = __schema({
       { name: 'integration_status_name_key', constraint: 'unique', columns: ['name'] },
     ],
   }, IntegrationStatusRow),
+  lineCache: __table({
+    name: 'line_cache',
+    indexes: [
+      { accessor: 'key', name: 'line_cache_key_idx_btree', algorithm: 'btree', columns: [
+        'key',
+      ] },
+      { accessor: 'runId', name: 'line_cache_run_id_idx_btree', algorithm: 'btree', columns: [
+        'runId',
+      ] },
+    ],
+    constraints: [
+      { name: 'line_cache_key_key', constraint: 'unique', columns: ['key'] },
+    ],
+  }, LineCacheRow),
   lineStage: __table({
     name: 'line_stage',
     indexes: [
@@ -402,7 +434,9 @@ const reducersSchema = __reducers(
   __reducerSchema("ingest_verdicts", IngestVerdictsReducer),
   __reducerSchema("mark_creem_event_handled", MarkCreemEventHandledReducer),
   __reducerSchema("place_order", PlaceOrderReducer),
+  __reducerSchema("plan_cache", PlanCacheReducer),
   __reducerSchema("rebuild_doc", RebuildDocReducer),
+  __reducerSchema("replay_line", ReplayLineReducer),
   __reducerSchema("report_status", ReportStatusReducer),
   __reducerSchema("request_risk_analysis", RequestRiskAnalysisReducer),
   __reducerSchema("request_run", RequestRunReducer),
