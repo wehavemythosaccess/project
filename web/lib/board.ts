@@ -1,4 +1,4 @@
-import { strFromU8, unzipSync } from "fflate";
+import { deflateSync, strFromU8, unzipSync, zipSync } from "fflate";
 import type { BomLine, Placement } from "./types";
 
 const CATEGORY: Record<string, string> = {
@@ -25,59 +25,286 @@ function splitCsvLine(line: string): string[] {
   );
 }
 
-/** Parses a KiCad placement file (Ref,Val,Package,PosX,PosY,Rot,Side). */
+// Header names seen in placement files: KiCad, JLCPCB/EasyEDA CPL and Altium pick-and-place.
+const COLUMNS = {
+  ref: ["ref", "designator", "refdes", "reference"],
+  val: ["val", "value", "comment"],
+  pkg: ["package", "footprint"],
+  x: ["posx", "mid x", "midx", "center-x(mm)", "x"],
+  y: ["posy", "mid y", "midy", "center-y(mm)", "y"],
+  rot: ["rot", "rotation"],
+  side: ["side", "layer", "tb"],
+} as const;
+
+/** Parses a placement file: KiCad (Ref,Val,Package,PosX,PosY,Rot,Side) or a JLC-style CPL. */
 export function parsePlacements(csv: string): Placement[] {
   const rows = csv.split(/\r?\n/).filter((row) => row.trim() !== "");
-  const header = splitCsvLine(rows[0] ?? "").map((h) => h.toLowerCase());
-  const col = (name: string) => header.indexOf(name);
-  const idx = {
-    ref: col("ref"),
-    val: col("val"),
-    pkg: col("package"),
-    x: col("posx"),
-    y: col("posy"),
-    rot: col("rot"),
-    side: col("side"),
+  const headerAt = rows.findIndex((row) => /(^|,)\s*"?(ref|designator)"?\s*(,|$)/i.test(row));
+  const header = splitCsvLine(rows[headerAt] ?? "").map((h) => h.toLowerCase());
+  const col = (names: readonly string[]) => {
+    for (const name of names) {
+      const i = header.indexOf(name);
+      if (i >= 0) return i;
+    }
+    return -1;
   };
-  if (Object.values(idx).some((i) => i < 0)) {
+  const idx = {
+    ref: col(COLUMNS.ref),
+    val: col(COLUMNS.val),
+    pkg: col(COLUMNS.pkg),
+    x: col(COLUMNS.x),
+    y: col(COLUMNS.y),
+    rot: col(COLUMNS.rot),
+    side: col(COLUMNS.side),
+  };
+  if (idx.ref < 0 || idx.x < 0 || idx.y < 0) {
     throw new Error(
-      "Not a KiCad placement file: expected the columns Ref, Val, Package, PosX, PosY, Rot, Side.",
+      "Not a placement file: expected the columns Ref, Val, Package, PosX, PosY, Rot, Side.",
     );
   }
   const placements: Placement[] = [];
-  for (const row of rows.slice(1)) {
+  for (const row of rows.slice(headerAt + 1)) {
     const cells = splitCsvLine(row);
-    const x = Number(cells[idx.x]);
-    const y = Number(cells[idx.y]);
+    // parseFloat, because CPL files write "12.5mm".
+    const x = parseFloat(cells[idx.x]);
+    const y = parseFloat(cells[idx.y]);
     if (!cells[idx.ref] || Number.isNaN(x) || Number.isNaN(y)) continue;
     placements.push({
       ref: cells[idx.ref],
-      val: cells[idx.val],
-      pkg: cells[idx.pkg],
+      val: cells[idx.val] ?? "",
+      pkg: cells[idx.pkg] ?? "",
       x,
       y,
-      rot: Number(cells[idx.rot]) || 0,
-      side: cells[idx.side]?.toLowerCase() === "bottom" ? "bottom" : "top",
+      rot: parseFloat(cells[idx.rot]) || 0,
+      side: /^(bottom|b|bot)$/i.test(cells[idx.side] ?? "") ? "bottom" : "top",
     });
   }
   if (placements.length === 0) throw new Error("The placement file contains no parts.");
   return placements;
 }
 
-/** Reads an uploaded file: a placement CSV, or a zip that contains one. */
-export async function readUpload(file: File): Promise<Placement[]> {
-  if (/\.zip$/i.test(file.name)) {
-    const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
-    const name = Object.keys(entries).find((n) => /pos\.csv$/i.test(n));
-    if (!name) {
+/** Board outline in placement-file coordinates (mm, y up), with artwork when the upload had Gerbers. */
+export interface UploadArt {
+  /** Object URLs of the top and bottom renders. */
+  top?: string;
+  bottom?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Upload {
+  placements: Placement[];
+  art?: UploadArt;
+  /** A KiCad board, zipped with whatever of its 3D models fit, ready for POST /api/pcb-glb. */
+  board?: Uint8Array;
+}
+
+const PLACEMENT_FILE = /\.csv$/i;
+const GERBER_FILE = /\.(g[a-z0-9]{1,3}|gbr|ger|gm\d*|drl|xln|exc|art|cmp|sol|stc|sts|plc|pls|gko)$/i;
+
+/** Reads an uploaded file: a placement CSV, a .kicad_pcb, or a zip with either (and optionally Gerbers). */
+export async function readUpload(file: File): Promise<Upload> {
+  if (/\.csv$/i.test(file.name)) return { placements: parsePlacements(await file.text()) };
+  if (/\.kicad_pcb$/i.test(file.name)) {
+    const data = new Uint8Array(await file.arrayBuffer());
+    return fromKicad(strFromU8(data), packBoard(file.name, data, []));
+  }
+  if (!/\.zip$/i.test(file.name)) {
+    throw new Error("Upload a KiCad board (.kicad_pcb), a placement file (*-pos.csv) or a zip with either.");
+  }
+  const all = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  // Skip folders and the resource-fork copies that macOS Finder adds (__MACOSX/._name).
+  const entries = Object.entries(all).filter(
+    ([name]) => !name.endsWith("/") && !/(^|\/)(__MACOSX\/|\._)/.test(name),
+  );
+
+  let upload: Upload;
+  const pcb = entries
+    .filter(([name]) => /\.kicad_pcb$/i.test(name))
+    .sort(([a], [b]) => a.length - b.length)[0];
+  if (pcb) {
+    const models = entries.filter(([name]) => /\.(step|stp|wrl|wrz)$/i.test(name));
+    upload = fromKicad(strFromU8(pcb[1]), packBoard(pcb[0], pcb[1], models));
+  } else {
+    // KiCad can write one file for both sides or one per side: merge them all.
+    const byRef = new Map<string, Placement>();
+    const csvs = entries
+      .filter(([name]) => PLACEMENT_FILE.test(name))
+      .sort(([a], [b]) => Number(/pos/i.test(b)) - Number(/pos/i.test(a)));
+    for (const [, data] of csvs) {
+      try {
+        for (const p of parsePlacements(strFromU8(data))) if (!byRef.has(p.ref)) byRef.set(p.ref, p);
+      } catch {
+        // Not a placement file (a BOM, say): ignore it.
+      }
+    }
+    if (byRef.size === 0) {
       throw new Error(
-        "No placement file (*-pos.csv) in this zip. Gerber layers alone carry no part list, so they are not supported yet.",
+        "No board in this zip. Add the .kicad_pcb, or the placement file (KiCad: File → Fabrication Outputs → Component Placement): Gerbers alone carry no part list.",
       );
     }
-    return parsePlacements(strFromU8(entries[name]));
+    upload = { placements: [...byRef.values()] };
   }
-  if (/\.csv$/i.test(file.name)) return parsePlacements(await file.text());
-  throw new Error("Upload a KiCad placement file (*-pos.csv) or a zip that contains one.");
+
+  const gerbers = entries.filter(([name]) => GERBER_FILE.test(name) && !/\.gbrjob$/i.test(name));
+  if (gerbers.length > 0) {
+    try {
+      upload.art = await renderGerbers(gerbers, upload.placements);
+    } catch (e) {
+      console.warn("Could not render the Gerbers, showing the parts only.", e);
+    }
+  }
+  return upload;
+}
+
+/** Splits a KiCad s-expression file into the top-level blocks that start with `(head`. */
+function blocks(text: string, head: string): string[] {
+  const out: string[] = [];
+  const re = new RegExp(`\\(${head}[\\s"]`, "g");
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    let depth = 0;
+    let quoted = false;
+    let i = m.index;
+    for (; i < text.length; i++) {
+      const c = text[i];
+      if (c === "\\" && quoted) i++;
+      else if (c === '"') quoted = !quoted;
+      else if (!quoted && c === "(") depth++;
+      else if (!quoted && c === ")" && --depth === 0) break;
+    }
+    out.push(text.slice(m.index, i + 1));
+    re.lastIndex = i + 1;
+  }
+  return out;
+}
+
+/**
+ * Reads the footprints and the outline of a .kicad_pcb. Coordinates stay in KiCad's page
+ * coordinates with y flipped up, the frame the KiCad GLB export uses too.
+ */
+function fromKicad(text: string, board: Uint8Array): Upload {
+  if (!text.includes("(kicad_pcb")) throw new Error("This .kicad_pcb file is not a KiCad board.");
+  const placements: Placement[] = [];
+  for (const fp of blocks(text, "footprint")) {
+    if (/\(attr[^)]*\b(exclude_from_pos_files|board_only)\b/.test(fp)) continue;
+    const ref =
+      fp.match(/\(property\s+"Reference"\s+"([^"]*)"/)?.[1] ?? fp.match(/\(fp_text\s+reference\s+"?([^"\s)]*)/)?.[1];
+    if (!ref || ref.startsWith("#") || ref.includes("*")) continue;
+    const at = fp.match(/\(at\s+(-?[\d.]+)\s+(-?[\d.]+)(?:\s+(-?[\d.]+))?/);
+    if (!at) continue;
+    placements.push({
+      ref,
+      val: fp.match(/\(property\s+"Value"\s+"([^"]*)"/)?.[1] ?? fp.match(/\(fp_text\s+value\s+"?([^"\s)]*)/)?.[1] ?? "",
+      pkg: (fp.match(/^\(footprint\s+"([^"]*)"/)?.[1] ?? "").split(":").pop() ?? "",
+      x: Number(at[1]),
+      y: -Number(at[2]),
+      rot: Number(at[3] ?? 0),
+      side: /^\(footprint\s+"[^"]*"\s*(?:\([^()]*\)\s*)*\(layer\s+"B\.Cu"/.test(fp) ? "bottom" : "top",
+    });
+  }
+  if (placements.length === 0) throw new Error("This board has no footprints.");
+
+  // Outline: every point of the drawings on Edge.Cuts.
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const kind of ["gr_line", "gr_rect", "gr_arc", "gr_poly", "gr_curve"]) {
+    for (const g of blocks(text, kind)) {
+      if (!/\(layer\s+"Edge\.Cuts"\)/.test(g)) continue;
+      for (const m of g.matchAll(/\((?:start|end|mid|xy)\s+(-?[\d.]+)\s+(-?[\d.]+)/g)) {
+        xs.push(Number(m[1]));
+        ys.push(-Number(m[2]));
+      }
+    }
+  }
+  const art =
+    xs.length > 1
+      ? {
+          x: Math.min(...xs),
+          y: Math.min(...ys),
+          width: Math.max(...xs) - Math.min(...xs),
+          height: Math.max(...ys) - Math.min(...ys),
+        }
+      : undefined;
+  return { placements, art, board };
+}
+
+// Vercel functions take request bodies up to 4.5 MB.
+const UPLOAD_BUDGET = 4_300_000;
+
+/** Zips the board, then adds 3D models (smallest first) while the zip stays under the budget. */
+function packBoard(name: string, pcb: Uint8Array, models: [string, Uint8Array][]): Uint8Array {
+  const files: Record<string, Uint8Array> = { [name.split("/").pop() ?? "board.kicad_pcb"]: pcb };
+  const dir = name.includes("/") ? name.slice(0, name.lastIndexOf("/") + 1) : "";
+  let size = deflateSync(pcb, { level: 6 }).length;
+  if (size > UPLOAD_BUDGET) throw new Error("This board is too large to export, even zipped.");
+  const sized = models
+    .filter(([path]) => path.startsWith(dir))
+    .map(([path, data]) => ({ path: path.slice(dir.length), data, size: deflateSync(data, { level: 6 }).length }))
+    .sort((a, b) => a.size - b.size);
+  for (const model of sized) {
+    if (size + model.size + 200 > UPLOAD_BUDGET) break;
+    files[model.path] = model.data;
+    size += model.size + 200;
+  }
+  return zipSync(files, { level: 6 });
+}
+
+const ART_COLORS = {
+  fr4: "#071416",
+  cu: "#8fb4ae",
+  cf: "#e8efed",
+  sm: "rgba(3, 38, 42, 0.86)",
+  ss: "#ffffff",
+  sp: "#9aa5a3",
+  out: "#3fb8ad",
+};
+const ART_PX_WIDTH = 2400;
+
+/** Renders top and bottom of the board, the same way scripts/render-board.mjs does for the sample. */
+async function renderGerbers(
+  gerbers: [string, Uint8Array][],
+  placements: Placement[],
+): Promise<UploadArt> {
+  const pcbStackup = (await import("pcb-stackup")).default;
+  const layers = gerbers.map(([name, data]) => ({
+    filename: name.split("/").pop(),
+    gerber: strFromU8(data),
+  }));
+  const stackup = await pcbStackup(layers, { useOutline: true, color: ART_COLORS });
+  const top = stackup.top;
+  const scale = top.units === "in" ? 25.4 : 1;
+  // viewBox is in 1/1000 of the Gerber unit, in Gerber coordinates (y up).
+  const [bx, by, bw, bh] = top.viewBox.map((v: number) => (v / 1000) * scale);
+
+  // The placement file is either in the same coordinates as the Gerbers, or relative to
+  // the drill/place origin, usually a board corner. Take the guess that puts most parts
+  // on the board.
+  const origins: [number, number][] = [
+    [0, 0],
+    [bx, by + bh],
+    [bx, by],
+  ];
+  const inside = ([ox, oy]: [number, number]) =>
+    placements.filter(
+      (p) => p.x + ox >= bx - 1 && p.x + ox <= bx + bw + 1 && p.y + oy >= by - 1 && p.y + oy <= by + bh + 1,
+    ).length;
+  const [ox, oy] = origins.reduce((best, o) => (inside(o) > inside(best) ? o : best));
+
+  const svgUrl = (svg: string, w: number, h: number) => {
+    const px = `width="${ART_PX_WIDTH}" height="${Math.round((ART_PX_WIDTH * h) / w)}"`;
+    const sized = svg.replace(/width="[^"]*" height="[^"]*"/, px);
+    return URL.createObjectURL(new Blob([sized], { type: "image/svg+xml" }));
+  };
+  return {
+    top: svgUrl(top.svg, bw, bh),
+    bottom: svgUrl(stackup.bottom.svg, bw, bh),
+    x: bx - ox,
+    y: by - oy,
+    width: bw,
+    height: bh,
+  };
 }
 
 export const lineIdOf = (p: Pick<Placement, "val" | "pkg">) => `${p.val}__${p.pkg}`;

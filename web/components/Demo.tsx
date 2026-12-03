@@ -20,8 +20,19 @@ const SAMPLE_ART = {
   y: -50,
   width: 50,
   height: 50,
+  // Real part models, from scripts/export-board-glb.sh.
+  model: "/sample/board.glb",
 } satisfies BoardArt;
 const STORE_KEY = "mnemos-order";
+
+/** Without Gerbers or an Edge.Cuts outline, frame the parts. */
+const outlineOf = (parts: Placement[]): BoardArt => {
+  const xs = parts.map((p) => p.x);
+  const ys = parts.map((p) => p.y);
+  const x = Math.min(...xs) - 3;
+  const y = Math.min(...ys) - 3;
+  return { x, y, width: Math.max(...xs) + 3 - x, height: Math.max(...ys) + 3 - y };
+};
 const MODES: Mode[] = ["cheapest", "best", "fastest"];
 
 type Phase = "idle" | "sourcing" | "ready" | "ordered";
@@ -52,6 +63,9 @@ export default function Demo() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [today, setToday] = useState(0);
+  // Outline, Gerber renders and KiCad 3D model of an uploaded board.
+  const [uploadArt, setUploadArt] = useState<BoardArt>();
+  const [model, setModel] = useState<"" | "exporting" | "ready" | "failed">("");
   const run = useRef<AbortController | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -60,9 +74,8 @@ export default function Demo() {
 
   const lines = useMemo(() => toBom(placements), [placements]);
 
-  const start = useCallback(async (parts: Placement[], label: string) => {
+  const start = useCallback(async (parts: Placement[], label: string, controller = new AbortController()) => {
     run.current?.abort();
-    const controller = new AbortController();
     run.current = controller;
     setError("");
     setName(label);
@@ -81,6 +94,8 @@ export default function Demo() {
 
   const loadSample = async () => {
     try {
+      setUploadArt(undefined);
+      setModel("");
       const csv = await fetch(SAMPLE_URL).then((r) => r.text());
       await start(parsePlacements(csv), SAMPLE_NAME);
     } catch (e) {
@@ -91,7 +106,32 @@ export default function Demo() {
   const loadFile = async (file: File | undefined) => {
     if (!file) return;
     try {
-      await start(await readUpload(file), file.name);
+      const upload = await readUpload(file);
+      const art = upload.art;
+      const controller = new AbortController();
+      setUploadArt(art);
+      setModel(upload.board ? "exporting" : "");
+      if (upload.board) {
+        // KiCad export on Verda through /api/pcb-glb, about 10-30 s. The parts start as
+        // boxes and switch to their 3D models once the GLB is here.
+        fetch("/api/pcb-glb", { method: "POST", body: upload.board as BlobPart })
+          .then(async (r) => {
+            if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.statusText);
+            return r.blob();
+          })
+          .then((glb) => {
+            if (run.current !== controller) return;
+            const model = URL.createObjectURL(glb);
+            setUploadArt((prev) => ({ ...(prev ?? art ?? outlineOf(upload.placements)), model }));
+            setModel("ready");
+          })
+          .catch((e) => {
+            if (run.current !== controller) return;
+            console.warn("3D export failed, showing boxes.", e);
+            setModel("failed");
+          });
+      }
+      await start(upload.placements, file.name, controller);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read that file.");
     }
@@ -155,10 +195,25 @@ export default function Demo() {
     });
   }, [phase, today, name, mode, lines, sourced, rescued]);
 
+  // The first time the demo scrolls into view, it starts on the sample board by itself.
+  const autoload = useRef<(() => void) | null>(null);
+  autoload.current = () => {
+    if (placements.length > 0 || phase !== "idle") return;
+    if (new URLSearchParams(window.location.search).has("checkout_id")) return;
+    loadSample();
+  };
+  const autoloaded = useRef(false);
+
   // The 3D view only renders while it is on screen.
   useEffect(() => {
     if (!viewerRef.current) return;
-    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
+    const observer = new IntersectionObserver(([entry]) => {
+      setInView(entry.isIntersecting);
+      if (entry.isIntersecting && !autoloaded.current) {
+        autoloaded.current = true;
+        autoload.current?.();
+      }
+    });
     observer.observe(viewerRef.current);
     return () => observer.disconnect();
   }, []);
@@ -251,25 +306,32 @@ export default function Demo() {
           loadFile(e.dataTransfer.files[0]);
         }}
       >
-        {placements.length > 0 ? (
+        {model === "exporting" ? (
+          <div className="dropzone">
+            <div className="spinner" role="status" aria-label="Exporting the 3D model" />
+          </div>
+        ) : placements.length > 0 ? (
           <BoardView
             placements={placements}
             states={states}
             hover={hover}
             scanning={phase === "sourcing"}
-            art={name === SAMPLE_NAME ? SAMPLE_ART : undefined}
+            art={name === SAMPLE_NAME ? SAMPLE_ART : uploadArt}
             paused={!inView}
           />
         ) : (
           <div className="dropzone">
             <p className="display-s">Drop a board</p>
             <p className="label dim">
-              KiCad placement file (*-pos.csv) or a zip that contains one
+              KiCad board (.kicad_pcb), placement file (*-pos.csv), or a zip of the project or the Gerbers
             </p>
           </div>
         )}
         <div className="viewer-top label">
-          <span>{name || "No board loaded"}</span>
+          <span>
+            {name || "No board loaded"}
+            {model === "failed" && <span className="dim"> · no 3D model, showing boxes</span>}
+          </span>
           <span>
             {placements.length > 0 &&
               `${sourcedLines.length} / ${lines.length} lines sourced · ${placements.length} parts`}
@@ -304,7 +366,7 @@ export default function Demo() {
           <input
             ref={fileRef}
             type="file"
-            accept=".csv,.zip"
+            accept=".csv,.zip,.kicad_pcb"
             hidden
             onChange={(e) => {
               loadFile(e.target.files?.[0]);
