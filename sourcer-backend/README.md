@@ -147,7 +147,7 @@ Generic lines (`kind` generic: a value and a package such as "100nF 0402 X7R 16V
 ## Failures, resume, lost rows
 
 - A query that fails with something that may pass (no matching message, connection reset, timeout, HTTP 5xx and 429, the rate-limit refusal) is tried again, 4 tries in all (`SOURCER_MAX_ATTEMPTS`, at least 3), after a pause of 5, 10, 20 ... seconds, on another key when one is free. A re-sent query may be charged twice.
-- A stage that still fails fails only its batch's lines for that stage. The shard runs everything that can still run on what exists and ends `failed` with the failed stages listed, so the run ends `partial` with as much data as possible. A line that ends without a verdict gets a `NO_DATA` one.
+- A stage that still fails fails only its batch's lines for that stage. The shard runs everything that can still run on what exists and ends `done` with the failed stages listed in its error. Batches run in parallel: identification (prelim) of every line first, then offers, then alternatives. Runs can be cancelled with `cancel_run` (status `cancelled`); the worker claims the newest queued run first, runs `SOURCER_MAX_CONCURRENT_RUNS` (2) at once and cancels queued runs older than `SOURCER_QUEUE_TTL_S` (1800 s). A line that ends without a verdict gets a `NO_DATA` one.
 - A raw-offers stage that stops because one of its two branches (search, fetch) had nothing to read is run again one branch at a time, so a line is not left without offers because the other branch was empty.
 - When the worker starts, runs left in status `running` by a previous worker process are run again with their stored shards; finished stage queries with identical SQL are reused, so only the rest is run and charged.
 - The server notes of every query are read. If per-row searches were skipped, extraction failed on a tenth or more of the rows, or the 2,000-row limit of the LLM functions was hit, the stage is run again for the halves of the batch (down to single lines); what is still lost is written into the query notes.
@@ -156,7 +156,7 @@ Generic lines (`kind` generic: a value and a package such as "100nF 0402 X7R 16V
 
 - `KEENABLE_API_KEYS` (or `KEENABLE_KEYS_FILE`) holds the keys. Each key gets one shard: the BOM lines are split across the keys and every shard runs the whole chain for its lines in its own thread.
 - Keys are named by label only: `k0`, `k1`, ... in load order. The label appears in the `shard` and `query` tables and in the run document. A key is never logged, stored in the database or sent to SpacetimeDB.
-- Limits apply per key: `KEENABLE_MAX_PARALLEL_PER_KEY` queries at once (default 2) and at least `KEENABLE_MIN_START_GAP_S` seconds between two query starts on one key (default 3). More keys means more parallelism, not a higher limit per key.
+- Limits apply per key: `KEENABLE_MAX_PARALLEL_PER_KEY` queries at once (default 8) and at least `KEENABLE_MIN_START_GAP_S` seconds between two query starts on one key (default 0.5; with 5 keys about 10 starts per second in total). More keys means more parallelism, not a higher limit per key.
 - Result sets are readable from any key, so a shard may read another shard's output (the transit table and merges rely on this).
 
 ## Cost

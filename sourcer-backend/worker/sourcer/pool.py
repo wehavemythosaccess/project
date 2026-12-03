@@ -14,13 +14,13 @@ from .keys import KeyRef
 class KeyPool:
     def __init__(self, keys: list[KeyRef], max_parallel_per_key: int | None = None):
         if max_parallel_per_key is None:
-            max_parallel_per_key = int(os.environ.get("KEENABLE_MAX_PARALLEL_PER_KEY", "2"))
+            max_parallel_per_key = int(os.environ.get("KEENABLE_MAX_PARALLEL_PER_KEY", "8"))
         if max_parallel_per_key < 1:
             raise ValueError("max_parallel_per_key must be >= 1")
         timeout = int(os.environ.get("KEENABLE_TIMEOUT_S", "600"))
         self.labels: list[str] = [k.label for k in keys]
         self._clients = {k.label: KeenableClient(k, timeout_s=timeout) for k in keys}
-        self._gap = float(os.environ.get("KEENABLE_MIN_START_GAP_S", "3"))
+        self._gap = float(os.environ.get("KEENABLE_MIN_START_GAP_S", "0.5"))
         self._gap_lock = threading.Lock()
         self._next_start = {k.label: 0.0 for k in keys}
         self._slots = {k.label: threading.BoundedSemaphore(max_parallel_per_key) for k in keys}

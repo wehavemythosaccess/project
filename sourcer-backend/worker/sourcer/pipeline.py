@@ -159,10 +159,40 @@ class _Shard:
         self.run_id, self.label, self.lines = run_id, label, lines
         self.key_label, self.pool, self.stdb, self.cfg, self.stop = key_label, pool, stdb, cfg, stop
         self.line_ids = [x["line_id"] for x in lines]
-        self.ids: dict[str, str] = {"anchor": cfg.anchor_result_set}    # logical name -> result set id
+        self._base_ids: dict[str, str] = {"anchor": cfg.anchor_result_set}    # logical name -> result set id
+        self._local = threading.local()       # per-batch ids of the batch threads (see ids)
         self._writers: dict[str, RunWriter] = {}
         self._prior: list[dict] = []          # query rows of an earlier attempt at this shard (resume)
         self.failures: list[str] = []         # stages that failed for good, as text
+
+    @property
+    def ids(self) -> dict[str, str]:
+        """Logical name -> result set id: the batch's own dict inside a batch thread, else the shard's."""
+        return getattr(self._local, "ids", None) or self._base_ids
+
+    def _in_batches(self, fn, items: list[tuple]) -> list:
+        """Run fn(*item) for every item in its own thread (one batch each; the key slots bound the parallelism),
+        each with its own copy of the ids. Returns the results in order."""
+        out: list = [None] * len(items)
+
+        def target(i: int, item: tuple, ids: dict[str, str]) -> None:
+            self._local.ids = ids
+            try:
+                out[i] = fn(*item)
+            except Exception as e:             # noqa: BLE001 - a batch must not take the others down
+                log.exception("run=%s shard=%s batch thread crashed", self.run_id, self.label)
+                self.note_failure(item[1], "batch", f"{type(e).__name__}: {e}")
+            finally:
+                self._local.ids = None
+
+        threads = [threading.Thread(target=target, args=(i, item, dict(ids)), daemon=True,
+                                    name=f"shard-{self.label}-b{item[1]}")
+                   for i, (item, ids) in enumerate(items)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return out
 
     # -- the chain
     def chain(self) -> list[str]:
@@ -183,17 +213,15 @@ class _Shard:
         # before any supplier offer is looked up, and offers arrive batch by batch: 1. S1A, S1, S2 / S1G, S2G of every
         # batch, 2. offers and verdicts (S3R, S3, S4, broker branch) per batch, 3. alternatives per batch. The result
         # set ids of a batch are kept between the phases (ids is shared by name).
-        states: list[dict | None] = []
-        for b, chunk in enumerate(batches, start=1):
-            ids["seed"] = seed_all
-            states.append(self._phase(self.batch_prelim, b, chunk, seed_all, len(batches) > 1))
+        many = len(batches) > 1
+        base = dict(ids)
+        states = self._in_batches(self._phase, [((self.batch_prelim, b, chunk, seed_all, many), base)
+                                                for b, chunk in enumerate(batches, start=1)])
         for phase in (self.batch_offers, self.batch_alternatives):
-            for b, st in enumerate(states, start=1):
-                if st is None:
-                    continue
-                ids.update(st["ids"])
-                st = self._phase(phase, b, st)
-                states[b - 1] = st
+            states = self._in_batches(self._phase, [((phase, b, st), st["ids"]) if st else ((None, b, None), base)
+                                                    for b, st in enumerate(states, start=1)])
+        if self.stop.is_set():
+            raise StageFailed(STOPPED)
 
         # refresh the offers behind the best answers of every line. The picks are not a query of their own: S8R and
         # S8 take them as a subquery over the merged offer and verdict sets (unions written into the SQL).
@@ -207,6 +235,8 @@ class _Shard:
     def _phase(self, fn, b: int, *args) -> dict | None:
         """Run one phase of one batch; returns its state (with a snapshot of the ids) or None when the batch has
         nothing more to run. A failed stage fails only this batch's later phases."""
+        if fn is None or self.stop.is_set():
+            return None
         try:
             st = fn(b, *args)
         except StageFailed as e:
