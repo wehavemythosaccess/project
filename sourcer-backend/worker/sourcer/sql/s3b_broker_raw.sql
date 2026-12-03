@@ -1,4 +1,5 @@
--- S3BR broker and marketplace offers for the originals of {{candidates}} whose line has a verdict of
+-- S3BR broker and marketplace offers for the originals and the generic matches (role 'original', 'generic_match') of
+-- {{candidates}} whose line has a verdict of
 -- UNAVAILABLE, NO_PRICE or NO_DATA in {{verdict}}. Output columns are those of s3_offers_raw.sql, so
 -- s3_offers_norm.sql reads both.
 -- Branch A (src 'broker_search'): one WEB_SEARCH row per (line, phrase); page kept only if the normalised
@@ -98,7 +99,7 @@ FROM (
         FROM (
           SELECT DISTINCT line_id, search_mpn, role
           FROM {{candidates}}
-          WHERE role = 'original'
+          WHERE role IN ('original', 'generic_match')
             AND line_id IN (
               SELECT line_id
               FROM {{verdict}}
@@ -145,7 +146,7 @@ FROM (
         FROM (
           SELECT DISTINCT line_id, search_mpn, role
           FROM {{candidates}}
-          WHERE role = 'original'
+          WHERE role IN ('original', 'generic_match')
             AND line_id IN (
               SELECT line_id
               FROM {{verdict}}

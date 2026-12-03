@@ -2,6 +2,7 @@
 -- {{generic_raw}} (S1G output). Output has the candidates shape of S2 / S6C, so s3_offers_raw.sql can price it:
 --   line_id BIGINT, mpn = spec text, search_mpn = chosen part number, role = 'generic_match',
 --   drop_in = 'unverified', qty_per_board BIGINT, maker, package (package token of the spec, NULL if none),
+--   typed NULL pins, body_mm, lifecycle and lifecycle_any (the columns of S2 that a generic line has no data for),
 --   plus extras: function (kind), descr, params, unit_price_usd, currency, in_stock_n, match_level, src, url,
 --   n_pages, tag_basis.
 -- A product is kept when it has a part number (with a digit) and its own text (descr, params, part number)
@@ -18,6 +19,10 @@ SELECT
   CAST(qty_per_board AS BIGINT) AS qty_per_board,
   CAST(maker AS VARCHAR) AS maker,
   CAST(nullif(pkg, '') AS VARCHAR) AS package,
+  CAST(NULL AS INTEGER) AS pins,
+  CAST(NULL AS VARCHAR) AS body_mm,
+  CAST(NULL AS VARCHAR) AS lifecycle,
+  CAST(NULL AS VARCHAR) AS lifecycle_any,
   CAST(kind AS VARCHAR) AS "function",
   CAST(descr AS VARCHAR) AS descr,
   CAST(params AS VARCHAR) AS params,

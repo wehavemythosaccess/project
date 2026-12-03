@@ -36,6 +36,8 @@ STAGES: dict[str, Stage] = {
         _s("S1A", "s1a_prelim_pages.sql", ["seed"]),
         _s("S1", "s1_prelim.sql", ["s1a"], "prelim", "line_id"),
         _s("S2", "s2_candidates.sql", ["seed", "prelim"]),
+        _s("S1G", "s1g_generic_raw.sql", ["generic"]),
+        _s("S2G", "s2g_generic_candidates.sql", ["generic", "generic_raw"]),
         _s("S3R", "s3_offers_raw.sql", ["candidates"]),
         _s("S3", "s3_offers_norm.sql", ["offers_raw", "candidates", "transit"], "offer", _OFFER_ORDER),
         _s("S4", "s4_verdict.sql", ["offers", "seed"], "verdict", _VERDICT_ORDER),

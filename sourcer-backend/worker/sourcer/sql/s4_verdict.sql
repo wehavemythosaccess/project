@@ -1,4 +1,7 @@
 -- S4 / S6V verdict per (line_id, search_mpn, role) in pure SQL over normalised offers {{offers}}.
+-- For role 'generic_match' (a generic line has up to SOURCER_MAX_GENERIC chosen part numbers under one line_id) only
+-- the best part number's row is kept per line (OK, PRICE_CRAZY, NO_PRICE, UNAVAILABLE, NO_DATA in that order, then
+-- the lowest extended price), so the line has one verdict; its offers of all chosen part numbers stay.
 -- authorised = seller_class in ('standard', 'standard_via_aggregator'). Reference price from the seed {{seed}}
 -- (ref_price_usd, NULL for some lines), else median authorised USD unit price at need, else median of all USD quotes.
 -- Verdict, in this order: NO_DATA (no offer with stock or price) / UNAVAILABLE (no single authorised offer with
@@ -74,6 +77,20 @@ r AS (
   SELECT line_id, TRY_CAST(ref_price_usd AS DOUBLE) AS ref_price_usd FROM {{seed}}
 )
 SELECT
+  * EXCLUDE (vrank)
+FROM (
+SELECT
+  *,
+  row_number() OVER (
+    PARTITION BY line_id, role
+    ORDER BY
+      CASE verdict WHEN 'OK' THEN 0 WHEN 'PRICE_CRAZY' THEN 1 WHEN 'NO_PRICE' THEN 2 WHEN 'UNAVAILABLE' THEN 3 ELSE 4 END,
+      best_auth_ext_usd ASC NULLS LAST,
+      n_offers DESC,
+      search_mpn
+  ) AS vrank
+FROM (
+SELECT
   a.line_id,
   a.role,
   a.search_mpn AS mpn,
@@ -116,4 +133,7 @@ SELECT
 FROM agg AS a
 LEFT JOIN auth_stock AS s ON s.line_id = a.line_id AND s.search_mpn = a.search_mpn AND s.role = a.role
 LEFT JOIN r ON r.line_id = a.line_id
-ORDER BY a.line_id, a.role, a.search_mpn
+)
+)
+WHERE role <> 'generic_match' OR vrank = 1
+ORDER BY line_id, role, search_mpn
