@@ -4,17 +4,14 @@ import { Edges, Html, OrbitControls, useGLTF, useTexture } from "@react-three/dr
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import {
-  AdditiveBlending,
   BackSide,
   Box3,
-  BoxGeometry,
   Color,
   EdgesGeometry,
   LineBasicMaterial,
   LineSegments,
   type Material,
   Mesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   type Object3D,
   PMREMGenerator,
@@ -43,18 +40,20 @@ export interface BoardArt {
 }
 
 const BOARD_THICKNESS = 1.6;
+/** Part geometry may reach this far past the board's outline before it counts as stray, in m. */
+const STRAY_MARGIN = 0.025;
 const GLOW = new Color("#7fe3d6");
 const SOLID = new Color("#e8efed");
-/** Seconds a part takes to materialise once its BOM line is found. */
-const ARRIVE = 1.1;
+/** Seconds a part takes to fade in once its BOM line is found. */
+const ARRIVE = 0.6;
+/** How far a part settles while it fades in, in mm. */
+const SETTLE = 1.5;
 /** Delay between parts of the same line, so a line cascades across the board. */
 const STAGGER = 0.025;
-/** Only the first parts of a line get a light column, to keep the view readable. */
-const MAX_BEAMS = 8;
 /** Seconds between two parts of the KiCad model arriving: they stream in one at a time. */
 const QUEUE_GAP = 0.035;
 
-type Materials = Record<PartState | "hover", Material> & { beam: Material };
+type Materials = Record<Exclude<PartState, "pending"> | "hover", Material>;
 
 function Part({
   placement,
@@ -72,7 +71,6 @@ function Part({
   materials: Materials;
 }) {
   const mesh = useRef<Mesh>(null);
-  const beam = useRef<Mesh>(null);
   const previous = useRef(state);
   const arriving = useRef<number | null>(null);
   const [l, w, h] = sizeOf(placement);
@@ -80,12 +78,7 @@ function Part({
   const rest = (side * (BOARD_THICKNESS + h)) / 2;
   const own = useMemo(
     () =>
-      new MeshStandardMaterial({
-        color: GLOW,
-        emissive: GLOW,
-        transparent: true,
-        toneMapped: false,
-      }),
+      new MeshStandardMaterial({ color: SOLID, roughness: 0.35, metalness: 0.2, transparent: true }),
     [],
   );
 
@@ -99,32 +92,21 @@ function Part({
 
     const start = arriving.current;
     const t = start === null ? 1 : (clock.elapsedTime - start) / ARRIVE;
-    if (start !== null && t < 0) {
-      m.material = materials.pending;
-      return;
-    }
+    // Not found yet: the part is simply not there.
+    m.visible = state !== "pending" && !(start !== null && t < 0);
+    if (!m.visible) return;
     if (t >= 1) {
       arriving.current = null;
       m.position.y = rest;
-      m.scale.set(1, 1, 1);
-      m.material = hovered ? materials.hover : materials[state];
-      if (beam.current) beam.current.visible = false;
+      m.material = hovered ? materials.hover : materials[state as Exclude<PartState, "pending">];
       return;
     }
 
-    // Materialise: drop in from above as a stretched glowing ghost, settle solid.
-    const eased = 1 - Math.pow(1 - t, 4);
-    const left = 1 - eased;
-    own.color.lerpColors(GLOW, SOLID, eased);
-    own.emissiveIntensity = 3.5 * left;
-    own.opacity = 0.25 + 0.75 * eased;
+    // Arriving: fade in and settle the last millimetre or two into place.
+    const eased = 1 - Math.pow(1 - t, 3);
+    own.opacity = eased;
     m.material = own;
-    m.position.y = rest + side * left * 12;
-    m.scale.set(1 + left * 0.8, 1 + left * 5, 1 + left * 0.8);
-    if (beam.current) {
-      beam.current.visible = true;
-      beam.current.scale.set(left, 1, left);
-    }
+    m.position.y = rest + side * (1 - eased) * SETTLE;
   });
 
   return (
@@ -133,15 +115,10 @@ function Part({
         ref={mesh}
         position={[0, rest, 0]}
         rotation={[0, (placement.rot * Math.PI) / 180, 0]}
-        material={materials.pending}
+        visible={false}
       >
         <boxGeometry args={[l, h, w]} />
       </mesh>
-      {order < MAX_BEAMS && (
-        <mesh ref={beam} position={[0, side * 22, 0]} material={materials.beam} visible={false}>
-          <boxGeometry args={[0.35, 44, 0.35]} />
-        </mesh>
-      )}
     </group>
   );
 }
@@ -188,7 +165,6 @@ interface ModelPart {
   side: 1 | -1;
   /** Per-part copies of the part's materials, so emissive and opacity can animate per part. */
   meshes: { mesh: Mesh; own: MeshStandardMaterial[] }[];
-  beam?: Mesh;
   lineId: string;
   order: number;
   previous: PartState;
@@ -200,14 +176,10 @@ interface ModelPart {
 const NO_EMISSIVE = new Color(0, 0, 0);
 const LATE = new Color("#ff5a36");
 
-function setLook(part: ModelPart, look: string, ghost: Material) {
+function setLook(part: ModelPart, look: string) {
   if (part.shown === look) return;
   part.shown = look;
   for (const { mesh, own } of part.meshes) {
-    if (look === "pending") {
-      mesh.material = ghost;
-      continue;
-    }
     mesh.material = own.length === 1 ? own[0] : own;
     for (const m of own) {
       const hover = look === "hover";
@@ -251,6 +223,10 @@ function ModelBoard({
     const parts: ModelPart[] = [];
     let offset = new Vector3();
     const root = scene.children.length === 1 && !scene.children[0].name ? scene.children[0] : scene;
+    // Stock KiCad models sometimes carry stray geometry far off the part (a mis-scaled pin-1
+    // disc, huge flat planes). Anything that leaves the board's own space is hidden.
+    const boardObj = root.children.find((o) => o.name === "Board");
+    const space = boardObj ? new Box3().setFromObject(boardObj).expandByScalar(STRAY_MARGIN) : null;
     for (const obj of [...root.children]) {
       if (obj.name === "Board") {
         offset = new Box3().setFromObject(obj).getCenter(new Vector3()).negate();
@@ -274,6 +250,10 @@ function ModelBoard({
       const meshes: ModelPart["meshes"] = [];
       obj.traverse((o) => {
         if (!(o instanceof Mesh)) return;
+        if (space && !space.containsBox(new Box3().setFromObject(o))) {
+          o.visible = false;
+          return;
+        }
         const list = (Array.isArray(o.material) ? o.material : [o.material]) as MeshStandardMaterial[];
         const own = list.map((m) => {
           const c = m.clone();
@@ -300,20 +280,6 @@ function ModelBoard({
     return { scene, parts, offset, missing };
   }, [gltf, placements, order]);
 
-  // Light columns live in the scene's metre space, next to their part.
-  useEffect(() => {
-    const beams: Mesh[] = [];
-    for (const part of parts) {
-      const beam = new Mesh(BEAM, materials.beam);
-      beam.position.copy(part.rest).setY(part.rest.y + part.side * 0.022);
-      beam.visible = false;
-      part.obj.parent?.add(beam);
-      part.beam = beam;
-      beams.push(beam);
-    }
-    return () => beams.forEach((b) => b.removeFromParent());
-  }, [parts, materials]);
-
   // When the next part may start arriving. Parts queue up in the order their lines are found.
   const queue = useRef(0);
   useFrame(({ clock }) => {
@@ -327,37 +293,26 @@ function ModelBoard({
       part.previous = state;
 
       const t = part.arriving === null ? 1 : (now - part.arriving) / ARRIVE;
-      if (t < 0) {
-        setLook(part, "pending", materials.pending);
-        continue;
-      }
+      // Not found yet: the part is simply not there.
+      part.obj.visible = state !== "pending" && t >= 0;
+      if (!part.obj.visible) continue;
       if (t >= 1) {
         part.arriving = null;
         part.obj.position.copy(part.rest);
-        part.obj.scale.set(1, 1, 1);
-        setLook(part, state === "pending" ? "pending" : hover === part.lineId ? "hover" : state, materials.pending);
-        if (part.beam) part.beam.visible = false;
+        setLook(part, hover === part.lineId ? "hover" : state);
         continue;
       }
 
-      // Materialise: drop in from above as a stretched glowing ghost, settle in true colour.
-      const eased = 1 - Math.pow(1 - t, 4);
-      const left = 1 - eased;
-      setLook(part, "arriving", materials.pending);
+      // Arriving: fade in and settle the last millimetre or two into place (scene is in metres).
+      const eased = 1 - Math.pow(1 - t, 3);
+      setLook(part, "arriving");
       for (const { own } of part.meshes) {
         for (const m of own) {
-          m.emissive.copy(GLOW);
-          m.emissiveIntensity = 3.5 * left;
           m.transparent = true;
-          m.opacity = (0.25 + 0.75 * eased) * m.userData.opacity;
+          m.opacity = eased * m.userData.opacity;
         }
       }
-      part.obj.position.copy(part.rest).setY(part.rest.y + part.side * left * 0.012);
-      part.obj.scale.set(1 + left * 0.8, 1 + left * 5, 1 + left * 0.8);
-      if (part.beam) {
-        part.beam.visible = true;
-        part.beam.scale.set(left, 1, left);
-      }
+      part.obj.position.copy(part.rest).setY(part.rest.y + part.side * (1 - eased) * SETTLE * 0.001);
     }
   });
 
@@ -370,8 +325,6 @@ function ModelBoard({
     </>
   );
 }
-
-const BEAM = new BoxGeometry(0.00035, 0.044, 0.00035);
 
 /** Reflections for the metal and plastic of the real part models. */
 function RoomLight() {
@@ -405,12 +358,6 @@ export default function BoardView({
 }) {
   const materials = useMemo<Materials>(
     () => ({
-      pending: new MeshBasicMaterial({
-        color: GLOW,
-        wireframe: true,
-        transparent: true,
-        opacity: 0.22,
-      }),
       sourced: new MeshStandardMaterial({ color: SOLID, roughness: 0.35, metalness: 0.2 }),
       late: new MeshStandardMaterial({
         color: "#ff5a36",
@@ -421,14 +368,6 @@ export default function BoardView({
         color: "#ffffff",
         emissive: GLOW,
         emissiveIntensity: 1.6,
-        toneMapped: false,
-      }),
-      beam: new MeshBasicMaterial({
-        color: GLOW,
-        transparent: true,
-        opacity: 0.55,
-        blending: AdditiveBlending,
-        depthWrite: false,
         toneMapped: false,
       }),
     }),
