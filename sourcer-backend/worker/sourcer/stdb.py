@@ -181,14 +181,40 @@ class RunQueue:
         self.s = stdb
 
     def queued_runs(self):
+        """Queued runs, newest first (a stale queue must not keep a fresh upload waiting)."""
         rows = self.s.sql("SELECT * FROM run WHERE status = 'queued'")
+        return sorted(rows, key=lambda r: int(r.get("created_at") or 0), reverse=True)
+
+    def status_of(self, run_id):
+        rows = self.s.sql(f"SELECT status FROM run WHERE run_id = {_lit(run_id)}")
+        return rows[0].get("status") if rows else None
+
+    def close(self, run_id, note):
+        """Cancel a queued or running run (module close_run): status cancelled, unfinished shards failed."""
+        self.s.call("close_run", {"run_id": run_id, "note": note})
+
+    def running_runs(self):
+        """Runs left in status running (by a worker process that has stopped; call at start-up only)."""
+        rows = self.s.sql("SELECT * FROM run WHERE status = 'running'")
         return sorted(rows, key=lambda r: str(r.get("created_at", "")))
+
+    def shards_of(self, run_id):
+        """Shard specs of a run as stored: label, key_label, line_ids and the shard's status."""
+        rows = self.s.sql(f"SELECT * FROM shard WHERE run_id = {_lit(run_id)}")
+        return sorted(({"label": r["label"], "key_label": r["key_label"], "line_ids": list(r.get("line_ids") or []),
+                        "status": r.get("status")} for r in rows), key=lambda r: (len(r["label"]), r["label"]))
 
     def request_lines(self, run_id):
         rows = self.s.sql(f"SELECT * FROM run_request_line WHERE run_id = {_lit(run_id)}")
         keep = ("line_id", "mpn", "qty_per_board", "description", "ref_price_usd", "kind")
         out = [{k: r.get(k) for k in keep} for r in rows]
         return sorted(out, key=lambda r: (r["line_id"] is None, r["line_id"] or 0))
+
+    def seeded_lines(self, run_id):
+        """The BOM lines as seeded (bom_line), for a run that has no request lines (created by the CLI)."""
+        rows = self.s.sql(f"SELECT * FROM bom_line WHERE run_id = {_lit(run_id)}")
+        keep = ("line_id", "mpn", "qty_per_board", "description", "ref_price_usd", "kind")
+        return sorted(({k: r.get(k) for k in keep} for r in rows), key=lambda r: r["line_id"] or 0)
 
     def claim(self, run_id, worker_id, shards):
         """Claim a queued run. False if the module refuses (already claimed / not queued)."""
@@ -223,7 +249,7 @@ class RunWriter:
     # reducers that take the stage as an argument
     STAGE_ARG = ("ingest_offers", "ingest_verdicts")
     # announced with begin(), closed with done(); no rows
-    INTERMEDIATE = ("S1A", "S2", "S3R", "S3BR", "S5S", "S5P", "S5X", "S6C", "S6R", "S8R", "T0")
+    INTERMEDIATE = ("S1A", "S2", "S1G", "S2G", "S3R", "S3RA", "S3RB", "S3BR", "S3BRA", "S3BRB", "S5S", "S5P", "S5X", "S6C", "S6R", "S6RA", "S6RB", "S8R", "T0")
 
     def __init__(self, stdb, run_id, shard, key_label):
         self.s, self.run_id, self.shard, self.key_label = stdb, run_id, shard, key_label

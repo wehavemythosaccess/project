@@ -70,6 +70,7 @@ FROM (
       recursive := true
     )
   FROM (
+    -- BRANCH-A-START
     -- Branch A: fan-out search
     SELECT
       CAST(line_id AS BIGINT) AS line_id,
@@ -107,6 +108,7 @@ FROM (
     WHERE contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9.]', '', 'g'), mkey)
        OR contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), replace(mkey, '.', ''))
     UNION ALL
+    -- BRANCH-B-START
     -- Branch B: DigiKey two-hop
     SELECT
       CAST(line_id AS BIGINT) AS line_id,
@@ -124,7 +126,14 @@ FROM (
         mkey,
         UNNEST(WEB_FETCH(detail_url), recursive := true)
       FROM (
-        SELECT line_id, search_mpn, role, mkey, detail_url
+        -- guard row (line_id -1): a per-row WEB_FETCH over zero rows is an error, so the input always has one
+        -- row; the guard's page is dropped by the WHERE below, after the fetch and before the extraction
+        SELECT
+          CAST(line_id AS BIGINT) AS line_id,
+          CAST(search_mpn AS VARCHAR) AS search_mpn,
+          CAST(role AS VARCHAR) AS role,
+          CAST(mkey AS VARCHAR) AS mkey,
+          CAST(detail_url AS VARCHAR) AS detail_url
         FROM (
           SELECT
             *,
@@ -168,8 +177,18 @@ FROM (
           )
         )
         WHERE rn <= 4
+        UNION ALL
+        SELECT
+          CAST(-1 AS BIGINT) AS line_id,
+          CAST('' AS VARCHAR) AS search_mpn,
+          CAST('' AS VARCHAR) AS role,
+          CAST('' AS VARCHAR) AS mkey,
+          CAST('https://example.com/' AS VARCHAR) AS detail_url
+        FROM (SELECT 1 AS x FROM {{candidates}} LIMIT 1)
       )
     )
+    WHERE line_id >= 0
+    -- BRANCH-B-END
   )
 )
 WHERE contains(regexp_replace(upper(offer_mpn), '[^A-Z0-9.]', '', 'g'), mkey)

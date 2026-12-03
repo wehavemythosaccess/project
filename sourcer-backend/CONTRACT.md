@@ -13,7 +13,11 @@ frontend ──request_run──▶ SpacetimeDB module (module/) ◀──subscr
                          Keenable SELECT (select.keenable.ai/mcp), N API keys
 ```
 
-A stage whose template file does not exist is skipped with a warning (and so are the stages that read its output). A run that was interrupted or failed can be resumed with `python -m sourcer run --bom FILE --run-id ID` (same BOM, same keys, same `SOURCER_MAX_SHARDS`): `create_run` accepts the existing run, and a stage query that finished earlier with identical SQL is not run again, its result set id is reused. Queries that read rows back (`XV`, `XC`) are run again. Result set paging: every page is a charged query, so `fetch_all(result_set_id, order_by, page, total_rows)` stops at `total_rows` and keeps the page size that worked last. A SEM_* stage whose input is empty makes the server answer "produced 0 rows"; for `S6R` the worker treats that as "no offers for the alternatives" and skips `S6` and `S6V`.
+A stage whose template file does not exist is skipped with a warning (and so are the stages that read its output). A run that was interrupted or failed can be resumed with `python -m sourcer run --bom FILE --run-id ID` (same BOM, same keys, same `SOURCER_MAX_SHARDS`): `create_run` accepts the existing run, and a stage query that finished earlier with identical SQL is not run again, its result set id is reused. Queries that read rows back (`XV`, only when a verdict stage was reused) are run again. Resume by the service: when `serve` starts, every run still in status `running` (its worker process is gone, for example after a deploy) is run again with the shards stored for it, the lines from `run_request_line` (or from `bom_line` for a run made by the CLI); shards that are `done` are skipped, `failed` ones are run again (their failed stages are tried again), and finished stage queries are reused as above. A run whose lines or shards cannot be read is finished as `partial`. No module change is involved.
+
+Failures: a query is tried up to `SOURCER_MAX_ATTEMPTS` times (default 4, at least 3). Retried: a response without a matching message, connection reset or timeout, HTTP 429 and 5xx, an error result that names a transient condition, and the rate-limit refusal (HTTP 200, `isError`, text with "reached the rate limit"). The pause between tries is 5, 10, 20 ... seconds (20, 40, 80 ... after a rate limit), at most 90, with a random spread; when another key has a free slot the next try goes to that key after 2 seconds instead. A re-sent query may be charged twice. A stage that still fails fails only the lines of its batch for that stage (`fail_query` marks their `line_stage`); the shard goes on with every stage that can still run on what exists (broker stage failed: verdict, alternatives and re-read run on the standard offers; prelim failed: candidates are the BOM part numbers and no alternatives are searched), and is finished as `done` with the list of failed stages in its error (its lines without a verdict get `NO_DATA`). The batches of a shard run in parallel, in phases: identification (`S1A`, `S1`, `S2`, `S1G`, `S2G`) of every batch first, then offers and verdicts, then alternatives. The raw-offers templates (`s3_offers_raw.sql`, `s3b_broker_raw.sql`) have two branches (search, fetch); the server runs each branch as a pass of its own and stops with "produced 0 rows" when one of them has no input. A raw stage that fails that way is run again one branch at a time (stages `S3RA`, `S3RB`, `S3BRA`, `S3BRB`, `S6RA`, `S6RB`: the same template with one branch cut out at its `BRANCH-x-START` / `BRANCH-x-END` markers, `stages.single_branch`), each of which may be empty, and the non-empty results are used as their union; if nothing is left, the stages that read them are skipped and the lines end with `NO_DATA`. Every line ends with a verdict: a line with no `S4` verdict row when its shard finishes gets a `NO_DATA` one, written without a Keenable query (query stage `S4`, batch 9000000, cost 0, the reason in the query notes).
+
+Silent losses: the server notes of every query are read. A stage that searches, fetches or extracts per row (`S1A`, `S1G`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R`, `S8R`) whose notes report skipped per-row searches, extraction failures on at least 10 percent of the rows (and at least 2), or the 2,000-row limit of the LLM functions is run again for the two halves of its lines, every input restricted to the half, and this is repeated down to single lines; the halves' result sets are used as their union (batch numbers `batch + 100000 * (c - 1)`, `c` the binary path 2, 3, 4 ... 7). If a half fails for good the first result stands. What was dropped is added to the query notes as a note starting `sourcer: dropped:` (also for a single line and for skipped per-row fetches, which are mostly dead URLs and are not run again). Result set paging: every page is a charged query, so `fetch_all(result_set_id, order_by, page, total_rows)` stops at `total_rows` and keeps the page size that worked last. A SEM_* stage whose input is empty makes the server answer "produced 0 rows"; for `S6R` the worker treats that as "no offers for the alternatives" and skips `S6` and `S6V`.
 
 No tests are written for this service. Python is stdlib only (3.11+). No secrets in the
 repo: keys and tokens come from the environment.
@@ -39,15 +43,19 @@ for `keenable.py`; delete it when `keenable.py` exists.
 |---|---|---|
 | `KEENABLE_API_KEYS` | comma-separated keys | – |
 | `KEENABLE_KEYS_FILE` | file with one key per line (used if the variable above is unset) | – |
-| `KEENABLE_MAX_PARALLEL_PER_KEY` | queries at once per key | `2` |
-| `KEENABLE_MIN_START_GAP_S` | seconds between two query starts on one key | `3` |
+| `KEENABLE_MAX_PARALLEL_PER_KEY` | queries at once per key | `8` |
+| `KEENABLE_MIN_START_GAP_S` | seconds between two query starts on one key (5 keys: about 10 starts per second) | `0.5` |
 | `KEENABLE_TIMEOUT_S` | client timeout per query (an abandoned query is still charged) | `600` |
 | `STDB_URL` | SpacetimeDB base URL | `http://127.0.0.1:3000` |
 | `STDB_DB` | database name | `sourcer` |
 | `STDB_TOKEN` | bearer token of the worker identity | – |
 | `SOURCER_BUILD_QTY` | boards to build (need = qty_per_board × this) | `10` |
 | `SOURCER_DESTINATION` | ISO country of delivery | `FI` |
-| `SOURCER_BATCH_LINES` | BOM lines per batch query | `15` |
+| `SOURCER_BATCH_LINES` | BOM lines per batch query (a batch of 15 can bring `S5P` close to the 2,000-row limit of the LLM functions) | `5` |
+| `SOURCER_MAX_CONCURRENT_RUNS` | runs worked on at once; the newest queued run is claimed first | `2` |
+| `SOURCER_QUEUE_TTL_S` | queued runs older than this are cancelled (note `expired in queue`) | `1800` |
+| `SOURCER_MAX_GENERIC` | part numbers chosen per generic line (`S2G`) | `3` |
+| `SOURCER_MAX_ATTEMPTS` | tries per query, first try included (at least 3) | `4` |
 | `SOURCER_MAX_SHARDS` | upper bound of shards per run (0: one shard per key) | `0` |
 
 A key is never logged, stored or sent to SpacetimeDB. Keys are referred to by label
@@ -65,6 +73,10 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | `S1A` | `s1a_prelim_pages.sql` | `{{seed}}` | search | – |
 | `S1` | `s1_prelim.sql` | `{{s1a}}` | no | `prelim` |
 | `S2` | `s2_candidates.sql` | `{{seed}}`, `{{prelim}}` | no | – |
+| `XG` | worker helper query (pure SQL) | `{{seed}}` | no | – (builds `{{generic}}`: `line_id`, `spec` = part number cell plus description, `qty_per_board`, for the generic lines of the batch) |
+| `S1G` | `s1g_generic_raw.sql` | `{{generic}}` | search + fetch + LLM | – |
+| `S2G` | `s2g_generic_candidates.sql` | `{{generic}}`, `{{generic_raw}}`, `{{param:max_generic}}` | no | – |
+| `XC` | worker helper query (pure SQL, explicit casts) | S2 and S2G output | no | – (the batch's candidates when it has both kinds of lines) |
 | `S3R` | `s3_offers_raw.sql` | `{{candidates}}` | search + fetch | – |
 | `S3` | `s3_offers_norm.sql` | `{{offers_raw}}`, `{{candidates}}`, `{{transit}}`, `{{param:build_qty}}` | no | `offer` (stage `S3`) |
 | `S4` | `s4_verdict.sql` | `{{offers}}`, `{{seed}}` | no | `verdict` (stage `S4`) |
@@ -78,12 +90,14 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | `S6R` | `s3_offers_raw.sql` again | `{{candidates}}` = S6C output | search + fetch | – |
 | `S6` | `s3_offers_norm.sql` again | S6R output | no | `offer` (stage `S6`) |
 | `S6V` | `s4_verdict.sql` again | S6 output | no | `verdict` (stage `S6V`) |
-| `S8R` | `s8r_refresh_raw.sql` | `{{picks}}` (offers behind each line's best answers; built by the worker's pure-SQL helper query `XP` from the merged offers and verdicts) | fetch | – |
+| `S8R` | `s8r_refresh_raw.sql` | `{{picks}}` (offers behind each line's best answers; a subquery the worker writes into the SQL over the merged offer and verdict sets) | fetch | – |
 | `S8` | `s8_refresh.sql` | `{{picks}}`, `{{refresh_raw}}` (S8R output) | no | `offer_check` |
 | `T0` | `t0_transit.sql` | `{{anchor}}` | no | – (the transit table, once per shard) |
 
-`S1A`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R`, `S8R` are intermediate: their queries are recorded in
+`S1A`, `S1G`, `S2G`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R`, `S8R` are intermediate: their queries are recorded in
 the `query` table (stage name as above) but their rows are not ingested.
+
+Generic lines (`kind` = `generic`) go per batch through `XG`, `S1G` and `S2G` instead of `S1A`, `S1`, `S2` (a batch with only generic lines runs none of those three; a batch without generic lines runs none of the three generic queries and no merge). In a batch with both kinds, `S1A` and `S2` read the seed as a subquery that keeps the `mpn` lines; `XC` unions the two candidate sets. From there a generic line is like any other: its candidates (role `generic_match`, `mpn` = the spec, `search_mpn` = a chosen part number, up to `SOURCER_MAX_GENERIC` per line) are priced by `S3R`/`S3` (an offer is kept only when its offered part number matches the `search_mpn` of its own candidate, so several `search_mpn` under one `line_id` do not mix), `S4` keeps one verdict row per generic line (the best part number's: OK, PRICE_CRAZY, NO_PRICE, UNAVAILABLE, NO_DATA in that order, then the lowest extended price; its `mpn` is that part number) and the offers of all chosen part numbers stay under the line. `S3BR` also searches the `generic_match` candidates of a line whose verdict is UNAVAILABLE, NO_PRICE or NO_DATA, and `S8R`/`S8` re-read the picks as usual. The alternatives branch (`S5S` ... `S6V`) skips generic lines (it selects role `original` and joins the prelim, which a generic line does not have). A generic line has no `prelim` row, so its document line has `identity` null.
 
 Rules every template follows (proven on the live service):
 
@@ -112,9 +126,9 @@ Extra columns are allowed; `mappers.py` keeps them verbatim in `extra_json`.
 `lifecycle` (`ACTIVE` | `NRND` | `LAST_TIME_BUY` | `OBSOLETE` | NULL), `lifecycle_sources`
 LIST<STRUCT(u, raw, ev)>, `n_pages`, `median_usd_unit_price`, `datasheet_url`, `product_url`.
 
-`S2`, `S6C` (candidates) → `line_id`, `mpn` (BOM part), `search_mpn` (what to search and
-match), `role` (`original` | `alternative`), `drop_in` (NULL for originals),
-`qty_per_board`.
+`S2`, `S2G`, `S6C` (candidates) → `line_id`, `mpn` (BOM part; the spec text for a generic line), `search_mpn` (what to search and
+match), `role` (`original` | `alternative` | `generic_match`), `drop_in` (NULL for originals, `unverified` for generic matches),
+`qty_per_board`, and for `S2` / `S2G` `maker`, `package`, `pins`, `body_mm`, `function`, `lifecycle`, `lifecycle_any` (typed NULL pins, body_mm, lifecycle and lifecycle_any for `S2G`).
 
 `S3R`, `S3BR`, `S6R` (raw offers, one row per offer on a page) → `line_id`, `search_mpn`,
 `role`, `src` (`search` | `digikey_fetch` | `broker_search` | `aggregator_fetch`), `url`,
@@ -135,7 +149,7 @@ match), `role` (`original` | `alternative`), `drop_in` (NULL for originals),
 `flags` LIST<VARCHAR> (for example `non_usd`, `placeholder_stock`, `price_zero`,
 `stale_incoming_date`, `variant_suffix`, `aggregator_prose`, `no_evidence`).
 
-`S4`, `S6V` → `line_id`, `role`, `mpn` (= `search_mpn`), `verdict`
+`S4`, `S6V` → `line_id`, `role`, `mpn` (= `search_mpn`; for a generic line the best chosen part number), `verdict`
 (`OK` | `UNAVAILABLE` | `PRICE_CRAZY` | `NO_DATA`), `need_qty`, `total_auth_stock`,
 `best_auth_dist`, `best_auth_mpn`, `best_auth_unit_usd`, `best_auth_ext_usd`,
 `best_auth_url`, `ref_price`, `price_ratio`, `auth_lead_weeks_min`, `max_broker_stock`,
@@ -171,10 +185,12 @@ class SelectResult:
     preview_only: bool; notes: list[str]; duration_ms: int
     degraded: bool; skipped: int   # notes say some searches, fetches or extractions were skipped
     side_result_sets: list[str]    # ids named in notes ("... saved as result set rXXXX")
-class KeenableError(Exception): status: int | None; retryable: bool; message: str
+class KeenableError(Exception): status: int | None; retryable: bool; rate_limited: bool; message: str
+def drops(notes: list[str]) -> Drops    # lost per-row searches / extractions / fetches, the 2,000-row limit (see Failures)
 class KeenableClient:
     def __init__(self, key: KeyRef, timeout_s: int = 400): ...
-    def select(self, sql: str) -> SelectResult    # one MCP session per call; retries 429/503 and one hang
+    def select(self, sql: str) -> SelectResult    # one MCP session per call, one try; raises KeenableError
+    def select_retry(self, sql: str, show_preview=False, attempts=3) -> SelectResult  # tries again on this key (page reads)
     def fetch_all(self, result_set_id: str, order_by: str, page: int = 200, total_rows: int | None = None)
         -> Iterator[tuple[int, list[dict], str]]  # (offset, rows, page_result_set_id)
 
@@ -183,6 +199,7 @@ class KeyPool:
     def __init__(self, keys: list[KeyRef], max_parallel_per_key: int = 1): ...
     def client(self, label: str) -> KeenableClient
     def slot(self, label: str) -> ContextManager     # blocks until that key has a free slot
+    def free_other(self, label: str) -> str | None  # another key with a free slot right now
     labels: list[str]
 
 # stages.py
@@ -236,13 +253,12 @@ absent or empty cell is guessed (`guessKind` in `csv.ts`, the same rule in `bom.
 unit (pF, nF, uF, uH, mH, k, M, R, ohm, also "4k7") optionally followed by qualifiers (package code such as 0402 or 0805,
 tolerance, voltage, dielectric), or when the description names a resistor, capacitor, inductor, LED or ferrite and no token of
 the term has 6 or more alphanumerics with both letters and digits. `kind` is carried on the request line, `bom_line`, the S0 seed
-and the document's line. Generic lines are only stored and flow through the stages unchanged for now; resolving them to part
-numbers is a separate stage that is not wired in yet.
+and the document's line. Generic lines are resolved to part numbers by `XG`, `S1G`, `S2G` (see Stages).
 
 - `claim_run(run_id, worker_id, shards ShardSpec[])` moves a queued run to `running` and
   creates the shards; it fails if the run is not `queued` (two workers cannot both win).
 - `run` gains `buildQty`, `destination`, `workerId`; status values
-  `queued | running | complete | partial | failed`.
+  `queued | running | complete | partial | failed | cancelled`. `cancelled` is final: set by `cancel_run({run_id})` (any signed-in user; queued or running runs, unfinished shards become `failed` with error `cancelled`, the worker stops the run at its next poll; finished runs are left alone) or by the worker (`close_run`, note `expired in queue` after `SOURCER_QUEUE_TTL_S`, or `left running by a stopped worker` for runs left running and not updated for 30 minutes at worker start). Late ingest and `finish_shard` calls for a cancelled run are ignored.
 - `run_request_line` holds the requested BOM lines (`runId`, `lineId`, `mpn`,
   `qtyPerBoard`, `description`, `refPriceUsd`, `kind`) until the worker seeds them.
 - `offer` gains the normalised and delivery columns listed above; `offer_check` is new

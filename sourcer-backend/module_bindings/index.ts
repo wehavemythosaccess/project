@@ -35,8 +35,10 @@ import {
 
 // Import all reducer arg schemas
 import BeginQueryReducer from "./begin_query_reducer";
+import CancelRunReducer from "./cancel_run_reducer";
 import ClaimAnalysisReducer from "./claim_analysis_reducer";
 import ClaimRunReducer from "./claim_run_reducer";
+import CloseRunReducer from "./close_run_reducer";
 import CreateRunReducer from "./create_run_reducer";
 import DeleteRunReducer from "./delete_run_reducer";
 import FailAnalysisReducer from "./fail_analysis_reducer";
@@ -381,8 +383,10 @@ const tablesSchema = __schema({
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
 const reducersSchema = __reducers(
   __reducerSchema("begin_query", BeginQueryReducer),
+  __reducerSchema("cancel_run", CancelRunReducer),
   __reducerSchema("claim_analysis", ClaimAnalysisReducer),
   __reducerSchema("claim_run", ClaimRunReducer),
+  __reducerSchema("close_run", CloseRunReducer),
   __reducerSchema("create_run", CreateRunReducer),
   __reducerSchema("delete_run", DeleteRunReducer),
   __reducerSchema("fail_analysis", FailAnalysisReducer),

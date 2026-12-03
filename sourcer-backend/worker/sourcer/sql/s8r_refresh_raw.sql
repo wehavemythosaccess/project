@@ -1,6 +1,6 @@
--- S8R re-read of each offer in {{picks}} (line_id, search_mpn, role, url, distributor, prev_stock_n,
+-- S8R re-read of each offer in picks (line_id, search_mpn, role, url, distributor, prev_stock_n,
 -- prev_unit_price): per-row WEB_FETCH of the offer url, then SEM_EXTRACT of stock and price at quantity 1.
--- Step A of the refresh; s8_refresh.sql (pure SQL) joins this back to {{picks}} so failed fetches still appear.
+-- Step A of the refresh; s8_refresh.sql (pure SQL) joins this back to picks so failed fetches still appear.
 -- SEM_EXTRACT sits in a FROM subquery over the fetch, never in a join.
 SELECT
   line_id,

@@ -29,7 +29,7 @@ def _setup():
         _die("missing required environment variables: " + ", ".join(missing))
     try:
         cfg = Config.from_env()
-        per_key = int(os.environ.get("KEENABLE_MAX_PARALLEL_PER_KEY", "").strip() or 2)
+        per_key = int(os.environ.get("KEENABLE_MAX_PARALLEL_PER_KEY", "").strip() or 8)
     except (ConfigError, ValueError) as e:
         _die(str(e))
     from .keys import load_keys

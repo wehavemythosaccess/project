@@ -87,7 +87,7 @@ const run = table(
   {
     runId: t.string().primaryKey(),
     bomName: t.string(),
-    status: t.string(), // queued | running | complete | partial | failed
+    status: t.string(), // queued | running | complete | partial | failed | cancelled
     nLines: t.u32(),
     buildQty: t.u32(),
     destination: t.string(), // ISO country of delivery
@@ -540,6 +540,7 @@ function rebuildDoc(ctx: any, runId: string) {
 
 function maybeFinishRun(ctx: any, runId: string) {
   const r = mustRun(ctx, runId);
+  if (r.status === 'cancelled') return; // a cancelled run never changes status again
   const shards = [...ctx.db.shard.runId.filter(runId)];
   const finished = shards.every((s: any) => s.status === 'done' || s.status === 'failed');
   if (!finished) return;
@@ -561,6 +562,7 @@ function ingestPage(
   requireWriter(ctx);
   if (!STAGE_TABLE[stage]) throw new SenderError(`stage ${stage} has no table to ingest into`);
   const r = mustRun(ctx, runId);
+  if (r.status === 'cancelled') return; // late pages of a cancelled run are dropped
   const q0 = ctx.db.query.queryKey.find(queryKey);
   if (!q0) throw new SenderError(`unknown query ${queryKey}; call begin_query first`);
   const q = { ...q0, resultSetId: meta.resultSetId };
@@ -925,10 +927,36 @@ export const finish_shard = spacetimedb.reducer(
     if (a.status !== 'done' && a.status !== 'failed') throw new SenderError('status must be done or failed');
     const s = ctx.db.shard.shardId.find(`${a.runId}:${a.shardLabel}`);
     if (!s) throw new SenderError(`unknown shard ${a.shardLabel}`);
+    if (mustRun(ctx, a.runId).status === 'cancelled') return; // shards of a cancelled run stay as cancel_run left them
     ctx.db.shard.shardId.update({ ...s, status: a.status, error: a.error, finishedAt: ctx.timestamp, updatedAt: ctx.timestamp });
     maybeFinishRun(ctx, a.runId);
   }
 );
+
+// queued -> cancelled; running -> cancelled with its unfinished shards failed; finished runs: no-op.
+function cancelRun(ctx: any, runId: string, note: string) {
+  const r = mustRun(ctx, runId);
+  if (r.status !== 'queued' && r.status !== 'running') return;
+  for (const s of ctx.db.shard.runId.filter(runId))
+    if (s.status !== 'done' && s.status !== 'failed')
+      ctx.db.shard.shardId.update({ ...s, status: 'failed', error: 'cancelled', finishedAt: ctx.timestamp, updatedAt: ctx.timestamp });
+  ctx.db.run.runId.update({
+    ...r, status: 'cancelled', note: note || r.note, finishedAt: r.finishedAt ?? ctx.timestamp, updatedAt: ctx.timestamp,
+  });
+  rebuildDoc(ctx, runId);
+}
+
+// Cancel a run: callable by any user. The worker stops a running run at its next poll.
+export const cancel_run = spacetimedb.reducer({ runId: t.string() }, (ctx, { runId }) => {
+  requireUser(ctx);
+  cancelRun(ctx, runId, 'cancelled');
+});
+
+// The worker closes runs it gives up on (expired in the queue, left running too long) with a note.
+export const close_run = spacetimedb.reducer({ runId: t.string(), note: t.string() }, (ctx, { runId, note }) => {
+  requireWriter(ctx);
+  cancelRun(ctx, runId, note.slice(0, 200));
+});
 
 export const rebuild_doc = spacetimedb.reducer({ runId: t.string() }, (ctx, { runId }) => {
   requireWriter(ctx);

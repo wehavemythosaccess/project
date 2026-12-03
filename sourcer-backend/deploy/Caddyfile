@@ -7,7 +7,7 @@
 	@public expression `
 		(method('GET') && path('/v1/database/sourcer/subscribe')) ||
 		(method('POST', 'OPTIONS') && (path('/v1/database/sourcer/call/upload_bom_csv') || path('/v1/identity') || path('/v1/identity/websocket-token'))) ||
-		(method('POST', 'OPTIONS') && path('/v1/database/sourcer/call/set_settings', '/v1/database/sourcer/call/rescue_lines', '/v1/database/sourcer/call/unrescue_line', '/v1/database/sourcer/call/request_risk_analysis', '/v1/database/sourcer/call/set_finding_status')) ||
+		(method('POST', 'OPTIONS') && path('/v1/database/sourcer/call/set_settings', '/v1/database/sourcer/call/rescue_lines', '/v1/database/sourcer/call/unrescue_line', '/v1/database/sourcer/call/request_risk_analysis', '/v1/database/sourcer/call/set_finding_status', '/v1/database/sourcer/call/cancel_run')) ||
 		(method('POST', 'OPTIONS') && path('/v1/database/sourcer/call/place_order', '/v1/database/sourcer/call/set_order_status', '/v1/database/sourcer/call/set_order_lines_status', '/v1/database/sourcer/route/creem-webhook')) ||
 		(method('GET', 'OPTIONS') && path('/v1/ping'))
 	`

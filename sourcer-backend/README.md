@@ -115,7 +115,7 @@ The final JSON: in the browser, call `assembleRunDoc(...)` from `module/src/asse
 
 ## Stages
 
-One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R` and `S8R` are intermediate and are stored only as `query` rows.
+One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `S1G`, `S2G`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R` and `S8R` are intermediate and are stored only as `query` rows.
 
 | Stage | Reads | Web | Ingested into |
 |---|---|---|---|
@@ -123,6 +123,8 @@ One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `
 | `S1A` | `{{seed}}` | search | none |
 | `S1` | `{{s1a}}` | no | `prelim` |
 | `S2` | `{{seed}}`, `{{prelim}}` | no | none |
+| `S1G` | `{{generic}}` (built by a small SQL query `XG` from the seed: part number cell plus description) | search + fetch + LLM | none |
+| `S2G` | `{{generic}}`, `{{generic_raw}}`, `SOURCER_MAX_GENERIC` | no | none |
 | `S3R` | `{{candidates}}` | search + fetch | none |
 | `S3` | `{{offers_raw}}`, `{{candidates}}`, `{{transit}}`, build quantity | no | `offer` (stage `S3`) |
 | `S4` | `{{offers}}`, `{{seed}}` | no | `verdict` (stage `S4`) |
@@ -140,16 +142,26 @@ One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `
 | `S8` | `{{picks}}`, `{{refresh_raw}}` | no | `offer_check` |
 | `T0` | `{{anchor}}` | no | none (transit table, once per shard) |
 
+Generic lines (`kind` generic: a value and a package such as "100nF 0402 X7R 16V", no part number) skip `S1A`, `S1`, `S2` and the alternatives branch. Per batch they go through `XG`, `S1G`, `S2G`, which choose up to `SOURCER_MAX_GENERIC` (default 3) part numbers per line; a batch with both kinds of lines merges the two candidate sets with one more SQL query (`XC`). The chosen part numbers are priced by `S3R` and the rest, and the line's offers are those of all its part numbers; its verdict is the best part number's. A batch without generic lines runs none of these; a batch with only generic lines runs no `S1A`, `S1`, `S2`.
+
+## Failures, resume, lost rows
+
+- A query that fails with something that may pass (no matching message, connection reset, timeout, HTTP 5xx and 429, the rate-limit refusal) is tried again, 4 tries in all (`SOURCER_MAX_ATTEMPTS`, at least 3), after a pause of 5, 10, 20 ... seconds, on another key when one is free. A re-sent query may be charged twice.
+- A stage that still fails fails only its batch's lines for that stage. The shard runs everything that can still run on what exists and ends `done` with the failed stages listed in its error. Batches run in parallel: identification (prelim) of every line first, then offers, then alternatives. Runs can be cancelled with `cancel_run` (status `cancelled`); the worker claims the newest queued run first, runs `SOURCER_MAX_CONCURRENT_RUNS` (2) at once and cancels queued runs older than `SOURCER_QUEUE_TTL_S` (1800 s). A line that ends without a verdict gets a `NO_DATA` one.
+- A raw-offers stage that stops because one of its two branches (search, fetch) had nothing to read is run again one branch at a time, so a line is not left without offers because the other branch was empty.
+- When the worker starts, runs left in status `running` by a previous worker process are run again with their stored shards; finished stage queries with identical SQL are reused, so only the rest is run and charged.
+- The server notes of every query are read. If per-row searches were skipped, extraction failed on a tenth or more of the rows, or the 2,000-row limit of the LLM functions was hit, the stage is run again for the halves of the batch (down to single lines); what is still lost is written into the query notes.
+
 ## Several API keys
 
 - `KEENABLE_API_KEYS` (or `KEENABLE_KEYS_FILE`) holds the keys. Each key gets one shard: the BOM lines are split across the keys and every shard runs the whole chain for its lines in its own thread.
 - Keys are named by label only: `k0`, `k1`, ... in load order. The label appears in the `shard` and `query` tables and in the run document. A key is never logged, stored in the database or sent to SpacetimeDB.
-- Limits apply per key: `KEENABLE_MAX_PARALLEL_PER_KEY` queries at once (default 2) and at least `KEENABLE_MIN_START_GAP_S` seconds between two query starts on one key (default 3). More keys means more parallelism, not a higher limit per key.
+- Limits apply per key: `KEENABLE_MAX_PARALLEL_PER_KEY` queries at once (default 8) and at least `KEENABLE_MIN_START_GAP_S` seconds between two query starts on one key (default 0.5; with 5 keys about 10 starts per second in total). More keys means more parallelism, not a higher limit per key.
 - Result sets are readable from any key, so a shard may read another shard's output (the transit table and merges rely on this).
 
 ## Cost
 
-Keenable charges 0.10 USD per successful query. Every page that is read back from a large result set is a query too (offers pages of 25 rows were needed in the live test). A 6-line BOM measured about 25 queries, so roughly 2.50 USD. Treat that as a rough guide: the count grows with the number of lines (batches of `SOURCER_BATCH_LINES`), with one set of queries per shard, and with retries. An abandoned query (client timeout) is still charged. The run's cost so far is in `run.cost_usd` and per shard and query.
+Keenable charges 0.10 USD per successful query. Every page that is read back from a large result set is a query too (offers pages of 25 rows were needed in the live test). A 6-line BOM measured about 25 queries, so roughly 2.50 USD; a 3-line BOM with one shard per line took 54 queries (5.40 USD) because every shard runs the whole chain, and a stage that lost rows is run again for halves of its batch. Treat that as a rough guide: the count grows with the number of lines (batches of `SOURCER_BATCH_LINES`), with one set of queries per shard, and with retries. An abandoned query (client timeout) is still charged. The run's cost so far is in `run.cost_usd` and per shard and query.
 
 ## Known limits
 
@@ -157,6 +169,7 @@ Keenable charges 0.10 USD per successful query. Every page that is read back fro
 - Delivery dates use one transit profile: the Germany figures are applied to every EU destination. They include no customs time, no duty and no VAT.
 - Drop-in tags other than `drop_in` (`drop_in_check`, `not_drop_in`, `unverified`) need an engineer's check. A `drop_in` tag is the model's reading of public pages, not a verified qualification.
 - Broker data is unverified. Stock and prices from brokers and marketplaces are what a page says.
+- Generic lines: the part numbers are the best matches the search found for the value and package, not a qualified choice; their offers are what the pages say.
 - There are no automated tests for this service.
 
 ## Layout

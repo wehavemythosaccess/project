@@ -7,8 +7,10 @@ import { type Infer as __Infer } from "spacetimedb";
 
 // Import all reducer arg schemas
 import BeginQueryReducer from "../begin_query_reducer";
+import CancelRunReducer from "../cancel_run_reducer";
 import ClaimAnalysisReducer from "../claim_analysis_reducer";
 import ClaimRunReducer from "../claim_run_reducer";
+import CloseRunReducer from "../close_run_reducer";
 import CreateRunReducer from "../create_run_reducer";
 import DeleteRunReducer from "../delete_run_reducer";
 import FailAnalysisReducer from "../fail_analysis_reducer";
@@ -38,8 +40,10 @@ import UnrescueLineReducer from "../unrescue_line_reducer";
 import UploadBomCsvReducer from "../upload_bom_csv_reducer";
 
 export type BeginQueryParams = __Infer<typeof BeginQueryReducer>;
+export type CancelRunParams = __Infer<typeof CancelRunReducer>;
 export type ClaimAnalysisParams = __Infer<typeof ClaimAnalysisReducer>;
 export type ClaimRunParams = __Infer<typeof ClaimRunReducer>;
+export type CloseRunParams = __Infer<typeof CloseRunReducer>;
 export type CreateRunParams = __Infer<typeof CreateRunReducer>;
 export type DeleteRunParams = __Infer<typeof DeleteRunReducer>;
 export type FailAnalysisParams = __Infer<typeof FailAnalysisReducer>;

@@ -14,6 +14,15 @@ from .stdb import Stdb, RunQueue
 
 log = logging.getLogger("sourcer.service")
 SHUTDOWN_GRACE_S = 20
+STALE_RUNNING_S = 30 * 60       # a run left running whose last update is older than this is closed, not resumed
+
+
+def _age_s(row: dict, field: str) -> float:
+    """Age in seconds of a timestamp column (microseconds since the epoch on the SQL endpoint)."""
+    try:
+        return time.time() - int(row.get(field) or 0) / 1e6
+    except (TypeError, ValueError):
+        return 0.0
 
 
 class _Active:
@@ -26,18 +35,43 @@ class _Active:
 def serve(pool: KeyPool, stdb: Stdb, cfg: Config) -> None:
     queue = RunQueue(stdb)
     active: dict[str, _Active] = {}
+    pending = _orphans(queue)           # runs a previous worker process left in status running
+    stale = [r for r in pending if _age_s(r, "updated_at") > STALE_RUNNING_S]
+    pending = [r for r in pending if r not in stale]
+    for r in stale:
+        log.info("run %s was left running and not updated for 30 min, closing it as cancelled", r["run_id"])
+        _close(queue, r["run_id"], "left running by a stopped worker")
     log.info("worker %s polling every %.1f s, keys: %s", cfg.worker_id, cfg.poll_interval, ", ".join(pool.labels))
     try:
         while True:
             for run_id in [r for r, a in active.items() if not a.thread.is_alive()]:
                 del active[run_id]
-            if len(active) < cfg.max_concurrent_runs:
+            for run_id, a in active.items():            # cancelled from the web (cancel_run): stop its shards
+                if a.stop.is_set():
+                    continue
+                try:
+                    if queue.status_of(run_id) == "cancelled":
+                        log.info("run %s was cancelled, stopping it", run_id)
+                        a.stop.set()
+                except Exception as e:                  # noqa: BLE001 - keep polling
+                    log.error("could not read the status of run %s: %s", run_id, e)
+            while pending and len(active) < cfg.max_concurrent_runs:
+                _try_resume(queue, pending.pop(0), pool, stdb, cfg, active)
+            if not pending and len(active) < cfg.max_concurrent_runs:
                 try:
                     queued = queue.queued_runs()
                 except Exception as e:                  # noqa: BLE001 - keep polling
                     log.error("could not read the run queue: %s", e)
                     queued = []
+                fresh = []
                 for item in queued:
+                    if _age_s(item, "created_at") > cfg.queue_ttl_s:
+                        log.info("run %s waited in the queue for more than %d s, cancelling it", item["run_id"],
+                                 cfg.queue_ttl_s)
+                        _close(queue, item["run_id"], "expired in queue")
+                    else:
+                        fresh.append(item)
+                for item in fresh:
                     if len(active) >= cfg.max_concurrent_runs:
                         break
                     if item["run_id"] not in active:
@@ -52,6 +86,64 @@ def serve(pool: KeyPool, stdb: Stdb, cfg: Config) -> None:
             a.thread.join(max(0.0, deadline - time.monotonic()))
             if a.thread.is_alive():
                 pipeline.abort_shards(a.run_id, a.shards, stdb, STOPPED)
+
+
+def _close(queue: RunQueue, run_id: str, note: str) -> None:
+    try:
+        queue.close(run_id, note)
+    except Exception as e:                              # noqa: BLE001
+        log.error("could not close run %s: %s", run_id, e)
+
+
+def _orphans(queue: RunQueue) -> list[dict]:
+    """Runs in status running when this process starts: no worker of this process owns them, so the process that
+    did is gone (a deploy restarts the worker). They are run again (see _try_resume)."""
+    try:
+        rows = queue.running_runs()
+    except Exception as e:                              # noqa: BLE001 - serving new runs matters more
+        log.error("could not read the runs left running: %s", e)
+        return []
+    if rows:
+        log.info("runs left running by an earlier worker, to be resumed: %s", ", ".join(r["run_id"] for r in rows))
+    return rows
+
+
+def _try_resume(queue: RunQueue, item: dict, pool: KeyPool, stdb: Stdb, cfg: Config,
+                active: dict[str, _Active]) -> None:
+    """Run a run left in status running again, with the shards stored for it. Stage queries that finished earlier
+    with identical SQL are reused (nothing is charged for them), the rest is run. A shard that finished as done is
+    not run again; one that finished as failed is, so that its failed stages are tried again. A run whose lines
+    or shards cannot be read is finished as partial (its shards as failed)."""
+    run_id = item["run_id"]
+    try:
+        lines = queue.request_lines(run_id) or queue.seeded_lines(run_id)    # CLI runs have no request lines
+        stored = queue.shards_of(run_id)
+        if not lines or not stored:
+            raise ValueError("no lines or no shards stored")
+    except Exception as e:                               # noqa: BLE001
+        log.error("could not read run %s for resuming, finishing it as partial: %s", run_id, e)
+        try:
+            pipeline.abort_shards(run_id, [{"label": sp["label"], "key_label": sp["key_label"]}
+                                           for sp in queue.shards_of(run_id)], stdb, "could not be resumed")
+        except Exception as e2:                          # noqa: BLE001
+            log.error("run %s could not be finished: %s", run_id, e2)
+        return
+    shards = []
+    for i, sp in enumerate(stored):
+        key = sp["key_label"] if sp["key_label"] in pool.labels else pool.labels[i % len(pool.labels)]
+        shards.append({"label": sp["label"], "key_label": key, "line_ids": sp["line_ids"], "status": sp["status"]})
+    todo = [{k: v for k, v in sp.items() if k != "status"} for sp in shards if sp["status"] != "done"]
+    run_cfg = dataclasses.replace(cfg, build_qty=int(item.get("build_qty") or cfg.build_qty),
+                                  destination=item.get("destination") or cfg.destination)
+    if not todo:
+        log.info("run %s: every shard is done, finishing the run", run_id)
+        try:                                             # finish_shard closes the run when all its shards are done
+            stdb.call("finish_shard", {"run_id": run_id, "shard_label": shards[0]["label"], "status": "done",
+                                       "error": {"none": []}})
+        except Exception as e:                           # noqa: BLE001
+            log.error("run %s: could not finish it: %s", run_id, e)
+        return
+    _launch(run_id, lines, todo, pool, stdb, run_cfg, active, "resumed")
 
 
 def _try_start(queue: RunQueue, item: dict, pool: KeyPool, stdb: Stdb, cfg: Config,
@@ -70,16 +162,22 @@ def _try_start(queue: RunQueue, item: dict, pool: KeyPool, stdb: Stdb, cfg: Conf
         return
     run_cfg = dataclasses.replace(cfg, build_qty=int(item.get("build_qty") or cfg.build_qty),
                                   destination=item.get("destination") or cfg.destination)
+    _launch(run_id, lines, shards, pool, stdb, run_cfg, active, "claimed")
+
+
+def _launch(run_id: str, lines: list[dict], shards: list[dict], pool: KeyPool, stdb: Stdb, run_cfg: Config,
+            active: dict[str, _Active], what: str) -> None:
     entry = _Active(run_id, shards)
 
     def target() -> None:
         try:
-            failed = pipeline.run(run_id, lines, pool, stdb, run_cfg, stop=entry.stop)
+            failed = pipeline.run(run_id, lines, pool, stdb, run_cfg, stop=entry.stop, shards=shards)
             log.info("run %s finished, failed shards: %s", run_id, ", ".join(failed) or "none")
         except Exception:                                # noqa: BLE001
             log.exception("run %s crashed", run_id)
+            pipeline.abort_shards(run_id, shards, stdb, "worker crashed")
 
     entry.thread = threading.Thread(target=target, name=f"run-{run_id}", daemon=True)
     active[run_id] = entry
-    log.info("claimed run %s (%d lines, %d shards)", run_id, len(lines), len(shards))
+    log.info("%s run %s (%d lines, %d shards)", what, run_id, len(lines), len(shards))
     entry.thread.start()

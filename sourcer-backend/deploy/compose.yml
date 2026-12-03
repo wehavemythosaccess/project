@@ -17,6 +17,11 @@ services:
         required: false
     environment:
       SOURCER_ANCHOR_RESULT_SET: r16db52b0718
+      SOURCER_MAX_CONCURRENT_RUNS: "2"
+      SOURCER_QUEUE_TTL_S: "1800"
+      SOURCER_BATCH_LINES: "5"
+      KEENABLE_MAX_PARALLEL_PER_KEY: "8"
+      KEENABLE_MIN_START_GAP_S: "0.5"
     volumes:
       - /opt/sourcer/data:/data
     stop_grace_period: 30s

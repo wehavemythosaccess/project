@@ -1,4 +1,5 @@
--- S3BR broker and marketplace offers for the originals of {{candidates}} whose line has a verdict of
+-- S3BR broker and marketplace offers for the originals and the generic matches (role 'original', 'generic_match') of
+-- {{candidates}} whose line has a verdict of
 -- UNAVAILABLE, NO_PRICE or NO_DATA in {{verdict}}. Output columns are those of s3_offers_raw.sql, so
 -- s3_offers_norm.sql reads both.
 -- Branch A (src 'broker_search'): one WEB_SEARCH row per (line, phrase); page kept only if the normalised
@@ -72,6 +73,7 @@ FROM (
       recursive := true
     )
   FROM (
+    -- BRANCH-A-START
     -- Branch A: broker search, one row per (line, phrase)
     SELECT
       CAST(line_id AS BIGINT) AS line_id,
@@ -98,7 +100,7 @@ FROM (
         FROM (
           SELECT DISTINCT line_id, search_mpn, role
           FROM {{candidates}}
-          WHERE role = 'original'
+          WHERE role IN ('original', 'generic_match')
             AND line_id IN (
               SELECT line_id
               FROM {{verdict}}
@@ -117,6 +119,7 @@ FROM (
     WHERE contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9.]', '', 'g'), mkey)
        OR contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), replace(mkey, '.', ''))
     UNION ALL
+    -- BRANCH-B-START
     -- Branch B: constructed aggregator and broker URLs, one row per (line, url)
     SELECT
       CAST(line_id AS BIGINT) AS line_id,
@@ -145,7 +148,7 @@ FROM (
         FROM (
           SELECT DISTINCT line_id, search_mpn, role
           FROM {{candidates}}
-          WHERE role = 'original'
+          WHERE role IN ('original', 'generic_match')
             AND line_id IN (
               SELECT line_id
               FROM {{verdict}}
@@ -179,6 +182,7 @@ FROM (
         OR contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), replace(mkey, '.', ''))
         OR contains(regexp_replace(upper(content), '[^A-Z0-9.]', '', 'g'), mkey)
       )
+    -- BRANCH-B-END
   )
 )
 WHERE contains(regexp_replace(upper(offer_mpn), '[^A-Z0-9.]', '', 'g'), mkey)

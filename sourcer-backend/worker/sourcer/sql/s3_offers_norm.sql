@@ -6,6 +6,10 @@
 -- in stock: today + dispatch + transit; else a future next-incoming date with enough quantity: date + transit;
 -- else factory lead weeks: today + weeks * 7 + transit. eta_latest adds 2 business days for standard sellers,
 -- 5 for others. A date on Saturday or Sunday moves to Monday.
+-- Compact rows (the rows are stored and read back in pages): evidence lists keep their first quote cut to 160
+-- characters, raw stock and price text 80, other free text 200; raw columns that mappers.py does not read
+-- (offer_maker and the three other *_evidence lists) are dropped. Identical offers (same line, candidate, seller,
+-- offered part number, stock, currency and unit price at need) are reduced to one, the fullest.
 WITH cand AS (
   SELECT
     line_id,
@@ -166,9 +170,22 @@ e AS (
     END AS eta_raw,
     CASE WHEN is_std THEN 2 ELSE 5 END AS margin_bd
   FROM d
-)
+),
+fin AS (
 SELECT
-  * EXCLUDE (rid, dom, mkey, okey, dist_name, om, cm, breaks_all, dispatch_page, inc_date, inc_qty, is_std, tr, dispatch_used, transit_used, eta_raw, margin_bd),
+  * EXCLUDE (rid, dom, mkey, okey, dist_name, om, cm, breaks_all, dispatch_page, inc_date, inc_qty, is_std, tr, dispatch_used, transit_used, eta_raw, margin_bd,
+             offer_maker, dispatch_days_evidence, factory_lead_weeks_evidence, next_incoming_date_evidence)
+  REPLACE (
+    substr(stock, 1, 80) AS stock,
+    substr(price_breaks, 1, 80) AS price_breaks,
+    substr(supplier_pn, 1, 200) AS supplier_pn,
+    substr(packaging, 1, 200) AS packaging,
+    substr(date_code, 1, 200) AS date_code,
+    substr(condition, 1, 200) AS condition,
+    substr(warranty_claim, 1, 200) AS warranty_claim,
+    list_transform(list_slice(stock_evidence, 1, 1), x -> substr(x, 1, 160)) AS stock_evidence,
+    list_transform(list_slice(price_breaks_evidence, 1, 1), x -> substr(x, 1, 160)) AS price_breaks_evidence
+  ),
   list_last(
     list_transform(
       list_sort(list_filter(breaks, s -> s.q <= order_qty), 'ASC'),
@@ -197,22 +214,22 @@ SELECT
   CASE WHEN ships_from IS NULL THEN NULL
        ELSE ships_from NOT IN ('AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE')
   END AS outside_eu,
+  -- short on purpose (one row per offer is stored and read back): which rule, which numbers are from the page
   CASE eta_basis
     WHEN 'in_stock' THEN
-      'in stock; dispatch ' || regexp_replace(CAST(dispatch_used AS VARCHAR), '\.0$', '') || ' business days ('
-      || CASE WHEN dispatch_page IS NOT NULL THEN 'from the page' ELSE 'from the transit table: ' || tr.kind END
-      || '); transit ' || CAST(transit_used AS VARCHAR) || ' business days (from the transit table: ' || tr.kind
+      'in stock; dispatch ' || regexp_replace(CAST(dispatch_used AS VARCHAR), '\.0$', '') || ' bd ('
+      || CASE WHEN dispatch_page IS NOT NULL THEN 'page' ELSE 'table: ' || tr.kind END
+      || '); transit ' || CAST(transit_used AS VARCHAR) || ' bd (table: ' || tr.kind
       || CASE WHEN tr.sourced THEN ', sourced' ELSE ', assumed' END || ')'
     WHEN 'incoming_stock' THEN
-      'next incoming stock on ' || CAST(inc_date AS VARCHAR) || ' (from the page); transit '
-      || CAST(transit_used AS VARCHAR) || ' business days (from the transit table: ' || tr.kind
-      || CASE WHEN tr.sourced THEN ', sourced' ELSE ', assumed' END || ')'
+      'incoming stock ' || CAST(inc_date AS VARCHAR) || ' (page); transit ' || CAST(transit_used AS VARCHAR)
+      || ' bd (table: ' || tr.kind || CASE WHEN tr.sourced THEN ', sourced' ELSE ', assumed' END || ')'
     WHEN 'factory_lead_time' THEN
-      'factory lead time ' || regexp_replace(CAST(lead_weeks AS VARCHAR), '\.0$', '') || ' weeks (from the page); transit '
-      || CAST(transit_used AS VARCHAR) || ' business days (from the transit table: ' || tr.kind
+      'lead time ' || regexp_replace(CAST(lead_weeks AS VARCHAR), '\.0$', '') || ' weeks (page); transit '
+      || CAST(transit_used AS VARCHAR) || ' bd (table: ' || tr.kind
       || CASE WHEN tr.sourced THEN ', sourced' ELSE ', assumed' END || ')'
     ELSE 'no usable stock, incoming date or lead time on the page; no delivery estimate'
-  END || '; latest adds ' || CAST(margin_bd AS VARCHAR) || ' business days (table); no customs time, duty or VAT' AS shipping_basis,
+  END || '; latest +' || CAST(margin_bd AS VARCHAR) || ' bd (table); bd = business days; no customs, duty or VAT' AS shipping_basis,
   list_filter(
     [
       CASE WHEN currency IS NOT NULL AND upper(currency) <> 'USD' THEN 'non_usd' END,
@@ -227,6 +244,26 @@ SELECT
              AND (price_breaks_evidence IS NULL OR len(price_breaks_evidence) = 0) THEN 'no_evidence' END
     ],
     x -> x IS NOT NULL
-  ) AS flags
+  ) AS flags,
+  -- number of filled fields, to keep the fullest of several identical offers
+  len(list_filter(
+    [moq, packaging, dispatch_days, factory_lead_weeks, next_incoming_date, next_incoming_qty, ships_from,
+     date_code, condition, warranty_claim, buy_url, supplier_pn, url,
+     CASE WHEN len(stock_evidence) > 0 THEN 'x' END, CASE WHEN len(price_breaks_evidence) > 0 THEN 'x' END],
+    x -> x IS NOT NULL)) AS n_filled
 FROM e
+)
+-- identical offers (same line, candidate, seller, offered part number, stock, currency and unit price at the
+-- needed quantity) are one offer; the one with a supplier part number, then a URL, then most fields is kept
+SELECT * EXCLUDE (dup_rank, n_filled)
+FROM (
+  SELECT
+    *,
+    row_number() OVER (
+      PARTITION BY line_id, search_mpn, role, dist_key, offered_mpn, stock_n, currency, unit_price_at_need
+      ORDER BY (supplier_pn IS NOT NULL) DESC, (url IS NOT NULL) DESC, n_filled DESC, url
+    ) AS dup_rank
+  FROM fin
+)
+WHERE dup_rank = 1
 ORDER BY line_id, search_mpn, role, url, offered_mpn, dist_key

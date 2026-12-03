@@ -20,13 +20,14 @@ class Stage:
     reads: tuple[str, ...]          # result set ids the template reads ({{name}})
     ingest: str | None              # SpacetimeDB table the rows go to, None for intermediate stages
     order_by: str | None            # deterministic ORDER BY for paging the result, None when not fetched
+    branch: str | None = None       # 'A' or 'B': the template with only that branch of its UNION ALL (see single_branch)
 
 
-def _s(name, template, reads, ingest=None, order_by=None):
-    return Stage(name, template, tuple(reads), ingest, order_by)
+def _s(name, template, reads, ingest=None, order_by=None, branch=None):
+    return Stage(name, template, tuple(reads), ingest, order_by, branch)
 
 
-_OFFER_ORDER = "line_id, search_mpn, role, url, offered_mpn, dist_key, stock, price_breaks"
+_OFFER_ORDER = "line_id, search_mpn, role, url, offered_mpn, dist_key, stock, price_breaks, supplier_pn, packaging, moq"
 _VERDICT_ORDER = "line_id, role, search_mpn"
 
 STAGES: dict[str, Stage] = {
@@ -36,10 +37,16 @@ STAGES: dict[str, Stage] = {
         _s("S1A", "s1a_prelim_pages.sql", ["seed"]),
         _s("S1", "s1_prelim.sql", ["s1a"], "prelim", "line_id"),
         _s("S2", "s2_candidates.sql", ["seed", "prelim"]),
+        _s("S1G", "s1g_generic_raw.sql", ["generic"]),
+        _s("S2G", "s2g_generic_candidates.sql", ["generic", "generic_raw"]),
         _s("S3R", "s3_offers_raw.sql", ["candidates"]),
+        _s("S3RA", "s3_offers_raw.sql", ["candidates"], branch="A"),
+        _s("S3RB", "s3_offers_raw.sql", ["candidates"], branch="B"),
         _s("S3", "s3_offers_norm.sql", ["offers_raw", "candidates", "transit"], "offer", _OFFER_ORDER),
         _s("S4", "s4_verdict.sql", ["offers", "seed"], "verdict", _VERDICT_ORDER),
         _s("S3BR", "s3b_broker_raw.sql", ["verdict", "candidates"]),
+        _s("S3BRA", "s3b_broker_raw.sql", ["verdict", "candidates"], branch="A"),
+        _s("S3BRB", "s3b_broker_raw.sql", ["verdict", "candidates"], branch="B"),
         _s("S3B", "s3_offers_norm.sql", ["offers_raw", "candidates", "transit"], "offer", _OFFER_ORDER),
         _s("S5S", "s5_alt_seed.sql", ["verdict", "prelim"]),
         _s("S5P", "s5_alt_pages.sql", ["alt_seed"]),
@@ -47,6 +54,8 @@ STAGES: dict[str, Stage] = {
         _s("S5", "s5_alt_tag.sql", ["alt_extract", "alt_seed"], "alternative", "line_id, search_mpn"),
         _s("S6C", "s6_alt_candidates.sql", ["alternatives"]),
         _s("S6R", "s3_offers_raw.sql", ["candidates"]),
+        _s("S6RA", "s3_offers_raw.sql", ["candidates"], branch="A"),
+        _s("S6RB", "s3_offers_raw.sql", ["candidates"], branch="B"),
         _s("S6", "s3_offers_norm.sql", ["offers_raw", "candidates", "transit"], "offer", _OFFER_ORDER),
         _s("S6V", "s4_verdict.sql", ["offers", "seed"], "verdict", _VERDICT_ORDER),
         _s("S8R", "s8r_refresh_raw.sql", ["picks"]),
@@ -62,6 +71,20 @@ def _load(template: str) -> str:
         return path.read_text(encoding="utf-8")
     except FileNotFoundError:
         raise FileNotFoundError(f"SQL template {template} not found at {path}") from None
+
+
+_BRANCH_A_ONLY = re.compile(r"\n[ \t]*UNION ALL[ \t]*\n[ \t]*-- BRANCH-B-START.*?-- BRANCH-B-END", re.S)
+_BRANCH_B_ONLY = re.compile(r"-- BRANCH-A-START.*?UNION ALL[ \t]*\n(?=[ \t]*-- BRANCH-B-START)", re.S)
+
+
+def single_branch(sql: str, which: str) -> str:
+    """The template with only branch A or B of its UNION ALL (marked by BRANCH-x-START / BRANCH-x-END comments). The
+    server runs every branch as a pass of its own and stops with "produced 0 rows" when one of them has no input, so
+    a query that failed that way is run again one branch at a time, each of which may be empty."""
+    out = (_BRANCH_A_ONLY if which == "A" else _BRANCH_B_ONLY).sub("", sql, count=1)
+    if out == sql:
+        raise ValueError(f"template has no BRANCH-{which} markers")
+    return out
 
 
 def template_exists(stage: str) -> bool:
@@ -84,6 +107,8 @@ def render(stage: str, ids: dict[str, str], params: dict[str, object] | None = N
     st = STAGES[stage]
     params = params or {}
     sql = _load(st.template)
+    if st.branch:
+        sql = single_branch(sql, st.branch)
 
     def sub(m: re.Match) -> str:
         is_param, name = m.group(1), m.group(2)
