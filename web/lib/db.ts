@@ -42,6 +42,32 @@ export function ensureSchema(): Promise<void> {
         placed_at timestamptz not null default now()
       )`;
     await sql`create index if not exists orders_user on orders (user_id, placed_at desc)`;
+    // API keys for agents calling the MCP server at /api/mcp. Only the SHA-256 of a key is stored.
+    await sql`
+      create table if not exists api_keys (
+        id uuid primary key default gen_random_uuid(),
+        user_id text not null,
+        user_email text not null default '',
+        user_name text not null default '',
+        name text not null,
+        prefix text not null,
+        hash text not null unique,
+        created_at timestamptz not null default now(),
+        last_used_at timestamptz,
+        revoked_at timestamptz
+      )`;
+    await sql`create index if not exists api_keys_user on api_keys (user_id, created_at desc)`;
+    // A BOM an agent sent for sourcing: the lines, and the sourcing backend's run id when one was started.
+    await sql`
+      create table if not exists agent_quotes (
+        id uuid primary key default gen_random_uuid(),
+        user_id text not null,
+        board_name text not null,
+        lines jsonb not null,
+        run_id text,
+        live_line_ids jsonb not null default '[]'::jsonb,
+        created_at timestamptz not null default now()
+      )`;
   })().catch((error) => {
     ready = null;
     throw error;
