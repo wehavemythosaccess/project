@@ -12,6 +12,7 @@ day of the upload plus 9 days, so that a cached demo never shows arrival dates i
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -51,6 +52,11 @@ def read(path: str) -> dict:
         ds = json.load(f)
     check(ds)
     return ds
+
+
+def version(ds: dict) -> str:
+    """Short digest of the dataset; stored in the run's note, so that a changed file is loaded again."""
+    return hashlib.sha256(json.dumps(ds, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:12]
 
 
 def check(ds: dict) -> None:
@@ -141,7 +147,7 @@ def upload(ds: dict, stdb: Stdb, run_id: str, *, replace: bool = False, today: d
     ids = [l["line_id"] for l in ds["lines"]]
     shard = {"label": SHARD, "key_label": KEY_LABEL, "line_ids": ids}
     queue.create_run(run_id, ds.get("bom_name", "board"), len(ids), int(ds.get("build_qty", 1)),
-                     str(ds.get("destination", "FI")), [shard], str(ds.get("note", "demo data")))
+                     str(ds.get("destination", "FI")), [shard], f"{ds.get('note', 'demo data')} {version(ds)}")
     writer = RunWriter(stdb, run_id, SHARD, KEY_LABEL)
     written = {"queries": 0, "rows": 0}
     try:
@@ -243,7 +249,8 @@ def run_id_of(path: Path) -> str:
 def ensure_loaded(stdb: Stdb, ttl_s: int, directory: Path | None = None) -> tuple[list[str], bool]:
     """Load every dataset of the demo directory that is missing from the database or whose cache entries are more
     than half of the cache lifetime old (they would soon stop answering). A first load is always done; a reload
-    waits until no run is queued or running, because it deletes the run that those runs are replayed from.
+    (changed file, or cache entries half as old as the cache lifetime) waits until no run is queued: a run that is
+    planned while the demo run is deleted would not find its lines. Running runs do not depend on the demo run.
     Returns the run ids loaded and whether a reload is still waiting."""
     directory = directory or default_dir()
     if ttl_s <= 0 or not directory.is_dir():
@@ -253,14 +260,14 @@ def ensure_loaded(stdb: Stdb, ttl_s: int, directory: Path | None = None) -> tupl
         run_id = run_id_of(path)
         try:
             ds = read(str(path))
-            exists = stdb.sql(f"SELECT run_id FROM run WHERE run_id = {_lit(run_id)}")
+            exists = stdb.sql(f"SELECT note FROM run WHERE run_id = {_lit(run_id)}")
             rows = stdb.sql(f"SELECT cached_at FROM line_cache WHERE run_id = {_lit(run_id)}")
             oldest = max((time.time() - int(r["cached_at"]) / 1e6 for r in rows), default=None)
-            if exists and oldest is not None and oldest < ttl_s / 2:
+            current = exists and str(exists[0].get("note", "")).endswith(version(ds))
+            if current and oldest is not None and oldest < ttl_s / 2:
                 continue
-            if exists and (stdb.sql("SELECT run_id FROM run WHERE status = 'queued'")
-                           or stdb.sql("SELECT run_id FROM run WHERE status = 'running'")):
-                log.info("demo run %s needs reloading, waiting for the queue to empty", run_id)
+            if exists and stdb.sql("SELECT run_id FROM run WHERE status = 'queued'"):
+                log.info("demo run %s needs reloading, waiting for the queued runs to start", run_id)
                 waiting = True
                 continue
             written = upload(ds, stdb, run_id, replace=bool(exists))

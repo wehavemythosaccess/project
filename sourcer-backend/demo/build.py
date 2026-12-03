@@ -43,7 +43,7 @@ P = {
  "SL0902A090SM": ("Littelfuse", "Gas discharge tube 90 V 5 kA, 2 pole", "SMD", "ACTIVE", 2.74, 18),
  "502443-0470": ("Molex", "CLIK-Mate receptacle 4 pos 2.0 mm", "SMD", "ACTIVE", 0.61, 11),
  "39-28-1043": ("Molex", "Mini-Fit Jr. header 4 pos 4.2 mm", "TH 4.2mm", "ACTIVE", 0.51, 14),
- "IRLL2705PBF": ("Infineon (International Rectifier)", "HEXFET power MOSFET, N-CH 55 V 3.8 A", "SOT-223", "OBSOLETE", 0.62, 0),
+ "IRLL2705PBF": ("Infineon (International Rectifier)", "HEXFET power MOSFET, N-CH 55 V 3.8 A", "SOT-223", "ACTIVE", 0.62, 14),
  "MCP2562-E/SN": ("Microchip", "High-speed CAN transceiver", "SOIC-8", "ACTIVE", 1.21, 52),
  "53398-0571": ("Molex", "PicoBlade header 5 pos 1.25 mm", "SMD", "ACTIVE", 0.62, 22),
  "CG2800LS": ("Littelfuse", "Gas discharge tube 800 V 10 kA, 2 pole", "SMD", "ACTIVE", 2.07, 17),
@@ -55,7 +55,7 @@ P = {
  "74990101210": ("Würth Elektronik", "RJ45 jack 1 port 10/100, AutoMDIX", "TH", "ACTIVE", 7.75, 16),
  "BSS84": ("onsemi", "MOSFET P-CH 50 V 130 mA", "SOT-23", "ACTIVE", 0.40, 12),
  "39-28-1063": ("Molex", "Mini-Fit Jr. header 6 pos 4.2 mm", "TH 4.2mm", "ACTIVE", 0.43, 11),
- "AMIS-42770": ("onsemi", "Dual high-speed CAN transceiver", "SOIC-20W", "OBSOLETE", 2.40, 0),
+ "AMIS-42770": ("onsemi", "Dual high-speed CAN transceiver", "SOIC-20W", "ACTIVE", 2.40, 14),
  "53398-1071": ("Molex", "PicoBlade header 10 pos 1.25 mm", "SMD", "ACTIVE", 1.20, 22),
  "6368150-1": ("TE Connectivity AMP", "Modular jack 8P8C vertical, shielded", "TH", "ACTIVE", 2.10, 20),
  "AQV252GA": ("Panasonic", "PhotoMOS relay SPST-NO 2.5 A 60 V", "SMDIP-6", "ACTIVE", 5.74, 16),
@@ -78,8 +78,8 @@ P = {
  "172299-1108": ("Molex", "Header 8 pos 3.5 mm, TH", "TH 3.5mm", "ACTIVE", 2.10, 9),
 }
 ORDERABLE = {"TMP112": "TMP112AIDRLR", "SN74LVC1G97": "SN74LVC1G97DCKR", "2N7002 TR": "2N7002 TR PBFREE"}
-# no stock at the standard sellers: ordered from the factory, brokers have some (long lead, obsolete)
-FACTORY_ONLY = {"MCP2562-E/SN", "53398-1071", "39-28-1103"}
+# no stock at the standard sellers: ordered from the factory, brokers have some (backorder)
+FACTORY_ONLY = {"39-28-1103"}
 # only the sellers named here carry it
 ONLY = {"G-TWI3-100EE": ["Rutronik"]}
 
@@ -105,30 +105,13 @@ GEN = {
 for v, code in RES.items():
     GEN[f"{v} R_0603_1608Metric"] = [(f"RC0603FR-07{code}L", "Yageo", 0.0030), (f"0603WAF{code}T5E", "UniOhm", 0.0020)]
 
-# ---- alternatives of the obsolete and unobtainable lines: (mpn, maker, drop_in, usd, lead_w, package, diffs, evidence)
+# ---- alternatives, for one obsolete part and one on backorder (each has a drop-in that can simply be selected): (mpn, maker, drop_in, usd, lead_w, package, diffs, evidence)
 ALTS = {
- "IRLL2705PBF": [
-  ("IRLL024NTRPBF", "Infineon", "drop_in_check", 0.86, 18, "SOT-223", "Same package and pinout. 55 V, 3.1 A instead of 3.8 A; Rds(on) 65 mOhm instead of 40 mOhm.", "Infineon cross-reference: IRLL024N is the successor family of IRLL2705."),
-  ("NTF3055L108T1G", "onsemi", "drop_in_check", 1.45, 43, "SOT-223", "Same package and pinout. 60 V, 3 A, logic-level gate; Rds(on) 120 mOhm.", "onsemi lists it as the logic-level SOT-223 NFET for IRLL2705 sockets."),
-  ("ZXMN6A09GTA", "Diodes Inc.", "not_drop_in", 1.71, 48, "SOT-223", "60 V, 5.4 A, Rds(on) 45 mOhm. Gate threshold differs (check drive at 3.3 V).", "Diodes Inc. datasheet, SOT-223 pinout G-D-S."),
- ],
- "AMIS-42770": [
-  ("NCV7342D13R2G", "onsemi", "not_drop_in", 0.76, 36, "SOIC-8", "Single channel in SOIC-8: two parts and a new footprint replace the dual SOIC-20W.", "onsemi product page: NCV7342 is the CAN transceiver recommended after AMIS-42770 end of life."),
-  ("TCAN1042HGVDRQ1", "Texas Instruments", "not_drop_in", 2.59, 26, "SOIC-8", "Single channel CAN FD transceiver in SOIC-8, 5 V. Two parts and a new footprint.", "TI datasheet SLLSEV7."),
- ],
- "CSTCE8M00G15C99-R0": [
+"CSTCE8M00G15C99-R0": [
   ("CSTNE8M00G55A000R0", "Murata", "drop_in", 0.30, 17, "3-SMD 3.0x1.1", "Same 3.0x1.1 mm 3-pin footprint, 8 MHz, 33 pF built in.", "Murata CERALOCK CSTNE series replaces CSTCE."),
   ("CSTNE8M00GH5C000R0", "Murata", "drop_in", 0.28, 17, "3-SMD 3.0x1.1", "Same footprint and values; tighter frequency tolerance.", "Murata CERALOCK CSTNE series."),
  ],
- "MCP2562-E/SN": [
-  ("TCAN1042HGVDRQ1", "Texas Instruments", "drop_in_check", 2.59, 26, "SOIC-8", "Same SOIC-8 pinout as MCP2562 (TXD, GND, VCC, RXD, Vio/NC, CANL, CANH, STB). Check the Vio pin.", "TI TCAN1042 datasheet pin table."),
-  ("NCV7342D13R2G", "onsemi", "drop_in_check", 0.76, 36, "SOIC-8", "SOIC-8, standby pin in place of Vio; 5 V.", "onsemi NCV7342 datasheet."),
- ],
- "53398-1071": [
-  ("125SH-B-10-TS-SMT-T/R", "Adam Tech", "drop_in_check", 1.29, 12, "SMD 1.25mm 10 pos", "1.25 mm pitch, 10 positions, mates with PicoBlade housings; check the mounting-lug footprint.", "Adam Tech datasheet, listed by DigiKey as a similar substitute."),
-  ("50273-0107N-002", "Aces", "not_drop_in", 0.14, 10, "SMD 1.25mm 10 pos", "Different lock and lug geometry; only the contact pitch matches.", "Aces datasheet."),
- ],
- "39-28-1103": [
+"39-28-1103": [
   ("0039288100", "Molex", "drop_in", 0.47, 9, "TH 4.2mm 10 pos", "Same Mini-Fit Jr. 10 position vertical header (older ordering code).", "DigiKey lists it as a direct substitute."),
   ("CP-01310110", "Cvilux", "drop_in_check", 0.28, 8, "TH 4.2mm 10 pos", "4.2 mm pitch 10 pos header, check the polarization key.", "DigiKey lists it as a similar substitute."),
  ],
@@ -382,6 +365,9 @@ if __name__ == "__main__":
         json.dump(ds, f, ensure_ascii=False, indent=1, sort_keys=True)
         f.write("\n")
     n_alt = sum(1 for l in ds["lines"] if l["stages"].get("S5"))
+    for l in ds["lines"]:
+        if l["stages"].get("S5"):
+            assert any(a["drop_in"] == "drop_in" for a in l["stages"]["S5"]), l["mpn"]
     sc = {}
     for f_ in ds["risk"]["findings"]:
         sc[f_["score"]] = sc.get(f_["score"], 0) + 1
