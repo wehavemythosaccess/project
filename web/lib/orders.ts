@@ -92,10 +92,10 @@ function seeded(seed: number) {
 }
 
 const SUPPLIERS = {
-  LCSC: { origin: "Shenzhen, CN", carrier: "Standard air", lead: [9, 16], late: 0.3, delay: [2, 9], price: 0.62 },
-  DigiKey: { origin: "Thief River Falls, US", carrier: "Priority", lead: [4, 6], late: 0.08, delay: [1, 3], price: 1 },
-  TME: { origin: "Łódź, PL", carrier: "Priority", lead: [3, 5], late: 0.1, delay: [1, 4], price: 1.04 },
-  Mouser: { origin: "Mansfield, US", carrier: "DHL Express", lead: [1, 3], late: 0.03, delay: [1, 1], price: 1.38 },
+  LCSC: { origin: "Shenzhen, CN", carrier: "Standard air", lead: [9, 16], late: 0.08, delay: [2, 9], price: 0.62 },
+  DigiKey: { origin: "Thief River Falls, US", carrier: "Priority", lead: [4, 6], late: 0.03, delay: [1, 3], price: 1 },
+  TME: { origin: "Łódź, PL", carrier: "Priority", lead: [3, 5], late: 0.04, delay: [1, 4], price: 1.04 },
+  Mouser: { origin: "Mansfield, US", carrier: "DHL Express", lead: [1, 3], late: 0.01, delay: [1, 1], price: 1.38 },
 } as const;
 type SupplierName = keyof typeof SUPPLIERS;
 
@@ -138,8 +138,8 @@ const CUSTOMERS: [string, string, string][] = [
  * express take longer to clear and slip more often. Express carriers clear customs themselves.
  */
 const BORDER: Record<string, { extraDays: number; lateFactor: number }> = {
-  "Zürich, CH": { extraDays: 2, lateFactor: 1.6 },
-  "Oslo, NO": { extraDays: 3, lateFactor: 1.9 },
+  "Zürich, CH": { extraDays: 2, lateFactor: 1.5 },
+  "Oslo, NO": { extraDays: 3, lateFactor: 1.7 },
 };
 
 const MODES: Mode[] = ["cheapest", "best", "fastest"];
