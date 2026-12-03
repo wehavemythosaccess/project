@@ -895,6 +895,8 @@ export default function Demo({ live = false }: { live?: boolean }) {
             </ul>
           </>
         )}
+        {/* The landing demo plays the sample board on its own: no loading or ordering there. */}
+        {live && (
         <div className="viewer-actions">
           <button className="btn" onClick={loadSample}>
             Use sample board
@@ -913,6 +915,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
             }}
           />
         </div>
+        )}
       </div>
 
       <div className="powered">
@@ -1199,7 +1202,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
               <button className="btn big" onClick={() => start(placements, name, undefined, lines, bomFile)}>
                 Start sourcing · {lines.length} lines
               </button>
-            ) : (
+            ) : live ? (
               <div className="order-actions">
                 {runActive && liveCount > 0 && (
                   <button className="btn ghost" disabled={busy} onClick={orderSoFar}>
@@ -1214,9 +1217,9 @@ export default function Demo({ live = false }: { live?: boolean }) {
                       : "Order everything · Creem"}
                 </button>
               </div>
-            )}
+            ) : null}
           </div>
-          {phase === "ready" ? (
+          {live && phase === "ready" ? (
             <PromoField value={promo} onChange={setPromo} disabled={busy} />
           ) : null}
           {phase === "ordered" && receipt ? (
