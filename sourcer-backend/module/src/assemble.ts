@@ -125,6 +125,10 @@ function verdictOut(v: Any, needQty: number | null) {
     lead_weeks_min: n(v.leadWeeksMin),
     eta_standard_earliest: n(v.etaStandardEarliest),
     eta_overall_earliest: n(v.etaOverallEarliest),
+    max_broker_stock: n(v.maxBrokerStock),
+    min_broker_usd: n(v.minBrokerUsd),
+    eta_standard_url: n(v.etaStandardUrl),
+    eta_overall_url: n(v.etaOverallUrl),
   };
 }
 
@@ -171,7 +175,9 @@ export function assembleRunDoc(r: RunRows): Any {
           cmpStr(a.queryKey, b.queryKey) ||
           Number(a.rowIdx) - Number(b.rowIdx)
       )
-      .map((a: Any) => ({
+      .map((a: Any) => {
+        const av = r.verdicts.find((v: Any) => mine(v) && v.stage === 'S6V' && v.candidateMpn === a.altMpn);
+        return {
         mpn: a.altMpn,
         manufacturer: n(a.altManufacturer),
         drop_in: a.dropIn,
@@ -186,12 +192,13 @@ export function assembleRunDoc(r: RunRows): Any {
         n_hosts: n(a.nHosts),
         evidence: a.evidence || [],
         urls: a.urls || [],
-        verdict: verdictOut(r.verdicts.find((v: Any) => mine(v) && v.stage === 'S6V' && v.candidateMpn === a.altMpn), needQty),
-        offers: r.offers
+        verdict: verdictOut(av, needQty),
+        offers: !av ? [] : r.offers
           .filter((o: Any) => mine(o) && o.stage === 'S6' && o.candidateMpn === a.altMpn)
           .sort(sortOffers)
           .map((o: Any) => offerOut(o, checkOf(o))),
-      }));
+        };
+      });
     return {
       line_id: l.lineId,
       mpn: l.mpn,

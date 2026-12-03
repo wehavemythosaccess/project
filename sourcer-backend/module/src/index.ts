@@ -258,7 +258,7 @@ const verdict = table(
     ...rowCommon,
     role: t.string(),
     candidateMpn: t.string(),
-    verdict: t.string(), // OK | UNAVAILABLE | PRICE_CRAZY | NO_DATA
+    verdict: t.string(), // OK | UNAVAILABLE | PRICE_CRAZY | NO_PRICE | NO_DATA
     needQty: t.option(t.f64()),
     totalStandardStock: t.option(t.f64()),
     bestDist: t.option(t.string()),
@@ -515,6 +515,7 @@ function ingestPage(
   makeRow: (row: any, rowIdx: number, lsKey: string, q: any) => any
 ) {
   requireWriter(ctx);
+  if (!STAGE_TABLE[stage]) throw new SenderError(`stage ${stage} has no table to ingest into`);
   const r = mustRun(ctx, runId);
   const q0 = ctx.db.query.queryKey.find(queryKey);
   if (!q0) throw new SenderError(`unknown query ${queryKey}; call begin_query first`);
@@ -737,7 +738,7 @@ export const begin_query = spacetimedb.reducer(
   (ctx, a) => {
     requireWriter(ctx);
     mustRun(ctx, a.runId);
-    if (!STAGE_TABLE[a.stage]) throw new SenderError(`unknown stage ${a.stage}`);
+    if (!a.stage.trim()) throw new SenderError('stage must not be empty');
     checkKeyLabel(a.keyLabel);
     const s = ctx.db.shard.shardId.find(`${a.runId}:${a.shardLabel}`);
     if (!s) throw new SenderError(`unknown shard ${a.shardLabel}`);
@@ -754,7 +755,8 @@ export const begin_query = spacetimedb.reducer(
       finishedAt: undefined, durationMs: undefined, totalRows: undefined, rowsReceived: 0, previewOnly: false,
       notes: [], costUsd: 0, error: undefined, lastSentAtMs: a.sentAtMs,
     });
-    for (const lineId of a.lineIds) {
+    // stages without a row table (intermediate queries) have no line_stage
+    for (const lineId of STAGE_TABLE[a.stage] ? a.lineIds : []) {
       const lsId = lsIdOf(a.runId, lineId, a.stage);
       const ls = ctx.db.lineStage.lsId.find(lsId);
       if (ls) ctx.db.lineStage.lsId.update({ ...ls, status: 'running', updatedAt: ctx.timestamp });
@@ -782,6 +784,29 @@ export const fail_query = spacetimedb.reducer(
     }
     const s = ctx.db.shard.shardId.find(`${q.runId}:${q.shardLabel}`)!;
     ctx.db.shard.shardId.update({ ...s, queriesFailed: s.queriesFailed + 1, updatedAt: ctx.timestamp });
+  }
+);
+
+// Closes an intermediate query (no ingested rows). A second call is a no-op.
+export const finish_query = spacetimedb.reducer(
+  {
+    runId: t.string(), queryKey: t.string(), resultSetId: t.string(), totalRows: t.option(t.u32()),
+    durationMs: t.option(t.u32()), notes: t.array(t.string()), costUsd: t.f64(),
+  },
+  (ctx, a) => {
+    requireWriter(ctx);
+    const r = mustRun(ctx, a.runId);
+    const q = ctx.db.query.queryKey.find(a.queryKey);
+    if (!q || q.runId !== a.runId) throw new SenderError(`unknown query ${a.queryKey} in run ${a.runId}`);
+    if (q.status === 'done') return;
+    ctx.db.query.queryKey.update({
+      ...q, status: 'done', resultSetId: a.resultSetId, totalRows: a.totalRows, durationMs: a.durationMs,
+      notes: a.notes, costUsd: a.costUsd, finishedAt: ctx.timestamp,
+    });
+    const s = ctx.db.shard.shardId.find(`${a.runId}:${q.shardLabel}`);
+    if (s)
+      ctx.db.shard.shardId.update({ ...s, costUsd: s.costUsd + a.costUsd, queriesOk: s.queriesOk + 1, updatedAt: ctx.timestamp });
+    ctx.db.run.runId.update({ ...r, costUsd: r.costUsd + a.costUsd, queriesOk: r.queriesOk + 1, updatedAt: ctx.timestamp });
   }
 );
 
