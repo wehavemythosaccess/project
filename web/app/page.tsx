@@ -1,22 +1,17 @@
 import Link from "next/link";
 import Chrome from "@/components/Chrome";
 import Demo from "@/components/Demo";
+import HowItWorks from "@/components/HowItWorks";
 import ShaderBackground from "@/components/ShaderBackground";
+import SiteHeader from "@/components/SiteHeader";
 import "./landing.css";
 
-const NAV = [
-  ["How it works", "#how"],
-  ["Demo", "#demo"],
-  ["Why Sourcery", "#why"],
-  ["Control center", "/dashboard"],
-] as const;
-
-const STEPS = [
-  ["Upload", "You", "Drop a board export: placements or a zip from your CAD tool."],
-  ["Source", "Sourcery", "Every part on the board is matched to suppliers while you watch it in 3D."],
-  ["Choose", "You", "Cheapest, best or fastest. One switch reprices the whole bill of materials."],
-  ["Pay", "Sourcery", "One checkout for every part, handled through Creem."],
-  ["Track", "Sourcery", "Each line shows whether it is on track. Late parts are reordered by express."],
+// What the demo below does with the sample board.
+const FACTS = [
+  ["1", "order", "for the whole board, instead of a cart per distributor"],
+  ["67", "lines", "on the sample board, sourced in about ten seconds"],
+  ["3", "priorities", "cheapest, best or fastest, switched with one click"],
+  ["1", "checkout", "for every supplier, through Creem"],
 ] as const;
 
 // [topic, buying yourself, with Sourcery, state of the feature today]
@@ -34,21 +29,7 @@ export default function Page() {
     <>
       <ShaderBackground />
       <Chrome />
-      <header className="header label">
-        <a href="#intro" className="brand">
-          Sourcery
-        </a>
-        <nav>
-          {NAV.map(([text, href]) => (
-            <a key={href} href={href}>
-              {text}
-            </a>
-          ))}
-        </nav>
-        <a href="#demo" className="cta">
-          Try the demo
-        </a>
-      </header>
+      <SiteHeader />
 
       <main>
         <section id="intro" className="hero">
@@ -85,30 +66,58 @@ export default function Page() {
           <section id="how" className="pro-section">
             <p className="eyebrow">How it works</p>
             <h2>From board file to your bench.</h2>
-            <ol className="steps">
-              {STEPS.map(([title, who, text], i) => (
-                <li key={title} className="reveal">
-                  <span className="step-no">{String(i + 1).padStart(2, "0")}</span>
-                  <h3>{title}</h3>
-                  <span className={`who${who === "You" ? " you" : ""}`}>{who}</span>
+            <HowItWorks />
+          </section>
+
+          <section className="band statement">
+            <div className="pro-section">
+              <h2>
+                You upload the board.
+                <br />
+                We handle everything after it.
+              </h2>
+            </div>
+          </section>
+
+          <section id="demo" className="pro-section">
+            <p className="eyebrow">Demo</p>
+            <h2>Order a real board.</h2>
+            <p className="body">
+              The sample is an open-source motor driver. Prices, suppliers and delays are simulated.
+            </p>
+            <Demo />
+          </section>
+
+          <section className="pro-section results">
+            <p className="eyebrow">In the demo</p>
+            <h2>
+              Same board.
+              <br />
+              Less work.
+            </h2>
+            <ul className="facts-grid">
+              {FACTS.map(([value, unit, text]) => (
+                <li key={unit}>
+                  <p className="fact-value">
+                    {value} <span>{unit}</span>
+                  </p>
                   <p>{text}</p>
                 </li>
               ))}
-            </ol>
+            </ul>
           </section>
 
-          <section id="demo" className="band">
-            <div className="pro-section">
-              <p className="eyebrow">Demo</p>
-              <h2>Order a real board.</h2>
-              <p className="band-note">
-                The sample is an open-source motor driver. Prices, suppliers and delays are
-                simulated.
-              </p>
-            </div>
-            <div className="band-demo">
-              <Demo />
-            </div>
+          <section className="pro-section visibility">
+            <p className="eyebrow">Visibility</p>
+            <h2>Every order, in one view.</h2>
+            <p className="body">
+              Orders, late lines, spending and supplier performance in one place, with the rules
+              that decide when a part gets rescued.
+            </p>
+            <Link className="frame" href="/dashboard" aria-label="Open the control center">
+              <iframe src="/dashboard" title="Control center preview" loading="lazy" tabIndex={-1} />
+            </Link>
+            <p className="frame-note">Live preview on sample data. Click to open the control center.</p>
           </section>
 
           <section id="why" className="pro-section">
@@ -135,38 +144,6 @@ export default function Page() {
                 </div>
               ))}
             </div>
-          </section>
-
-          <section className="pro-section split">
-            <div>
-              <p className="eyebrow">Control center</p>
-              <h2>Every order, in one view.</h2>
-              <p className="body">
-                Orders, late lines, spending and supplier performance in one place, with the rules
-                that decide when a part gets rescued. Runs on sample data today.
-              </p>
-              <Link className="pro-btn" href="/dashboard">
-                Open the control center
-              </Link>
-            </div>
-            <ul className="facts">
-              <li>
-                <strong>Orders</strong>
-                <span>Every line with supplier, promised date and status</span>
-              </li>
-              <li>
-                <strong>Tracking</strong>
-                <span>Late lines and one-click rescue orders</span>
-              </li>
-              <li>
-                <strong>Spending</strong>
-                <span>Volume, margin and rescue costs</span>
-              </li>
-              <li>
-                <strong>Suppliers</strong>
-                <span>On-time share and advice to pass on</span>
-              </li>
-            </ul>
           </section>
 
           <section id="contact" className="band closing">

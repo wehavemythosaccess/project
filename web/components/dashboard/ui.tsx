@@ -33,11 +33,39 @@ export function PageHead({ title, note, children }: { title: string; note?: stri
   );
 }
 
-export function Stat({ label, value, note, tone }: { label: string; value: string; note?: string; tone?: "bad" | "good" }) {
+/** Trend of one measure over the last weeks; the tile's value and note carry the numbers. */
+function Sparkline({ series }: { series: number[] }) {
+  const min = Math.min(...series);
+  const span = Math.max(...series) - min || 1;
+  const points = series.map((v, i) => `${(i / (series.length - 1)) * 70 + 1},${23 - ((v - min) / span) * 20}`);
+  return (
+    <svg className="spark" width="72" height="26" viewBox="0 0 72 26" aria-hidden>
+      <polyline points={points.join(" ")} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function Stat({
+  label,
+  value,
+  note,
+  tone,
+  series,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  tone?: "bad" | "good";
+  /** The same measure per week, oldest first. */
+  series?: number[];
+}) {
   return (
     <div className="stat">
       <p className="stat-label">{label}</p>
-      <p className={`stat-value${tone ? ` ${tone}` : ""}`}>{value}</p>
+      <div className="stat-row">
+        <p className={`stat-value${tone ? ` ${tone}` : ""}`}>{value}</p>
+        {series && series.length > 1 && <Sparkline series={series} />}
+      </div>
       {note && <p className="muted small">{note}</p>}
     </div>
   );
@@ -67,7 +95,7 @@ export function Card({ title, note, action, children }: { title?: string; note?:
           {action}
         </div>
       )}
-      {children}
+      <div className="card-body">{children}</div>
     </section>
   );
 }
@@ -106,9 +134,16 @@ export const bucketRows = (buckets: Bucket[]) =>
 
 /** Vertical bars for a short time series, value on top of each bar. */
 export function ColumnChart({ columns }: { columns: { label: string; value: number; tip: string }[] }) {
-  const top = Math.max(...columns.map((c) => c.value), 1);
+  const peak = Math.max(...columns.map((c) => c.value), 1);
+  const step = 10 ** Math.floor(Math.log10(peak));
+  const top = Math.ceil(peak / (step / 2)) * (step / 2);
   return (
     <div className="columns" role="img" aria-label="Order volume per week">
+      {[1, 0.5].map((f) => (
+        <span key={f} className="gridline" style={{ bottom: `${f * 100}%` }}>
+          {eur(top * f)}
+        </span>
+      ))}
       {columns.map((c) => (
         <div key={c.label} className="column" data-tip={c.tip}>
           <span className="column-value">{eur(c.value)}</span>

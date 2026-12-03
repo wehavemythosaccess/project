@@ -3,14 +3,20 @@
 import Link from "next/link";
 import { useDashboard } from "@/components/dashboard/store";
 import { Card, ColumnChart, OrdersTable, PageHead, Stat, Tag, day, eur, pct } from "@/components/dashboard/ui";
-import { WEEKS, lineStatus, lineTotal, rescueCost, weeklySpend } from "@/lib/orders";
+import { WEEKS, byWeek, economics, lineStatus, lineTotal, rescueCost, weeklySpend } from "@/lib/orders";
 
 export default function Overview() {
-  const { now, orders, late, money, rescue, advice } = useDashboard();
+  const { now, orders, late, money, rescue, advice, settings } = useDashboard();
   const lines = orders.flatMap((o) => o.lines);
   const open = orders.filter((o) => o.lines.some((l) => lineStatus(l, o, now) !== "delivered")).length;
   const onTime = lines.filter((l) => l.delayDays === 0).length / (lines.length || 1);
   const weeks = weeklySpend(orders, now);
+  const grouped = byWeek(orders, now);
+  const onTimeByWeek = grouped.map((week) => {
+    const all = week.flatMap((o) => o.lines);
+    return all.filter((l) => l.delayDays === 0).length / (all.length || 1);
+  });
+  const netByWeek = grouped.map((week) => economics(week, settings).net);
 
   return (
     <>
@@ -18,9 +24,9 @@ export default function Overview() {
       <div className="stats">
         <Stat label="Open orders" value={String(open)} note={`of ${orders.length}`} />
         <Stat label="Lines tracked late" value={String(late.length)} tone={late.length ? "bad" : undefined} note="not yet rescued" />
-        <Stat label="On-time lines" value={pct(onTime)} note="kept the promised date" />
-        <Stat label="Order volume" value={eur(money.volume)} note={`${WEEKS} weeks`} />
-        <Stat label="Net margin" value={eur(money.net)} tone={money.net < 0 ? "bad" : "good"} note="margin minus rescue costs" />
+        <Stat label="On-time lines" value={pct(onTime)} note="kept the promised date" series={onTimeByWeek} />
+        <Stat label="Order volume" value={eur(money.volume)} note={`${WEEKS} weeks`} series={weeks.map((w) => w.value)} />
+        <Stat label="Net margin" value={eur(money.net)} tone={money.net < 0 ? "bad" : "good"} note="margin minus rescue costs" series={netByWeek} />
       </div>
 
       <div className="grid-2">

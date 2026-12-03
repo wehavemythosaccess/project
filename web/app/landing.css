@@ -1,8 +1,74 @@
-/* Everything below the hero: a calm, light layout. The hero keeps the site's dark shader look. */
+/* The hero keeps the site's dark shader look. Everything after it is one light theme
+   that slides over the hero as a sheet. */
 
 .hero .wordmark {
   font-size: clamp(3rem, 15.4vw, 30rem);
 }
+
+/* Header: quiet over the hero, a solid bar on the light page */
+
+.site-header {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  height: 64px;
+  padding: 0 32px;
+  border-bottom: 1px solid transparent;
+  color: #fff;
+  font-family: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    background 0.35s ease,
+    color 0.35s ease,
+    border-color 0.35s ease;
+}
+
+.site-header.solid {
+  background: #fff;
+  border-color: #e4e7ec;
+  color: #14161b;
+}
+
+.site-brand {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.site-header nav {
+  display: flex;
+  gap: 28px;
+  margin-right: auto;
+}
+
+.site-header nav a {
+  opacity: 0.85;
+  transition: opacity 0.15s;
+}
+
+.site-header nav a:hover {
+  opacity: 1;
+}
+
+.site-cta {
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: #0162ff;
+  color: #fff;
+  transition: background 0.15s;
+}
+
+.site-cta:hover {
+  background: #0050d4;
+}
+
+/* Light page */
 
 .pro {
   --ink: #14161b;
@@ -12,7 +78,11 @@
   --night: #0a0f1c;
   position: relative;
   z-index: 2;
+  margin-top: -32px;
+  border-radius: 32px 32px 0 0;
+  overflow: clip; /* clip, not hidden: hidden would break the sticky example screen */
   background: #fff;
+  box-shadow: 0 -24px 80px rgba(0, 0, 0, 0.35);
   color: var(--ink);
   font-family: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
   font-size: 17px;
@@ -48,7 +118,7 @@
 }
 
 .pro-lead {
-  padding-bottom: 32px;
+  padding-bottom: 16px;
 }
 
 .lead {
@@ -59,86 +129,203 @@
 }
 
 .pro .body {
-  max-width: 32em;
-  margin-top: 20px;
+  max-width: 34em;
+  margin-top: 16px;
   color: var(--muted);
 }
 
-/* Steps */
+/* How it works: example screen on the left, steps on the right */
 
-.steps {
+.how {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 56px;
+  align-items: start;
   margin-top: 56px;
-  list-style: none;
-  border-top: 1px solid var(--line);
 }
 
-.steps li {
+.how-media {
+  position: sticky;
+  top: 112px;
   display: grid;
-  align-content: start;
-  gap: 8px;
-  padding: 24px 24px 8px 0;
+  place-items: center;
+  min-height: 480px;
+  padding: 48px;
+  border-radius: 14px;
+  overflow: hidden;
+  background:
+    linear-gradient(rgba(10, 15, 28, 0.78), rgba(10, 15, 28, 0.78)),
+    url("/sample/board-top.svg") center / 150% no-repeat,
+    var(--night);
 }
 
-.steps li + li {
-  padding-left: 24px;
-  border-left: 1px solid var(--line);
+.media-note {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mock {
+  width: min(100%, 420px);
+  padding: 24px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  font-size: 14px;
+  animation: mock-in 0.35s ease;
+}
+
+@keyframes mock-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.mock-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mock-kicker {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mock-title {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.mock-tag {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.mock dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid #eef0f3;
+}
+
+.mock dt {
+  color: var(--muted);
+}
+
+.mock dd {
+  font-weight: 500;
+  text-align: right;
+}
+
+.mock-action {
+  display: block;
+  width: fit-content;
+  margin: 18px 0 0 auto;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.how-steps {
+  list-style: none;
+}
+
+.how-steps li {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 28px 0;
+  border-bottom: 1px solid var(--line);
+  color: #a3a9b3;
+  transition:
+    color 0.3s,
+    border-color 0.3s;
+}
+
+.how-steps li.on {
+  border-color: var(--blue);
+  color: var(--ink);
 }
 
 .step-no {
-  color: var(--muted);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
-.steps h3 {
-  font-size: 24px;
+.how-steps h3 {
+  font-size: 28px;
   font-weight: 500;
   letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.how-steps p {
+  max-height: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 16px;
+  opacity: 0;
+  transition:
+    max-height 0.35s ease,
+    opacity 0.35s ease,
+    margin 0.35s ease;
+}
+
+.how-steps li.on p {
+  max-height: 6em;
+  margin-top: 10px;
+  opacity: 1;
 }
 
 .who {
-  color: var(--muted);
   font-size: 13px;
   font-weight: 500;
 }
 
-.who.you {
+.how-steps li.on .who.you {
   color: var(--blue);
-}
-
-.steps p {
-  color: var(--muted);
-  font-size: 15px;
 }
 
 /* Dark bands */
 
 .band {
-  background: var(--night);
+  background:
+    linear-gradient(rgba(10, 15, 28, 0.9), rgba(10, 15, 28, 0.9)),
+    url("/sample/board-top.svg") center / 90% no-repeat,
+    var(--night);
   color: #fff;
 }
 
-.band .pro-section {
-  padding-bottom: 40px;
-}
-
-.band .eyebrow {
-  color: #7fb0ff;
+.band.statement .pro-section {
+  padding: 220px 32px 88px;
 }
 
 .band-note {
   max-width: 34em;
   margin-top: 16px;
   color: #aab3c2;
-}
-
-/* The demo keeps its own dark styling, which expects the site's heavier type. */
-.band-demo {
-  padding: 0 32px 112px;
-  font-weight: 600;
-  line-height: 1.1;
 }
 
 .closing .pro-section {
@@ -159,6 +346,77 @@
 
 .pro-btn:hover {
   background: #0050d4;
+}
+
+/* Results */
+
+.results {
+  padding-top: 0;
+}
+
+.facts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 48px;
+  border-top: 1px solid var(--line);
+}
+
+.facts-grid li {
+  padding: 28px 24px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.facts-grid li + li {
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.fact-value {
+  margin-bottom: 10px;
+  color: var(--ink);
+  font-size: clamp(40px, 4.4vw, 60px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.fact-value span {
+  font-size: 0.42em;
+  letter-spacing: -0.01em;
+}
+
+/* Control center preview: the real page in a frame */
+
+.visibility {
+  padding-top: 0;
+}
+
+.frame {
+  display: block;
+  position: relative;
+  height: 620px;
+  margin-top: 48px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f6f7f9;
+  box-shadow: 0 30px 80px rgba(20, 22, 27, 0.12);
+}
+
+.frame iframe {
+  width: 125%;
+  height: 125%;
+  border: 0;
+  transform: scale(0.8);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.frame-note {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 14px;
 }
 
 /* Comparison */
@@ -219,41 +477,6 @@
   white-space: nowrap;
 }
 
-/* Control center teaser */
-
-.split {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 64px;
-  align-items: center;
-  border-top: 1px solid var(--line);
-}
-
-.facts {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-
-.facts li {
-  display: grid;
-  grid-template-columns: 120px 1fr;
-  gap: 16px;
-  padding: 18px 24px;
-  font-size: 15px;
-}
-
-.facts li + li {
-  border-top: 1px solid var(--line);
-}
-
-.facts strong {
-  font-weight: 600;
-}
-
-.facts span {
-  color: var(--muted);
-}
-
 .pro-footer {
   display: flex;
   flex-wrap: wrap;
@@ -274,20 +497,241 @@
   margin-right: auto;
 }
 
+/* Quieter entrance than the hero's blur */
+
+.pro .reveal {
+  filter: none;
+  transform: translateY(12px);
+  transition:
+    opacity 0.5s ease,
+    transform 0.5s ease;
+}
+
+.pro .reveal.in {
+  transform: none;
+}
+
+/* The demo, restyled for the light page. The 3D viewer stays a dark screen. */
+
+.pro .demo {
+  --fg: #14161b;
+  --bg: #fff;
+  --dim: #5d6470;
+  --line: #e4e7ec;
+  --panel: #fff;
+  --late: #c0362c;
+  margin-top: 48px;
+  font-size: 15px;
+}
+
+.pro .demo .label {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-transform: none;
+}
+
+.pro .demo .viewer {
+  --fg: #fff;
+  --dim: rgba(255, 255, 255, 0.62);
+  --line: rgba(255, 255, 255, 0.18);
+  border: 0;
+  border-radius: 14px;
+  background: var(--night);
+  color: #fff;
+}
+
+.pro .demo .dropzone .display-s {
+  font-size: clamp(28px, 3.4vw, 46px);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  text-transform: none;
+  filter: none;
+  opacity: 1;
+}
+
+.pro .demo .btn {
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
+  text-transform: none;
+}
+
+.pro .demo .btn:hover:not(:disabled) {
+  background: #0050d4;
+  opacity: 1;
+}
+
+.pro .demo .btn.ghost {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
+.pro .demo .btn.ghost:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.pro .demo .btn.small {
+  padding: 6px 10px;
+  background: var(--late);
+  font-size: 13px;
+}
+
+.pro .demo .btn.big {
+  padding: 14px 24px;
+  font-size: 16px;
+}
+
+.pro .demo .btn:disabled {
+  background: #cfd4dc;
+  opacity: 1;
+}
+
+.pro .demo .powered,
+.pro .demo .modes,
+.pro .demo .table-wrap {
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.pro .demo .table-wrap {
+  overflow: auto;
+}
+
+.pro .demo .powered a:hover {
+  background: #f6f7f9;
+}
+
+.pro .demo .powered strong {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  text-transform: none;
+}
+
+.pro .demo .mode.on {
+  background: #eef3ff;
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+  color: var(--ink);
+}
+
+.pro .demo .mode.on .dim {
+  color: var(--muted);
+}
+
+.pro .demo .mode .label:first-child {
+  text-transform: capitalize;
+}
+
+.pro .demo .mode-total {
+  font-size: 32px;
+  font-weight: 500;
+}
+
+.pro .demo table {
+  font-size: 14px;
+}
+
+.pro .demo th {
+  background: #f6f7f9;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-transform: none;
+}
+
+.pro .demo th,
+.pro .demo td {
+  padding: 11px 14px;
+}
+
+.pro .demo .sub {
+  font-size: 12px;
+  text-transform: none;
+}
+
+.pro .demo tbody tr {
+  animation: pro-row-in 0.5s ease;
+}
+
+.pro .demo tbody tr:hover {
+  background: #f9fafb;
+}
+
+@keyframes pro-row-in {
+  from {
+    opacity: 0;
+    background: #eef3ff;
+  }
+}
+
+.pro .demo .orderbar {
+  align-items: center;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.pro .demo .orderbar .display-s {
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  text-transform: none;
+}
+
+.pro .demo .status {
+  font-size: 17px;
+}
+
+.pro .demo .notice.error {
+  border-radius: 8px;
+  font-size: 15px;
+}
+
 @media (max-width: 900px) {
+  .site-header {
+    padding: 0 16px;
+  }
+
+  .site-header nav {
+    display: none;
+  }
+
   .pro-section {
     padding: 72px 20px;
   }
 
-  .steps {
+  .how {
     grid-template-columns: 1fr;
+    gap: 24px;
   }
 
-  .steps li,
-  .steps li + li {
-    padding: 20px 0;
+  .how-media {
+    position: static;
+    min-height: 340px;
+    padding: 48px 20px 24px;
+  }
+
+  .band.statement .pro-section {
+    padding: 120px 20px 56px;
+  }
+
+  .facts-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .facts-grid li,
+  .facts-grid li + li {
+    padding: 24px 12px 24px 0;
     border-left: 0;
-    border-bottom: 1px solid var(--line);
+  }
+
+  .frame {
+    height: 420px;
   }
 
   .compare-row {
@@ -299,26 +743,9 @@
   .compare-head {
     display: none;
   }
-
-  .split {
-    grid-template-columns: 1fr;
-    gap: 32px;
-  }
-
-  .band-demo {
-    padding: 0 12px 72px;
-  }
 }
 
-/* Quieter entrance than the hero's blur */
-.pro .reveal {
-  filter: none;
-  transform: translateY(12px);
-  transition:
-    opacity 0.5s ease,
-    transform 0.5s ease;
-}
-
-.pro .reveal.in {
-  transform: none;
+/* Keeps the links readable where the hero shader runs light */
+.site-header:not(.solid) {
+  background: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0));
 }

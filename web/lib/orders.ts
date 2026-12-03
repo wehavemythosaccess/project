@@ -387,6 +387,14 @@ export function spendBy(orders: Order[], key: (order: Order, line: OrderLine) =>
 }
 
 /** Order volume per week, oldest first; `start` is the first day of each week (epoch ms). */
+/** Orders grouped by the week they were placed in, oldest week first. */
+export function byWeek(orders: Order[], now: number): Order[][] {
+  return Array.from({ length: WEEKS }, (_, i) => {
+    const end = now - (WEEKS - 1 - i) * 7 * DAY;
+    return orders.filter((o) => o.placedAt > end - 7 * DAY && o.placedAt <= end);
+  });
+}
+
 export function weeklySpend(orders: Order[], now: number) {
   return Array.from({ length: WEEKS }, (_, i) => {
     const end = now - (WEEKS - 1 - i) * 7 * DAY;

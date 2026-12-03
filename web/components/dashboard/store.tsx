@@ -32,6 +32,9 @@ interface Store {
   rescue: (keys: string[]) => void;
   updateSettings: (settings: Settings) => void;
   reset: () => void;
+  /** Text typed into the search box in the top bar. */
+  query: string;
+  setQuery: (query: string) => void;
 }
 
 const Context = createContext<Store | null>(null);
@@ -41,6 +44,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const [now, setNow] = useState(0);
   const [orders, setOrders] = useState<Order[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
     const at = Date.now();
@@ -75,8 +79,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         resetLocalData();
         load();
       },
+      query,
+      setQuery,
     };
-  }, [now, orders, settings, load]);
+  }, [now, orders, settings, query, load]);
 
   return <Context.Provider value={store}>{children}</Context.Provider>;
 }

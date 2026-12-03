@@ -8,9 +8,8 @@ import { lineStatus } from "@/lib/orders";
 const FILTERS = ["All", "Late", "In transit", "Delivered"] as const;
 
 export default function Orders() {
-  const { now, orders } = useDashboard();
+  const { now, orders, query, setQuery } = useDashboard();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("All");
-  const [query, setQuery] = useState("");
 
   const visible = orders.filter((order) => {
     const statuses = order.lines.map((l) => lineStatus(l, order, now));
@@ -32,13 +31,11 @@ export default function Orders() {
             </button>
           ))}
         </div>
-        <input
-          type="search"
-          placeholder="Search order, customer, part or supplier"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search orders"
-        />
+        {query && (
+          <button className="chip" onClick={() => setQuery("")} title="Clear search">
+            Search: {query} <span aria-hidden>×</span>
+          </button>
+        )}
       </div>
       <Card>
         <OrdersTable orders={visible} now={now} />
