@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { PHASES, phaseOf } from "@/lib/sourcer/doc";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readUpload, parsePlacements, toBom } from "@/lib/board";
 import { saveOrder } from "@/lib/orders";
@@ -609,6 +610,12 @@ export default function Demo({ live = false }: { live?: boolean }) {
   ).length;
   const finalCount = runLines.filter((lp) => FINAL_PHASES.has(lp.phase)).length;
   const runActive = live && phase === "sourcing";
+  const pending = live && !!progress && (progress.status === "connecting" || progress.status === "queued" || progress.status === "running");
+  const waiting = !progress || progress.status !== "running" || identifiedCount === 0;
+  const pct = nRun
+    ? Math.round(((0.3 * identifiedCount + 0.5 * liveCount + 0.2 * finalCount) / nRun) * 100)
+    : 0;
+  const stepPhase = progress ? phaseOf(progress.activity) : -1;
   const elapsed = timing.running ? clock((timing.ended ?? Math.max(now, timing.running)) - timing.running) : "00:00";
   const runLabel = (() => {
     if (!progress) return "";
@@ -970,6 +977,43 @@ export default function Demo({ live = false }: { live?: boolean }) {
                 <span className="runstrip-count">
                   {identifiedCount}/{nRun} identified · {liveCount}/{nRun} priced · {finalCount}/{nRun} final
                 </span>
+              )}
+              {pending && (
+                <div className="runstrip-activity">
+                  <div
+                    className={`runbar${waiting ? " indeterminate" : ""}`}
+                    role="progressbar"
+                    aria-label="Sourcing progress"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={waiting ? undefined : pct}
+                  >
+                    <i style={waiting ? undefined : { width: `${pct}%` }} />
+                  </div>
+                  <div className="runstrip-current">
+                    {progress.status === "queued"
+                      ? progress.queueAhead == null
+                        ? "Queued · starts automatically"
+                        : `Queued · ${progress.queueAhead} ${progress.queueAhead === 1 ? "run" : "runs"} ahead · starts automatically`
+                      : progress.status === "connecting"
+                        ? "Connecting to the sourcing backend…"
+                        : (progress.current ?? "Working…")}
+                  </div>
+                  {waiting && (
+                    <div className="runstrip-hint">
+                      First part data usually arrives within a minute, first offers after about 4–5 minutes.
+                    </div>
+                  )}
+                  {progress.status === "running" && (
+                    <ol className="runsteps" aria-label="Pipeline phases">
+                      {PHASES.map((name, i) => (
+                        <li key={name} className={i === stepPhase ? "on" : i < stepPhase ? "past" : ""}>
+                          {name}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
               )}
               <span className="runstrip-actions">
                 {runActive && RUN_ACTIVE.has(progress.status) && (

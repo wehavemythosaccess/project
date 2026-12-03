@@ -1,4 +1,4 @@
-import type { BomLine, LineProgress, Mode, Offer, RunProgress } from "../types";
+import type { BomLine, LineProgress, Mode, Offer, RunProgress, StageActivity } from "../types";
 
 // Adapter between the demo and the sourcing backend's run document
 // (sourcer-backend/schema/sourcing-run.schema.json, contract in sourcer-backend/CONTRACT.md).
@@ -174,14 +174,96 @@ export function lineProgress(found: RunLine | undefined, runStatus: string): Lin
   };
 }
 
+/** A row of the backend's `query` table, as far as the activity summary needs it. */
+export interface QueryRow {
+  stage: string;
+  status: string;
+  shardLabel?: string | null;
+}
+
+// Pipeline order: stages sharing a label are shown as one step; `phase` indexes PHASES.
+export const PHASES = ["BOM", "Identify", "Offers", "Compare", "Alternatives", "Re-check"];
+const STEPS: { stages: string[]; label: string; phase: number }[] = [
+  { stages: ["S0"], label: "Reading the BOM", phase: 0 },
+  { stages: ["T0"], label: "Shipping routes", phase: 0 },
+  { stages: ["S1A"], label: "Searching the web for each part", phase: 1 },
+  { stages: ["S1"], label: "Identifying parts", phase: 1 },
+  { stages: ["S1G", "S2G"], label: "Resolving generic passives", phase: 1 },
+  { stages: ["S2"], label: "Choosing what to search", phase: 1 },
+  { stages: ["S3R"], label: "Reading distributor pages", phase: 2 },
+  { stages: ["S3"], label: "Normalising offers", phase: 2 },
+  { stages: ["S4"], label: "Comparing offers", phase: 3 },
+  { stages: ["S3BR", "S3B"], label: "Checking brokers", phase: 2 },
+  { stages: ["S5S", "S5P", "S5X", "S5"], label: "Looking for alternatives", phase: 4 },
+  { stages: ["S6C", "S6R", "S6", "S6V"], label: "Pricing alternatives", phase: 4 },
+  { stages: ["S8R", "S8"], label: "Re-checking stock and price", phase: 5 },
+];
+
+/** The index in PHASES of the phase the run is in: the latest one with running queries, else the latest started. */
+export function phaseOf(activity: StageActivity[]): number {
+  const phaseOfStage = (stage: string) => STEPS.find((st) => st.stages.includes(stage))?.phase ?? -1;
+  const running = activity.filter((a) => a.running > 0).map((a) => phaseOfStage(a.stage));
+  return Math.max(-1, ...(running.length ? running : activity.map((a) => phaseOfStage(a.stage))));
+}
+
+/** Per-step counts of the run's queries, in pipeline order, plus a sentence for what runs now. */
+export function activityOf(queries: QueryRow[]): { activity: StageActivity[]; current?: string; phase: number } {
+  const known = new Map<string, number>();
+  STEPS.forEach((st, i) => st.stages.forEach((s) => known.set(s, i)));
+  const rows: (StageActivity & { keys: Set<string>; order: number; phase: number })[] = [];
+  const byKey = new Map<string, (typeof rows)[number]>();
+  for (const q of queries) {
+    if (q.stage.startsWith("X")) continue;
+    const i = known.get(q.stage);
+    const key = i == null ? `?${q.stage}` : `#${i}`;
+    let row = byKey.get(key);
+    if (!row) {
+      row = {
+        stage: i == null ? q.stage : STEPS[i].stages[0],
+        label: i == null ? q.stage : STEPS[i].label,
+        running: 0,
+        done: 0,
+        failed: 0,
+        keys: new Set(),
+        order: i ?? STEPS.length,
+        phase: i == null ? -1 : STEPS[i].phase,
+      };
+      byKey.set(key, row);
+      rows.push(row);
+    }
+    if (q.status === "running" || q.status === "paging") {
+      row.running++;
+      if (q.shardLabel) row.keys.add(q.shardLabel);
+    } else if (q.status === "done") row.done++;
+    else if (q.status === "failed" || q.status === "abandoned") row.failed++;
+  }
+  rows.sort((a, b) => a.order - b.order);
+  const active = rows.find((r) => r.running > 0);
+  let current: string | undefined;
+  if (active) {
+    const total = active.running + active.done + active.failed;
+    const keys = active.keys.size;
+    current = `${active.label} · ${active.running} of ${total} ${total === 1 ? "search" : "searches"} running${
+      keys > 0 ? ` on ${keys} ${keys === 1 ? "key" : "keys"}` : ""
+    }`;
+  }
+  const phase = Math.max(-1, ...rows.map((r) => r.phase));
+  return {
+    activity: rows.map(({ stage, label, running, done, failed }) => ({ stage, label, running, done, failed })),
+    current,
+    phase,
+  };
+}
+
 /** The run's progress for our BOM lines, from its document (null before it exists). */
 export function runProgressOf(
   doc: RunDoc | null,
   lines: BomLine[],
-  base: { runId?: string; startedAt: number; queueAhead?: number; status?: RunProgress["status"] },
+  base: { runId?: string; queries?: QueryRow[]; startedAt: number; queueAhead?: number; status?: RunProgress["status"] },
 ): RunProgress {
   const raw = doc?.run.status ?? "queued";
   const status = base.status ?? (STATUSES.has(raw as RunProgress["status"]) ? (raw as RunProgress["status"]) : "running");
+  const act = activityOf(base.queries ?? []);
   const out: Record<string, LineProgress> = {};
   for (const line of lines) out[line.id] = lineProgress(doc ? docLineFor(doc, line) : undefined, doc ? raw : "queued");
   return {
@@ -191,6 +273,8 @@ export function runProgressOf(
     startedAt: base.startedAt,
     queriesOk: Number(doc?.run.queries_ok ?? 0),
     shards: (doc?.run.shards ?? []).map((s) => ({ label: s.label, status: s.status })),
+    activity: act.activity,
+    current: status === "running" ? act.current : undefined,
     lines: out,
   };
 }

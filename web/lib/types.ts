@@ -86,6 +86,14 @@ export interface LineProgress {
 }
 
 /** The state of a live sourcing run, reported while it streams. */
+export interface StageActivity {
+  stage: string;
+  label: string;
+  running: number;
+  done: number;
+  failed: number;
+}
+
 export interface RunProgress {
   runId?: string;
   status: "connecting" | "queued" | "running" | "complete" | "partial" | "failed" | "cancelled" | "unreachable" | "missing";
@@ -94,6 +102,10 @@ export interface RunProgress {
   startedAt: number;
   queriesOk: number;
   shards: { label: string; status: string }[];
+  /** Query activity per pipeline step, in pipeline order. */
+  activity: StageActivity[];
+  /** What is running now, as a sentence. */
+  current?: string;
   /** Keyed by BomLine.id. */
   lines: Record<string, LineProgress>;
 }

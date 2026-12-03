@@ -2164,3 +2164,90 @@
     animation: none !important;
   }
 }
+
+/* Live run activity: progress bar, current step, phase stepper */
+.pro .demo .runstrip-activity {
+  flex: 1 0 100%;
+  display: grid;
+  gap: 6px;
+  order: 5;
+}
+
+.pro .demo .runbar {
+  height: 4px;
+  border-radius: 999px;
+  background: #e4e7ec;
+  overflow: hidden;
+  position: relative;
+}
+
+.pro .demo .runbar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--blue);
+  transition: width 0.4s ease;
+}
+
+.pro .demo .runbar.indeterminate i {
+  position: absolute;
+  width: 35%;
+  animation: run-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes run-slide {
+  from {
+    left: -35%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+.pro .demo .runstrip-current {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pro .demo .runstrip-hint {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.pro .demo .runsteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.pro .demo .runsteps li + li::before {
+  content: "→";
+  margin-right: 14px;
+  color: #c3c8d1;
+}
+
+.pro .demo .runsteps li.past {
+  color: #1a7f4b;
+}
+
+.pro .demo .runsteps li.on {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pro .demo .runbar i {
+    animation: none !important;
+    transition: none;
+  }
+  .pro .demo .runbar.indeterminate i {
+    left: 0;
+    width: 100%;
+    opacity: 0.4;
+  }
+}

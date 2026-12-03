@@ -1,5 +1,5 @@
 import { sourcerToken } from "./auth";
-import { isFinished, type Rates, type RunDoc } from "./doc";
+import { isFinished, type QueryRow, type Rates, type RunDoc } from "./doc";
 
 // Connection to the sourcing backend (SpacetimeDB module `sourcer`). A run is started with the
 // `upload_bom_csv` reducer over a WebSocket, and its rows come back over a subscription on the
@@ -54,7 +54,7 @@ export async function* watchRun(
   deadline: number,
   signal?: AbortSignal,
   options?: { runId?: string; resume?: boolean },
-): AsyncGenerator<{ runId: string; doc: RunDoc; queueAhead: number; createdAt: number }> {
+): AsyncGenerator<{ runId: string; doc: RunDoc; queueAhead: number; createdAt: number; queries: QueryRow[] }> {
   const [{ DbConnection }, { assembleRunDoc }] = await Promise.all([
     import("./module_bindings"),
     import("./assemble"),
@@ -159,11 +159,12 @@ export async function* watchRun(
             if (other.runId === runId || !(other.status === "queued" || other.status === "running")) continue;
             if (other.createdAt.toDate().getTime() <= mine) queueAhead++;
           }
+          const queries = [...db.query.iter()];
           const doc: RunDoc = assembleRunDoc({
             run,
             requestLines: [...db.runRequestLine.iter()],
             shards: [...db.shard.iter()],
-            queries: [...db.query.iter()],
+            queries,
             lineStages: [...db.lineStage.iter()],
             lines: [...db.bomLine.iter()],
             prelims: [...db.prelim.iter()],
@@ -172,7 +173,7 @@ export async function* watchRun(
             verdicts: [...db.verdict.iter()],
             alternatives: [...db.alternative.iter()],
           });
-          yield { runId, doc, queueAhead, createdAt: mine };
+          yield { runId, doc, queueAhead, createdAt: mine, queries };
           if (isFinished(doc)) return;
         }
         await new Promise((resolve) => setTimeout(resolve, THROTTLE_MS));
