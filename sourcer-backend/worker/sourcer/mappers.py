@@ -324,6 +324,7 @@ def map_offer(row):
         "src": opt(r.s("src")),
         "distributor": opt(r.s("distributor")),
         "dist_key": opt(r.s("dist_key")),
+        "supplier_pn": opt(r.s("supplier_pn")),
         "seller_class": opt(r.s("seller_class") or "unknown"),
         "offered_mpn": opt(r.s("offered_mpn")),
         "url": opt(url),

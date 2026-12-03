@@ -6,7 +6,7 @@ sourcing run. `example.json` is a small valid document.
 Per BOM line the document holds:
 
 - `identity`: the part number as distributors list it, manufacturer, package, lifecycle.
-- `offers`: one entry per seller and page, with stock, price breaks, a delivery estimate,
+- `offers`: one entry per seller and page, with the seller's own part number (`supplier_pn`, the order code or SKU to put on an order; null when the page shows none), stock, price breaks, a delivery estimate,
   links for a follow-up ordering agent, and the quotes the numbers were read from.
   Standard distributors and brokers are told apart by `seller_class`.
 - `verdict`: `OK`, `UNAVAILABLE`, `PRICE_CRAZY`, `NO_PRICE` or `NO_DATA` at the needed

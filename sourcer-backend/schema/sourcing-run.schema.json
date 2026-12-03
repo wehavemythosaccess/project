@@ -335,6 +335,13 @@
           ],
           "description": "Part number as written in the offer; may be a packing variant of the searched one."
         },
+        "supplier_pn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The seller's own part number for this offer (order code, SKU or catalogue number, for example a DigiKey 296-50396-1-ND), as written on the page; not the manufacturer part number. Null when the page shows none."
+        },
         "stock": {
           "type": [
             "number",

@@ -18,7 +18,8 @@ const PageMeta = t.object('PageMeta', {
   previewOnly: t.bool(), // the stage query itself came back as preview
   notes: t.array(t.string()), // Keenable server notes/warnings
   durationMs: t.option(t.u32()), // Keenable wall time for this page's query
-  costUsd: t.f64(), // cost of this page's query (0.10, or 0 if it reused an earlier response)
+  costUsd: t.f64(), // cost of the queries behind this page (0.10 each)
+  nQueries: t.u32(), // successful Keenable queries behind this page (stage query, probes, page queries)
   sentAtMs: t.f64(), // orchestrator clock (ms since epoch) just before the HTTP call; for latency measurement
 });
 
@@ -40,6 +41,7 @@ const offerExtra = {
   src: t.option(t.string()),
   sellerClass: t.option(t.string()), // standard | standard_via_aggregator | broker | marketplace | unknown
   distKey: t.option(t.string()),
+  supplierPn: t.option(t.string()), // the seller's own order code / SKU (not the manufacturer part number)
   stockN: t.option(t.f64()),
   needQty: t.option(t.f64()),
   orderQty: t.option(t.f64()),
@@ -417,7 +419,7 @@ const AltIn = t.object('AltIn', {
 });
 
 // ---------------------------------------------------------------- helpers
-const STAGE_ORDER = ['S0', 'S1', 'S3', 'S4', 'S3B', 'S5', 'S6', 'S6V', 'S8'];
+const STAGE_ORDER = ['S0', 'S1', 'S3', 'S3B', 'S4', 'S5', 'S6', 'S6V', 'S8'];
 // stage -> accessor of the table holding its rows
 const STAGE_TABLE: Record<string, string> = {
   S0: 'bomLine',
@@ -594,13 +596,13 @@ function ingestPage(
     ctx.db.shard.shardId.update({
       ...s,
       costUsd: s.costUsd + meta.costUsd,
-      queriesOk: s.queriesOk + (meta.isLast && !wasDone ? 1 : 0),
+      queriesOk: s.queriesOk + meta.nQueries,
       updatedAt: ctx.timestamp,
     });
     ctx.db.run.runId.update({
       ...r,
       costUsd: r.costUsd + meta.costUsd,
-      queriesOk: r.queriesOk + (meta.isLast && !wasDone ? 1 : 0),
+      queriesOk: r.queriesOk + meta.nQueries,
       updatedAt: ctx.timestamp,
     });
   }
@@ -793,7 +795,7 @@ export const fail_query = spacetimedb.reducer(
 export const finish_query = spacetimedb.reducer(
   {
     runId: t.string(), queryKey: t.string(), resultSetId: t.string(), totalRows: t.option(t.u32()),
-    durationMs: t.option(t.u32()), notes: t.array(t.string()), costUsd: t.f64(),
+    durationMs: t.option(t.u32()), notes: t.array(t.string()), costUsd: t.f64(), nQueries: t.u32(),
   },
   (ctx, a) => {
     requireWriter(ctx);
@@ -807,8 +809,8 @@ export const finish_query = spacetimedb.reducer(
     });
     const s = ctx.db.shard.shardId.find(`${a.runId}:${q.shardLabel}`);
     if (s)
-      ctx.db.shard.shardId.update({ ...s, costUsd: s.costUsd + a.costUsd, queriesOk: s.queriesOk + 1, updatedAt: ctx.timestamp });
-    ctx.db.run.runId.update({ ...r, costUsd: r.costUsd + a.costUsd, queriesOk: r.queriesOk + 1, updatedAt: ctx.timestamp });
+      ctx.db.shard.shardId.update({ ...s, costUsd: s.costUsd + a.costUsd, queriesOk: s.queriesOk + a.nQueries, updatedAt: ctx.timestamp });
+    ctx.db.run.runId.update({ ...r, costUsd: r.costUsd + a.costUsd, queriesOk: r.queriesOk + a.nQueries, updatedAt: ctx.timestamp });
   }
 );
 

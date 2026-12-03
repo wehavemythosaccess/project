@@ -5,7 +5,7 @@
 
 type Any = any;
 
-const STAGES = ['S0', 'S1', 'S3', 'S4', 'S3B', 'S5', 'S6', 'S6V', 'S8'];
+const STAGES = ['S0', 'S1', 'S3', 'S3B', 'S4', 'S5', 'S6', 'S6V', 'S8'];
 const SELLER_ORDER = ['standard', 'standard_via_aggregator', 'broker', 'marketplace', 'unknown'];
 const DROP_IN_ORDER = ['drop_in', 'drop_in_check', 'unverified', 'not_drop_in'];
 
@@ -65,6 +65,7 @@ function offerOut(o: Any, check: Any) {
     seller: n(o.distKey) ?? n(o.distributor),
     seller_class: n(o.sellerClass),
     offered_mpn: n(o.offeredMpn),
+    supplier_pn: n(o.supplierPn),
     stock,
     stock_raw: n(o.stockRaw),
     moq: n(o.moq),

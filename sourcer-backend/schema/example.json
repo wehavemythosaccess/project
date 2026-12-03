@@ -80,6 +80,7 @@
           "seller": "DigiKey",
           "seller_class": "standard",
           "offered_mpn": "MAX17502FATB+T",
+          "supplier_pn": "175-MAX17502FATB+TCT-ND",
           "stock": 15402,
           "stock_raw": "15,402",
           "moq": 1,

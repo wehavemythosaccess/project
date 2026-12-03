@@ -118,7 +118,7 @@ match), `role` (`original` | `alternative`), `drop_in` (NULL for originals),
 
 `S3R`, `S3BR`, `S6R` (raw offers, one row per offer on a page) → `line_id`, `search_mpn`,
 `role`, `src` (`search` | `digikey_fetch` | `broker_search` | `aggregator_fetch`), `url`,
-`domain`, `distributor`, `offered_mpn`, `stock` (as written), `moq`, `price_breaks`
+`domain`, `distributor`, `offered_mpn`, `supplier_pn` (the seller's own order code or SKU, not the manufacturer part number; NULL if none), `stock` (as written), `moq`, `price_breaks`
 (`qty=price;qty=price`), `currency`, `packaging`, `dispatch_days`, `factory_lead_weeks`,
 `next_incoming_date` (YYYY-MM-DD), `next_incoming_qty`, `ships_from` (ISO alpha-2),
 `date_code`, `condition`, `warranty_claim`, `buy_url`, `stock_evidence` LIST<VARCHAR>,
@@ -239,7 +239,7 @@ description, reference price, reference designators.
   `qtyPerBoard`, `description`, `refPriceUsd`) until the worker seeds them.
 - `offer` gains the normalised and delivery columns listed above; `offer_check` is new
   (id `${runId}:${lineId}:${hash(url)}`), fed by `ingest_checks`.
-- Stage order for staleness: `S0, S1, S3, S4, S3B, S5, S6, S6V, S8`.
+- Stage order for staleness: `S0, S1, S3, S3B, S4, S5, S6, S6V, S8` (S4 is last of the first pricing round, so the second verdict pass does not make S3B stale).
 - Wire names are snake_case; options are `{"some": v}` / `{"none": []}`.
 - `assemble.ts` builds the run document. Its output must validate against
   `schema/sourcing-run.schema.json`.
@@ -279,7 +279,7 @@ description, reference price, reference designators.
 
 ```jsonc
 {
-  "stage": "S3", "seller": "", "seller_class": "standard", "offered_mpn": "",
+  "stage": "S3", "seller": "", "seller_class": "standard", "offered_mpn": "", "supplier_pn": null,
   "stock": 0, "stock_raw": "", "moq": null, "currency": "USD",
   "price_breaks": [{ "qty": 1, "price": 0 }], "unit_price_at_need": null, "order_qty": null,
   "packaging": null, "date_code": null, "condition": null, "warranty_claim": null,
