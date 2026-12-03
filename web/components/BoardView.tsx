@@ -1,19 +1,28 @@
 "use client";
 
-import { Edges, Grid, OrbitControls, useTexture } from "@react-three/drei";
-import { Canvas, useFrame } from "@react-three/fiber";
-import { Suspense, useMemo, useRef } from "react";
+import { Edges, Grid, OrbitControls, useGLTF, useTexture } from "@react-three/drei";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import {
   AdditiveBlending,
   BackSide,
+  Box3,
+  BoxGeometry,
   Color,
+  EdgesGeometry,
+  LineBasicMaterial,
+  LineSegments,
   type Material,
-  type Mesh,
+  Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  type Object3D,
+  PMREMGenerator,
   RepeatWrapping,
   SRGBColorSpace,
+  Vector3,
 } from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { lineIdOf, sizeOf } from "@/lib/board";
 import type { Placement } from "@/lib/types";
 
@@ -27,6 +36,9 @@ export interface BoardArt {
   y: number;
   width: number;
   height: number;
+  /** KiCad GLB export of the same board (scripts/export-board-glb.sh). Parts found in it
+   *  are drawn with their real 3D models instead of boxes. */
+  model?: string;
 }
 
 const BOARD_THICKNESS = 1.6;
@@ -166,6 +178,213 @@ function Artwork({ art }: { art: BoardArt }) {
   );
 }
 
+/** One footprint of the KiCad GLB and the animation state that drives it. */
+interface ModelPart {
+  obj: Object3D;
+  rest: Vector3;
+  side: 1 | -1;
+  /** Per-part copies of the part's materials, so emissive and opacity can animate per part. */
+  meshes: { mesh: Mesh; own: MeshStandardMaterial[] }[];
+  beam?: Mesh;
+  lineId: string;
+  order: number;
+  previous: PartState;
+  arriving: number | null;
+  shown: string;
+}
+
+
+const NO_EMISSIVE = new Color(0, 0, 0);
+const LATE = new Color("#ff5a36");
+
+function setLook(part: ModelPart, look: string, ghost: Material) {
+  if (part.shown === look) return;
+  part.shown = look;
+  for (const { mesh, own } of part.meshes) {
+    if (look === "pending") {
+      mesh.material = ghost;
+      continue;
+    }
+    mesh.material = own.length === 1 ? own[0] : own;
+    for (const m of own) {
+      const hover = look === "hover";
+      m.emissive.copy(hover ? GLOW : look === "late" ? LATE : NO_EMISSIVE);
+      m.emissiveIntensity = hover ? 1.6 : look === "late" ? 0.6 : 1;
+      m.toneMapped = !hover;
+      m.opacity = m.userData.opacity;
+      m.transparent = m.userData.transparent;
+      m.needsUpdate = true;
+    }
+  }
+}
+
+/**
+ * The board as KiCad exports it: real outline and real part models, in metres, with
+ * footprints named by reference. Placed so the board sits where the box view would be.
+ */
+function ModelBoard({
+  url,
+  placements,
+  states,
+  hover,
+  order,
+  materials,
+  boxes,
+}: {
+  url: string;
+  placements: Placement[];
+  states: Record<string, PartState>;
+  hover: string | null;
+  order: Map<string, number>;
+  materials: Materials;
+  /** Draws placements the GLB has no model for, as boxes. */
+  boxes: (placements: Placement[]) => React.ReactNode;
+}) {
+  const gltf = useGLTF(url);
+  const { scene, parts, offset, missing } = useMemo(() => {
+    const scene = gltf.scene.clone(true);
+    scene.updateMatrixWorld(true);
+    const byRef = new Map(placements.map((p) => [p.ref, p]));
+    const parts: ModelPart[] = [];
+    let offset = new Vector3();
+    const root = scene.children.length === 1 && !scene.children[0].name ? scene.children[0] : scene;
+    for (const obj of [...root.children]) {
+      if (obj.name === "Board") {
+        offset = new Box3().setFromObject(obj).getCenter(new Vector3()).negate();
+        obj.traverse((o) => {
+          if (!(o instanceof Mesh)) return;
+          o.material = new MeshStandardMaterial({
+            color: "#06181a",
+            roughness: 0.5,
+            transparent: true,
+            opacity: 0.85,
+          });
+          o.add(new LineSegments(new EdgesGeometry(o.geometry, 40), new LineBasicMaterial({ color: "#3fb8ad" })));
+        });
+        continue;
+      }
+      const placement = byRef.get(obj.name);
+      if (!placement) {
+        obj.visible = false;
+        continue;
+      }
+      const meshes: ModelPart["meshes"] = [];
+      obj.traverse((o) => {
+        if (!(o instanceof Mesh)) return;
+        const list = (Array.isArray(o.material) ? o.material : [o.material]) as MeshStandardMaterial[];
+        const own = list.map((m) => {
+          const c = m.clone();
+          c.userData = { opacity: c.opacity, transparent: c.transparent };
+          return c;
+        });
+        meshes.push({ mesh: o, own });
+      });
+      const lineId = lineIdOf(placement);
+      parts.push({
+        obj,
+        rest: obj.position.clone(),
+        side: placement.side === "top" ? 1 : -1,
+        meshes,
+        lineId,
+        order: order.get(placement.ref) ?? 0,
+        previous: "pending",
+        arriving: null,
+        shown: "",
+      });
+    }
+    const found = new Set(parts.map((p) => p.obj.name));
+    const missing = placements.filter((p) => !found.has(p.ref));
+    return { scene, parts, offset, missing };
+  }, [gltf, placements, order]);
+
+  // Light columns live in the scene's metre space, next to their part.
+  useEffect(() => {
+    const beams: Mesh[] = [];
+    for (const part of parts) {
+      if (part.order >= MAX_BEAMS) continue;
+      const beam = new Mesh(BEAM, materials.beam);
+      beam.position.copy(part.rest).setY(part.rest.y + part.side * 0.022);
+      beam.visible = false;
+      part.obj.parent?.add(beam);
+      part.beam = beam;
+      beams.push(beam);
+    }
+    return () => beams.forEach((b) => b.removeFromParent());
+  }, [parts, materials]);
+
+  useFrame(({ clock }) => {
+    const now = clock.elapsedTime;
+    for (const part of parts) {
+      const state = states[part.lineId] ?? "pending";
+      if (part.previous === "pending" && state !== "pending") {
+        part.arriving = now + part.order * STAGGER;
+      }
+      part.previous = state;
+
+      const t = part.arriving === null ? 1 : (now - part.arriving) / ARRIVE;
+      if (t < 0) {
+        setLook(part, "pending", materials.pending);
+        continue;
+      }
+      if (t >= 1) {
+        part.arriving = null;
+        part.obj.position.copy(part.rest);
+        part.obj.scale.set(1, 1, 1);
+        setLook(part, state === "pending" ? "pending" : hover === part.lineId ? "hover" : state, materials.pending);
+        if (part.beam) part.beam.visible = false;
+        continue;
+      }
+
+      // Materialise: drop in from above as a stretched glowing ghost, settle in true colour.
+      const eased = 1 - Math.pow(1 - t, 4);
+      const left = 1 - eased;
+      setLook(part, "arriving", materials.pending);
+      for (const { own } of part.meshes) {
+        for (const m of own) {
+          m.emissive.copy(GLOW);
+          m.emissiveIntensity = 3.5 * left;
+          m.transparent = true;
+          m.opacity = (0.25 + 0.75 * eased) * m.userData.opacity;
+        }
+      }
+      part.obj.position.copy(part.rest).setY(part.rest.y + part.side * left * 0.012);
+      part.obj.scale.set(1 + left * 0.8, 1 + left * 5, 1 + left * 0.8);
+      if (part.beam) {
+        part.beam.visible = true;
+        part.beam.scale.set(left, 1, left);
+      }
+    }
+  });
+
+  return (
+    <>
+      <group scale={1000}>
+        <primitive object={scene} position={offset} />
+      </group>
+      {boxes(missing)}
+    </>
+  );
+}
+
+const BEAM = new BoxGeometry(0.00035, 0.044, 0.00035);
+
+/** Reflections for the metal and plastic of the real part models. */
+function RoomLight() {
+  const { gl, scene } = useThree();
+  useEffect(() => {
+    const pmrem = new PMREMGenerator(gl);
+    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = env;
+    scene.environmentIntensity = 0.5;
+    return () => {
+      scene.environment = null;
+      env.dispose();
+      pmrem.dispose();
+    };
+  }, [gl, scene]);
+  return null;
+}
+
 /** Light curtain that sweeps the board while sourcing runs. */
 function Scan({ width, depth, material }: { width: number; depth: number; material: Material }) {
   const mesh = useRef<Mesh>(null);
@@ -246,12 +465,13 @@ export default function BoardView({
     const minY = art ? art.y : Math.min(...ys) - 3;
     const maxY = art ? art.y + art.height : Math.max(...ys) + 3;
     const seen = new Map<string, number>();
-    const order = placements.map((p) => {
+    const order = new Map<string, number>();
+    for (const p of placements) {
       const id = lineIdOf(p);
       const n = seen.get(id) ?? 0;
       seen.set(id, n + 1);
-      return n;
-    });
+      order.set(p.ref, n);
+    }
     return {
       cx: (minX + maxX) / 2,
       cy: (minY + maxY) / 2,
@@ -262,6 +482,29 @@ export default function BoardView({
   }, [placements, art]);
 
   const reach = Math.max(layout.w, layout.d);
+
+  const plainBoard = (
+    <mesh>
+      <boxGeometry args={[layout.w, BOARD_THICKNESS, layout.d]} />
+      <meshStandardMaterial color="#06181a" roughness={0.5} transparent opacity={0.85} />
+      <Edges color="#3fb8ad" />
+    </mesh>
+  );
+  const boxes = (list: Placement[]) =>
+    list.map((p) => {
+      const id = lineIdOf(p);
+      return (
+        <Part
+          key={p.ref}
+          placement={p}
+          position={[p.x - layout.cx, -(p.y - layout.cy)]}
+          state={states[id] ?? "pending"}
+          hovered={hover === id}
+          order={layout.order.get(p.ref) ?? 0}
+          materials={materials}
+        />
+      );
+    });
 
   return (
     <Canvas
@@ -283,32 +526,32 @@ export default function BoardView({
         fadeStrength={2}
         infiniteGrid
       />
-      <mesh>
-        <boxGeometry args={[layout.w, BOARD_THICKNESS, layout.d]} />
-        <meshStandardMaterial color="#06181a" roughness={0.5} transparent opacity={0.85} />
-        <Edges color="#3fb8ad" />
-      </mesh>
+      {art?.model ? (
+        <Suspense fallback={<>{plainBoard}{boxes(placements)}</>}>
+          <ModelBoard
+            url={art.model}
+            placements={placements}
+            states={states}
+            hover={hover}
+            order={layout.order}
+            materials={materials}
+            boxes={boxes}
+          />
+        </Suspense>
+      ) : (
+        <>
+          {plainBoard}
+          {boxes(placements)}
+        </>
+      )}
       {art && (
         <Suspense fallback={null}>
           <Artwork art={art} />
         </Suspense>
       )}
-      {placements.map((p, i) => {
-        const id = lineIdOf(p);
-        return (
-          <Part
-            key={p.ref}
-            placement={p}
-            position={[p.x - layout.cx, -(p.y - layout.cy)]}
-            state={states[id] ?? "pending"}
-            hovered={hover === id}
-            order={layout.order[i]}
-            materials={materials}
-          />
-        );
-      })}
+      {art?.model && <RoomLight />}
       {scanning && <Scan width={layout.w} depth={layout.d} material={scanMaterial} />}
-      <OrbitControls enableZoom={false} enablePan={false} autoRotate autoRotateSpeed={0.6} />
+      <OrbitControls enableRotate={false} enableZoom={false} enablePan={false} autoRotate autoRotateSpeed={0.6} />
     </Canvas>
   );
 }

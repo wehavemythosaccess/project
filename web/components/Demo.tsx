@@ -20,6 +20,8 @@ const SAMPLE_ART = {
   y: -50,
   width: 50,
   height: 50,
+  // Real part models, from scripts/export-board-glb.sh.
+  model: "/sample/board.glb",
 } satisfies BoardArt;
 const STORE_KEY = "mnemos-order";
 const MODES: Mode[] = ["cheapest", "best", "fastest"];
