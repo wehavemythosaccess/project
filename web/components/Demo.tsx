@@ -195,10 +195,25 @@ export default function Demo() {
     });
   }, [phase, today, name, mode, lines, sourced, rescued]);
 
+  // The first time the demo scrolls into view, it starts on the sample board by itself.
+  const autoload = useRef<(() => void) | null>(null);
+  autoload.current = () => {
+    if (placements.length > 0 || phase !== "idle") return;
+    if (new URLSearchParams(window.location.search).has("checkout_id")) return;
+    loadSample();
+  };
+  const autoloaded = useRef(false);
+
   // The 3D view only renders while it is on screen.
   useEffect(() => {
     if (!viewerRef.current) return;
-    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
+    const observer = new IntersectionObserver(([entry]) => {
+      setInView(entry.isIntersecting);
+      if (entry.isIntersecting && !autoloaded.current) {
+        autoloaded.current = true;
+        autoload.current?.();
+      }
+    });
     observer.observe(viewerRef.current);
     return () => observer.disconnect();
   }, []);

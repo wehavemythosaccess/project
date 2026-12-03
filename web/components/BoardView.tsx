@@ -51,6 +51,8 @@ const ARRIVE = 1.1;
 const STAGGER = 0.025;
 /** Only the first parts of a line get a light column, to keep the view readable. */
 const MAX_BEAMS = 8;
+/** Seconds between two parts of the KiCad model arriving: they stream in one at a time. */
+const QUEUE_GAP = 0.035;
 
 type Materials = Record<PartState | "hover", Material> & { beam: Material };
 
@@ -302,7 +304,6 @@ function ModelBoard({
   useEffect(() => {
     const beams: Mesh[] = [];
     for (const part of parts) {
-      if (part.order >= MAX_BEAMS) continue;
       const beam = new Mesh(BEAM, materials.beam);
       beam.position.copy(part.rest).setY(part.rest.y + part.side * 0.022);
       beam.visible = false;
@@ -313,12 +314,15 @@ function ModelBoard({
     return () => beams.forEach((b) => b.removeFromParent());
   }, [parts, materials]);
 
+  // When the next part may start arriving. Parts queue up in the order their lines are found.
+  const queue = useRef(0);
   useFrame(({ clock }) => {
     const now = clock.elapsedTime;
     for (const part of parts) {
       const state = states[part.lineId] ?? "pending";
       if (part.previous === "pending" && state !== "pending") {
-        part.arriving = now + part.order * STAGGER;
+        part.arriving = Math.max(now, queue.current);
+        queue.current = part.arriving + QUEUE_GAP;
       }
       part.previous = state;
 
