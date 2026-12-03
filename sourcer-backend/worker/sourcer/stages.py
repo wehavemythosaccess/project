@@ -26,7 +26,7 @@ def _s(name, template, reads, ingest=None, order_by=None):
     return Stage(name, template, tuple(reads), ingest, order_by)
 
 
-_OFFER_ORDER = "line_id, search_mpn, role, url, offered_mpn, dist_key, stock, price_breaks"
+_OFFER_ORDER = "line_id, search_mpn, role, url, offered_mpn, dist_key, stock, price_breaks, supplier_pn, packaging, moq"
 _VERDICT_ORDER = "line_id, role, search_mpn"
 
 STAGES: dict[str, Stage] = {
