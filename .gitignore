@@ -1,0 +1,9 @@
+# Local agent state
+.claude/worktrees/
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Secrets
+.env
+.env.*
+!.env.example
