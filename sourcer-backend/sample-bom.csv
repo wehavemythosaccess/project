@@ -1,0 +1,11 @@
+mpn,qty,description
+CSD88599Q5DC,6,power stage
+TMS320F28388DZWTS,1,C2000 MCU
+MAX17502FATB+T,1,buck converter
+MPM3804GG-Z,2,power module
+LT6654AIS6-3#TRMPBF,1,voltage reference
+LSF0204RUTR,2,level translator
+TCAN332GDCNR,1,CAN transceiver
+DSLVDS1048PWR,1,LVDS receiver
+TPS3703A7330DSERQ1,1,supervisor 3.3 V
+TPS3703A7120DSERQ1,1,supervisor 1.2 V

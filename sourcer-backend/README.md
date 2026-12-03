@@ -1,0 +1,143 @@
+# sourcer-backend
+
+A service that checks where the parts of a BOM can be bought.
+
+- A frontend uploads a BOM as CSV by calling one SpacetimeDB reducer.
+- A Python worker picks up the queued run and runs a chain of Keenable SELECT queries (web search, page reading and SQL in one query) for every BOM line.
+- The BOM is split into shards, one per Keenable API key, and the shards run in parallel.
+- After every stage the worker writes the rows into SpacetimeDB through reducers, so the frontend sees results arrive instead of waiting for an export.
+- The database assembles one JSON document per run: identity, verdict, offers with delivery dates, alternatives and price checks for each line.
+
+`CONTRACT.md` is the exact specification (stages, columns, reducers, run document). This file is the short version.
+
+## Data flow
+
+```
+ browser                      SpacetimeDB (module/)                    worker (worker/)
+ -------                      ---------------------                    ----------------
+ upload_bom_csv  ----------->  run (queued), run_request_line
+                                       ^                     poll  <---------------+
+                                       |                  claim_run  <-------------+
+                                       |                                            |
+                                       |                     one thread per shard   |
+                                       |                       (one per API key)    |
+                                       |                                            v
+                                       |                              Keenable SELECT (MCP over HTTP)
+                                       |                                            |
+ subscribe (filter run_id)             |   begin_query, ingest_*, finish_shard      |
+ <-- run, shard, query, line_stage, <--+--------------------------------------------+
+     bom_line, prelim, offer, verdict,
+     alternative, offer_check
+
+ GET /v1/database/<db>/route/doc?run=<id>  ->  run document (JSON), same as assembleRunDoc() in the browser
+```
+
+## Quickstart
+
+You need the `spacetime` CLI (2.17) on PATH (or set `SPACETIME_BIN`), Node 20+, Python 3.11+ and curl.
+All commands run from `sourcer-backend/`.
+
+```sh
+cp .env.example .env                 # fill in KEENABLE_API_KEYS at least
+scripts/dev-db.sh                    # 1. local SpacetimeDB on port 3000 (leave it running)
+scripts/worker-identity.sh           # 2. create the worker identity (new terminal)
+scripts/publish.sh                   # 3. publish the module, allow that identity to write
+scripts/generate-bindings.sh ../web/lib/sourcer   # 4. optional: TypeScript bindings for the web app
+scripts/worker.sh                    # 5. start the worker (leave it running, new terminal)
+scripts/upload-bom.sh sample-bom.csv # 6. queue a run without a frontend; prints the run id
+```
+
+`upload-bom.sh` calls the same `upload_bom_csv` reducer the frontend will call. Watch the run with `curl "$STDB_URL/v1/database/$STDB_DB/route/doc-live?run=<id>"`, which returns the run document as it stands, or with any SpacetimeDB client subscribed to the tables below.
+
+`worker-identity.sh` stores the identity and token in `~/.config/sourcer/` (override with `SOURCER_STATE_DIR`). `worker.sh` loads the token from there if `STDB_TOKEN` is not set. To publish somewhere other than local, set `STDB_URL` and `STDB_DB` in `.env`; the client uses `VITE_STDB_URL` (WebSocket URL) and `VITE_STDB_DB` from the same file.
+
+## Frontend integration
+
+Reducer to call (anyone may call it):
+
+```
+upload_bom_csv(run_id, bom_name, csv, build_qty, destination)
+```
+
+The module parses the CSV (part number column required; quantity, description, reference price and reference designators optional) and queues the run. Use a fresh `run_id`, for example `crypto.randomUUID()`.
+
+Tables to subscribe to, all filtered by `run_id`: `run`, `shard`, `query`, `line_stage`, `bom_line`, `prelim`, `offer`, `verdict`, `alternative`, `offer_check`.
+
+The one snippet needed (after `spacetime generate`). There is no frontend in this folder; the web app in `web/` owns it:
+
+```js
+import { DbConnection, tables } from './module_bindings/index.ts';
+
+const conn = DbConnection.builder()
+  .withUri('ws://127.0.0.1:3000')
+  .withDatabaseName('sourcer')
+  .onConnect(async () => {
+    await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: 10, destination: 'FI' });
+    conn.subscriptionBuilder().subscribe([
+      tables.run.where((r) => r.runId.eq(runId)),
+      tables.shard.where((r) => r.runId.eq(runId)),
+      tables.query.where((r) => r.runId.eq(runId)),
+      tables.lineStage.where((r) => r.runId.eq(runId)),
+      tables.bomLine.where((r) => r.runId.eq(runId)),
+      tables.prelim.where((r) => r.runId.eq(runId)),
+      tables.offer.where((r) => r.runId.eq(runId)),
+      tables.verdict.where((r) => r.runId.eq(runId)),
+      tables.alternative.where((r) => r.runId.eq(runId)),
+      tables.offerCheck.where((r) => r.runId.eq(runId)),
+    ]);
+  })
+  .build();
+```
+
+Register `onInsert` / `onUpdate` / `onDelete` on `conn.db.<table>` to redraw. `line_stage` tells which stage of which line is running, done, failed or stale.
+
+The final JSON: in the browser, call `assembleRunDoc(...)` from `module/src/assemble.ts` on the subscribed rows (the database runs the same function, so the output is identical). Anything else can fetch it over HTTP: `GET <http base>/v1/database/<db>/route/doc?run=<run_id>`. The JSON Schema of the document is in `schema/sourcing-run.schema.json`.
+
+## Stages
+
+One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `S3R`, `S3BR`, `S5P`, `S5X` and `S6R` are intermediate and are stored only as `query` rows.
+
+| Stage | Reads | Web | Ingested into |
+|---|---|---|---|
+| `S0` | `{{anchor}}` + BOM values | no | `bom_line` |
+| `S1A` | `{{seed}}` | search | none |
+| `S1` | `{{s1a}}` | no | `prelim` |
+| `S2` | `{{seed}}`, `{{prelim}}` | no | none |
+| `S3R` | `{{candidates}}` | search + fetch | none |
+| `S3` | `{{offers_raw}}`, `{{candidates}}`, `{{transit}}`, build quantity | no | `offer` (stage `S3`) |
+| `S4` | `{{offers}}`, `{{seed}}` | no | `verdict` (stage `S4`) |
+| `S3BR` | `{{verdict}}` (lines not `OK`), `{{candidates}}` | search + fetch | none |
+| `S3B` | `S3BR` output, same template as `S3` | no | `offer` (stage `S3B`) |
+| `S5S` | `{{verdict}}`, `{{prelim}}` | no | none |
+| `S5P` | `{{alt_seed}}` | search | none |
+| `S5X` | `{{alt_pages}}`, `{{alt_seed}}` | no (LLM) | none |
+| `S5` | `{{alt_extract}}`, `{{alt_seed}}` | no (LLM) | `alternative` |
+| `S6C` | `{{alternatives}}` | no | none |
+| `S6R` | `S6C` output, same template as `S3R` | search + fetch | none |
+| `S6` | `S6R` output, same template as `S3` | no | `offer` (stage `S6`) |
+| `S6V` | `S6` output, same template as `S4` | no | `verdict` (stage `S6V`) |
+| `S8` | `{{picks}}` (offers behind each line's best answers) | fetch | `offer_check` |
+| `T0` | `{{anchor}}` | no | none (transit table, once per shard) |
+
+## Several API keys
+
+- `KEENABLE_API_KEYS` (or `KEENABLE_KEYS_FILE`) holds the keys. Each key gets one shard: the BOM lines are split across the keys and every shard runs the whole chain for its lines in its own thread.
+- Keys are named by label only: `k0`, `k1`, ... in load order. The label appears in the `shard` and `query` tables and in the run document. A key is never logged, stored in the database or sent to SpacetimeDB.
+- Limits apply per key: `KEENABLE_MAX_PARALLEL_PER_KEY` queries at once (default 2) and at least `KEENABLE_MIN_START_GAP_S` seconds between two query starts on one key (default 3). More keys means more parallelism, not a higher limit per key.
+- Result sets are readable from any key, so a shard may read another shard's output (the transit table and merges rely on this).
+
+## Cost
+
+Keenable charges 0.10 USD per successful query. A 6-line BOM measured about 25 queries, so roughly 2.50 USD. Treat that as a rough guide: the count grows with the number of lines (batches of `SOURCER_BATCH_LINES`), with one set of queries per shard, and with retries. An abandoned query (client timeout) is still charged. The run's cost so far is in `run.cost_usd` and per shard and query.
+
+## Known limits
+
+- Standard-distributor coverage is mostly DigiKey, because other distributor sites block the page reader. Offers from other sellers are mostly seen through search results and aggregators.
+- Delivery dates use one transit profile: the Germany figures are applied to every EU destination. They include no customs time, no duty and no VAT.
+- Drop-in tags other than `drop_in` (`drop_in_check`, `not_drop_in`, `unverified`) need an engineer's check. A `drop_in` tag is the model's reading of public pages, not a verified qualification.
+- Broker data is unverified. Stock and prices from brokers and marketplaces are what a page says.
+- There are no automated tests for this service.
+
+## Layout
+
+`module/` SpacetimeDB module (tables, reducers, `assemble.ts`), `worker/sourcer/` Python worker (stdlib only), `schema/` JSON Schema of the run document, `scripts/` run scripts, `.env.example` all settings.
