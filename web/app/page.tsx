@@ -49,10 +49,6 @@ export default function Page() {
           <h1 className="enter">
             <span className="wordmark ink">Sourcery</span>
           </h1>
-          <div className="hero-bottom label enter">
-            <span>(Scroll)</span>
-            <span>Hardware shipped like software</span>
-          </div>
         </section>
 
         <div className="pro">
