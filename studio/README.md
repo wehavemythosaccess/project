@@ -38,3 +38,20 @@ The board points at KiCad 8 `.wrl` models, but KiCad 10 only ships `.step`. Neit
 - KiCad writes sRGB colours into glTF's linear colour slot, so the studio converts the layer colours back. Without that, the board looks washed out.
 - Layer nodes hold thousands of primitives. They're merged per material on load to keep the draw-call count low.
 - `window.studio` exposes the scene state for debugging.
+
+## Export server (`server/`)
+
+`kicad-cli` as an HTTP service, so a new board doesn't need a local KiCad. It runs on the `kicad/kicad:10.0.8-full` image, which ships the stock 3D models.
+
+```bash
+docker build --platform linux/amd64 -t pcb-export studio/server
+docker run -p 8077:8000 pcb-export
+curl -X POST 'localhost:8077/export?copper=pads' --data-binary @board.kicad_pcb -o board.glb
+# or a zip of the project folder, so ${KIPRJMOD}/3D models resolve:
+(cd test-subject/source && zip -r /tmp/p.zip omodri_laas.kicad_pcb 3D)
+curl -X POST 'localhost:8077/export' --data-binary @/tmp/p.zip -o board.glb
+```
+
+Exporting the uDriver takes about 8 s. Results are cached by content hash under `/data/glb-cache` when that directory is writable.
+
+Deployed as Verda serverless container `pcb-export` (CPU Node, 8 cores, 1–2 replicas) at `https://containers.datacrunch.io/pcb-export/`. It needs `Authorization: Bearer <Verda inference API key>`. The deployment runs the public KiCad image and fetches `export_server.py` from a pinned commit at boot, so no registry is involved. The Verda gateway answers CORS preflights with 404, so browsers can't call it directly. They need a small proxy that adds the key.
