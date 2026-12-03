@@ -8,6 +8,7 @@ const NAV = [
   ["Demo", "#demo"],
   ["Features", "#features"],
   ["Contact", "#contact"],
+  ["Dashboard", "/dashboard"],
 ] as const;
 
 const FEATURES = [

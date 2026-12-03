@@ -753,3 +753,265 @@ tr.late td {
     border-top: 1px solid var(--line);
   }
 }
+
+/* Team dashboard */
+
+.dash-page {
+  padding: clamp(8rem, 10vw, 14rem) var(--pad) var(--pad);
+}
+
+.dash-page .display {
+  margin-top: 1rem;
+}
+
+.dash {
+  display: grid;
+  gap: clamp(4rem, 6vw, 9rem);
+  margin-top: 4rem;
+}
+
+.dash-loading {
+  margin-top: 4rem;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.tile {
+  display: grid;
+  gap: 0.8rem;
+  padding: 1.4rem;
+}
+
+.tile + .tile {
+  border-left: 1px solid var(--line);
+}
+
+.tile-value {
+  font-size: clamp(2.2rem, 3.6vw, 6rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 2rem;
+  margin-bottom: 1.4rem;
+}
+
+.dash section > .table-wrap {
+  margin-top: 0;
+}
+
+.filters {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.chip {
+  padding: 0.6rem 0.9rem;
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+.chip.on {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.order-row {
+  cursor: pointer;
+}
+
+.line-row td {
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--dim);
+}
+
+.meter {
+  display: inline-block;
+  width: 5rem;
+  height: 4px;
+  margin-right: 0.8rem;
+  vertical-align: middle;
+  background: var(--line);
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--fg);
+}
+
+/* Status is always a label, with a marker shape so it does not rely on colour */
+
+.status-tag {
+  white-space: nowrap;
+  font-size: 0.9rem;
+  text-transform: uppercase;
+  color: var(--fg);
+}
+
+.status-tag::before {
+  content: "";
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.5em;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.status-tag.on_track::before,
+.status-tag.opportunity::before {
+  background: #7fe3d6;
+}
+
+.status-tag.delivered::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--dim);
+}
+
+.status-tag.late::before,
+.status-tag.fix::before {
+  border-radius: 0;
+  background: var(--late);
+  transform: rotate(45deg);
+}
+
+.status-tag.rescued::before {
+  border-radius: 0;
+  background: #7fe3d6;
+}
+
+tr.late .status-tag {
+  color: var(--late);
+}
+
+/* On-time bars: one series, one hue, value labelled on every bar */
+
+.bars {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 1.4rem;
+  padding: 1.4rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.bar-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14rem 1fr 4rem;
+  align-items: center;
+  gap: 1.4rem;
+  padding: 0.7rem 0;
+  font-size: 1.1rem;
+}
+
+.bar-track {
+  height: 1.1rem;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: #7fe3d6;
+}
+
+.bar-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-row:hover .bar-track {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.bar-row::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 15.4rem;
+  bottom: 100%;
+  z-index: 2;
+  padding: 0.5rem 0.7rem;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 0.95rem;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.bar-row:hover::after {
+  opacity: 1;
+}
+
+.advice {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(26rem, 1fr));
+  gap: 1.4rem;
+}
+
+.advice li {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  padding: 1.6rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.advice h3 {
+  font-size: clamp(1.6rem, 2.2vw, 3.2rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.advice-detail {
+  color: var(--dim);
+  font-size: 1.15rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.advice .status-tag {
+  margin-left: 0.8rem;
+}
+
+@media (max-width: 900px) {
+  .tiles {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .tile + .tile {
+    border-left: 0;
+  }
+
+  .tile {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .dash-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .bar-row {
+    grid-template-columns: 9rem 1fr 3.5rem;
+    gap: 0.8rem;
+  }
+}

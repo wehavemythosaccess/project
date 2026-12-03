@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readUpload, parsePlacements, toBom } from "@/lib/board";
+import { saveOrder } from "@/lib/orders";
 import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
 import type { BomLine, Mode, Offer, Placement, SourcedItem } from "@/lib/types";
 import type { BoardArt, PartState } from "./BoardView";
@@ -122,6 +123,36 @@ export default function Demo() {
       })
       .catch(() => setError("Could not verify the payment."));
   }, []);
+
+  // A placed order (and later rescues) is kept for the team dashboard.
+  useEffect(() => {
+    if (phase !== "ordered" || !today) return;
+    saveOrder({
+      id: `MN-D${String(today).slice(-6)}`,
+      customer: "Demo visitor",
+      board: name,
+      destination: "This browser",
+      placedAt: today,
+      mode,
+      source: "demo",
+      lines: lines.flatMap((line) => {
+        const offer = sourced[line.id]?.offers[mode];
+        if (!offer) return [];
+        return {
+          part: line.val,
+          qty: line.qty,
+          supplier: offer.supplier,
+          origin: offer.origin,
+          carrier: offer.carrier,
+          unitPrice: offer.unitPrice,
+          leadDays: offer.leadDays,
+          // Mock rule, same as the tracking view: unreliable offers slip by a few days.
+          delayDays: offer.reliability < LATE_BELOW ? 3 : 0,
+          rescued: rescued.includes(line.id),
+        };
+      }),
+    });
+  }, [phase, today, name, mode, lines, sourced, rescued]);
 
   // The 3D view only renders while it is on screen.
   useEffect(() => {
