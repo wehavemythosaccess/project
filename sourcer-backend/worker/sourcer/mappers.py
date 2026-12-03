@@ -16,7 +16,7 @@ import json
 import math
 import re
 from datetime import date, datetime
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from .stdb import opt
 
@@ -308,6 +308,20 @@ def map_prelim(row):
     return out
 
 
+def _link(value, base=None):
+    """An absolute http(s) URL, or None: a relative link read from a page (buy_url) is resolved against the page's
+    URL `base`; anything else that is not an http(s) URL with a host is dropped (the document schema wants a URI)."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    v = value.strip().replace(" ", "%20")
+    if not re.match(r"^https?://", v, re.I) and base:
+        v = urljoin(base, v)
+    u = urlparse(v)
+    if "email-protection" in v:
+        return None
+    return v if u.scheme in ("http", "https") and u.netloc and "." in u.netloc else None
+
+
 def map_offer(row):
     """S3 / S3B / S6 -> OfferIn"""
     r = _Row(row)
@@ -349,8 +363,8 @@ def map_offer(row):
         "date_code": opt(r.s("date_code")),
         "condition": opt(r.s("condition")),
         "warranty_claim": opt(r.s("warranty_claim")),
-        "buy_url": opt(r.s("buy_url")),
-        "search_url": opt(r.s("search_url")),
+        "buy_url": opt(_link(r.s("buy_url"), url)),
+        "search_url": opt(_link(r.s("search_url"))),
         "eta_basis": opt(r.s("eta_basis")),
         "eta_earliest": opt(r.d("eta_earliest")),
         "eta_latest": opt(r.d("eta_latest")),

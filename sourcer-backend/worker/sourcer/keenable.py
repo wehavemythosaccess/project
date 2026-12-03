@@ -1,8 +1,10 @@
 """Client for the Keenable SELECT MCP server (JSON-RPC over HTTP, one session per query)."""
 from __future__ import annotations
 
+import http.client
 import json
 import logging
+import random
 import re
 import socket
 import threading
@@ -16,8 +18,6 @@ from .keys import KeyRef
 
 URL = "https://select.keenable.ai/mcp"
 PROTOCOL_VERSION = "2025-06-18"
-MAX_RETRIES = 5
-MAX_WAIT_S = 120
 MIN_PAGE = 10
 MAX_PAGE = 500
 PAGE_BUDGET_CHARS = 40_000      # a response over about 50,000 characters comes back as a 3-row preview
@@ -27,7 +27,9 @@ log = logging.getLogger("sourcer.keenable")
 
 _RS_ID = re.compile(r"\br[0-9a-f]{11}\b")
 _DEGRADED = re.compile(r"(\d+) of \d+ .*?(?:failed and were skipped|semantic extraction failed)", re.I)
-RATE_LIMIT_WAITS = (30, 60, 120)
+PAGE_ATTEMPTS = 3               # tries per result-set page (a page is one charged query)
+_TRANSIENT_TEXT = re.compile(r"timed? ?out|temporar|try again|overload|unavailable|internal (?:server )?error|"
+                             r"connection (?:reset|closed)|upstream|bad gateway|gateway", re.I)
 
 
 @dataclass
@@ -46,11 +48,17 @@ class SelectResult:
 
 
 class KeenableError(Exception):
-    def __init__(self, message: str, status: int | None = None, retryable: bool = False):
+    """A query failed. `retryable`: sending it again may work (no matching message, connection reset or timeout,
+    HTTP 429 and 5xx, the rate-limit refusal, a server error that names a transient condition). `rate_limited`
+    marks the HTTP 429 and the rate-limit refusal (the same key should rest before it is used again)."""
+
+    def __init__(self, message: str, status: int | None = None, retryable: bool = False,
+                 rate_limited: bool = False):
         super().__init__(message)
         self.message = message
         self.status = status
         self.retryable = retryable
+        self.rate_limited = rate_limited
 
     def __str__(self) -> str:
         return self.message
@@ -93,10 +101,13 @@ def side_sets_from_notes(notes: list[str], own: str = "") -> list[str]:
 def parse_response(msg: dict, duration_ms: int = 0) -> SelectResult:
     """Turn a tools/call JSON-RPC response into a SelectResult; raise KeenableError on failure."""
     if not isinstance(msg, dict) or "raw" in msg and "result" not in msg and "error" not in msg:
-        raise KeenableError("unexpected response from Keenable (no matching message)", retryable=False)
+        raise KeenableError("unexpected response from Keenable (no matching message)", retryable=True)
     result = msg.get("result") or {}
+    if is_rate_limited(msg):
+        raise KeenableError(_error_text(msg), retryable=True, rate_limited=True)
     if "error" in msg or result.get("isError"):
-        raise KeenableError(_error_text(msg), retryable=False)
+        text = _error_text(msg)
+        raise KeenableError(text, retryable=bool(_TRANSIENT_TEXT.search(text)))
     meta = (result.get("_meta") or {}).get("webql_result")
     if not meta or not meta.get("result_set_id"):
         raise KeenableError("Keenable response has no result set", retryable=False)
@@ -116,6 +127,67 @@ def parse_response(msg: dict, duration_ms: int = 0) -> SelectResult:
         rows=meta["rows"] if full else None, preview_only=not full, notes=notes,
         duration_ms=duration_ms, side_result_sets=side, degraded=degraded, skipped=skipped,
         sample_rows=[r for r in ((meta.get("preview") or {}).get("sample_rows") or []) if isinstance(r, dict)])
+
+
+_N_OF = r"(\d+) of (\d+)"
+_SEARCH_LOST = re.compile(_N_OF + r" per-row (?:web[_ ])?search", re.I)
+_FETCH_LOST = re.compile(_N_OF + r" per-row (?:web[_ ])?fetch", re.I)
+_EXTRACT_LOST = re.compile(r"semantic extraction failed on " + _N_OF + r" rows", re.I)
+_CAP = re.compile(r"(?:first|only)[^.\n]{0,60}2,?000|2,?000[^.\n]{0,80}(?:not (?:processed|run)|never|skipp|dropp|truncat|only|cap|limit)", re.I)
+EXTRACT_LOSS_SHARE = 0.10       # extraction failures (timeouts) from this share of the rows on count as a loss
+
+
+@dataclass
+class Drops:
+    """What the server notes say was lost silently: per-row searches skipped, rows whose extraction failed (the
+    values are null), per-row fetches skipped (mostly dead URLs: recorded, not a reason to run again) and rows
+    beyond the 2,000-row limit of the LLM functions."""
+    search: int = 0
+    search_of: int = 0
+    extract: int = 0
+    extract_of: int = 0
+    fetch: int = 0
+    fetch_of: int = 0
+    cap: bool = False
+
+    @property
+    def lost(self) -> bool:
+        """True when the loss is worth running the stage again on smaller input."""
+        return (self.search > 0 or self.cap
+                or (self.extract >= 2 and self.extract >= EXTRACT_LOSS_SHARE * max(1, self.extract_of)))
+
+    def text(self) -> str:
+        parts = []
+        if self.search:
+            parts.append(f"{self.search} of {self.search_of} per-row searches were skipped")
+        if self.extract:
+            parts.append(f"extraction failed on {self.extract} of {self.extract_of} rows (values are null)")
+        if self.fetch:
+            parts.append(f"{self.fetch} of {self.fetch_of} per-row fetches were skipped")
+        if self.cap:
+            parts.append("input beyond the 2,000-row limit of the LLM functions was not processed")
+        return "dropped: " + "; ".join(parts) if parts else ""
+
+
+def drops(notes: list[str]) -> Drops:
+    d = Drops()
+    for t in notes:
+        for m in _SEARCH_LOST.finditer(t):
+            d.search += int(m.group(1)); d.search_of += int(m.group(2))
+        for m in _FETCH_LOST.finditer(t):
+            d.fetch += int(m.group(1)); d.fetch_of += int(m.group(2))
+        for m in _EXTRACT_LOST.finditer(t):
+            d.extract += int(m.group(1)); d.extract_of += int(m.group(2))
+        if _CAP.search(t):
+            d.cap = True
+    return d
+
+
+def backoff_s(n: int, rate_limited: bool = False) -> float:
+    """Pause before retry number n+1 (n counts from 0): 5, 10, 20 ... seconds, 20, 40, 80 ... after a rate-limit
+    refusal, at most 90, with up to 20 percent random spread so that parallel shards do not retry in step."""
+    base = (20.0 if rate_limited else 5.0) * (2 ** n)
+    return min(90.0, base) * random.uniform(0.8, 1.2)
 
 
 def page_size_for(sample_rows: list[dict]) -> int | None:
@@ -195,63 +267,35 @@ class KeenableClient:
 
     # -- public -------------------------------------------------------------
     def select(self, sql: str, show_preview: bool = False) -> SelectResult:
-        """Run one query. With show_preview the server returns no rows (only the result set id, the row count
-        and the notes) and the result is marked preview-only without rows: use it for stages whose rows are
-        never read."""
+        """Run one query, once. With show_preview the server returns no rows (only the result set id, the row
+        count and the notes) and the result is marked preview-only without rows: use it for stages whose rows are
+        never read. Failures raise KeenableError; `retryable` says whether sending the query again may help (the
+        caller decides about backoff and the key: see pipeline.py and select_retry)."""
         t0 = time.monotonic()
-        retries = 0
-        rl_retries = 0
-        while True:
+        try:
+            msg = self._attempt(sql, show_preview)
+        except urllib.error.HTTPError as e:
+            code = e.code
             try:
-                msg = self._attempt(sql, show_preview)
-                if is_rate_limited(msg):
-                    if rl_retries >= len(RATE_LIMIT_WAITS):
-                        raise KeenableError("Keenable rate limit still reached after "
-                                            f"{len(RATE_LIMIT_WAITS)} retries", retryable=True)
-                    wait = RATE_LIMIT_WAITS[rl_retries]
-                    rl_retries += 1
-                    log.warning("key=%s rate limit, retry %d in %ds", self.label, rl_retries, wait)
-                    time.sleep(wait)
-                    continue
-                break
-            except urllib.error.HTTPError as e:
-                code = e.code
-                try:
-                    e.read()
-                except Exception:
-                    pass
-                if code in (429, 503):
-                    if retries >= MAX_RETRIES:
-                        raise KeenableError(f"Keenable HTTP {code} after {MAX_RETRIES} retries",
-                                            status=code, retryable=True) from None
-                    retries += 1
-                    ra = e.headers.get("Retry-After") if e.headers else None
-                    try:
-                        wait = int(ra) if ra else 20 * retries
-                    except ValueError:
-                        wait = 20 * retries
-                    wait = max(0, min(wait, MAX_WAIT_S))
-                    log.warning("key=%s HTTP %s, retry %d in %ds", self.label, code, retries, wait)
-                    time.sleep(wait)
-                    continue
-                if code in (401, 403):
-                    raise KeenableError(f"Keenable rejected the key ({code}): unauthorized",
-                                        status=code, retryable=False) from None
-                if code == 402:
-                    raise KeenableError("Keenable key is out of credits (402)",
-                                        status=code, retryable=False) from None
-                raise KeenableError(f"Keenable HTTP error {code}", status=code,
-                                    retryable=code >= 500) from None
-            except KeenableError:
-                raise
-            except (OSError, urllib.error.URLError) as e:
-                if _is_timeout(e):
-                    log.warning("key=%s timeout after %ss", self.label, self.timeout_s)
-                    raise KeenableError(
-                        f"Keenable query timed out client-side after {self.timeout_s}s "
-                        "and may still have been charged", retryable=True) from None
-                raise KeenableError(f"Keenable connection error: {type(e).__name__}",
-                                    retryable=True) from None
+                e.read()
+            except Exception:                                  # noqa: BLE001
+                pass
+            if code in (401, 403):
+                raise KeenableError(f"Keenable rejected the key ({code}): unauthorized",
+                                    status=code, retryable=False) from None
+            if code == 402:
+                raise KeenableError("Keenable key is out of credits (402)", status=code, retryable=False) from None
+            raise KeenableError(f"Keenable HTTP error {code}", status=code,
+                                retryable=code in (408, 425, 429) or code >= 500,
+                                rate_limited=code == 429) from None
+        except KeenableError:
+            raise
+        except (OSError, urllib.error.URLError, http.client.HTTPException) as e:
+            if _is_timeout(e):
+                log.warning("key=%s timeout after %ss", self.label, self.timeout_s)
+                raise KeenableError(f"Keenable query timed out client-side after {self.timeout_s}s "
+                                    "and may still have been charged", retryable=True) from None
+            raise KeenableError(f"Keenable connection error: {type(e).__name__}", retryable=True) from None
         ms = int((time.monotonic() - t0) * 1000)
         try:
             res = parse_response(msg, ms)
@@ -264,6 +308,20 @@ class KeenableClient:
         log.info("key=%s duration_ms=%d result_set=%s rows=%s degraded=%s skipped=%d", self.label, ms,
                  res.result_set_id, res.total_rows, res.degraded, res.skipped)
         return res
+
+    def select_retry(self, sql: str, show_preview: bool = False, attempts: int = PAGE_ATTEMPTS) -> SelectResult:
+        """select() with up to `attempts` tries on this key and a backoff between them, for the page reads of a
+        result set (a failed page should not cost the whole stage)."""
+        for n in range(attempts):
+            try:
+                return self.select(sql, show_preview)
+            except KeenableError as e:
+                if not e.retryable or n == attempts - 1:
+                    raise
+                wait = backoff_s(n, e.rate_limited)
+                log.warning("key=%s page read failed (%s), retry %d in %.0fs", self.label, e.message[:120], n + 1, wait)
+                time.sleep(wait)
+        raise KeenableError("select_retry: no attempts")      # attempts < 1
 
     def fetch_all(self, result_set_id: str, order_by: str, page: int | None = None, total_rows: int | None = None,
                   stage: str = "", sample_rows: list[dict] | None = None
@@ -279,7 +337,7 @@ class KeenableClient:
             while True:
                 sql = (f"SELECT * FROM (SELECT *, row_number() OVER (ORDER BY {order_by}) AS rn "
                        f"FROM {result_set_id}) ORDER BY rn LIMIT {page} OFFSET {offset}")
-                res = self.select(sql)
+                res = self.select_retry(sql)
                 if not res.preview_only:
                     break
                 if page <= MIN_PAGE:
