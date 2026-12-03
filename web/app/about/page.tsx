@@ -3,17 +3,12 @@ import "./about.css";
 
 export const metadata = { title: "Sourcery · About us" };
 
-// Who built it. LinkedIn is shown only where the profile is known.
-const TEAM: { name: string; work: string; github: string; linkedin?: string }[] = [
-  { name: "Ryan Fuchs", work: "Website, demo and control center", github: "ryanfuchs" },
-  { name: "Rufus", work: "Sourcing backend", github: "strau0106" },
-  { name: "Severin", work: "Checkout and ordering", github: "seweder" },
-  {
-    name: "Lorin Urbantat",
-    work: "3D board studio",
-    github: "Bruol",
-    linkedin: "https://www.linkedin.com/in/bruol/",
-  },
+// Who built it: GitHub handle and LinkedIn profile name.
+const TEAM: { name: string; work: string; github: string; linkedin: string }[] = [
+  { name: "Ryan Fuchs", work: "Website, demo and control center", github: "ryanfuchs", linkedin: "ryan-neil-fuchs" },
+  { name: "Rufus Spyra", work: "Sourcing backend", github: "strau0106", linkedin: "rufus-spyra-37a764361" },
+  { name: "Severin Weder", work: "Checkout and ordering", github: "seweder", linkedin: "severin-weder" },
+  { name: "Lorin Urbantat", work: "3D board studio", github: "Bruol", linkedin: "bruol" },
 ];
 
 export default function AboutPage() {
@@ -61,11 +56,9 @@ export default function AboutPage() {
                 <a href={`https://github.com/${person.github}`} target="_blank" rel="noreferrer">
                   GitHub
                 </a>
-                {person.linkedin && (
-                  <a href={person.linkedin} target="_blank" rel="noreferrer">
-                    LinkedIn
-                  </a>
-                )}
+                <a href={`https://www.linkedin.com/in/${person.linkedin}/`} target="_blank" rel="noreferrer">
+                  LinkedIn
+                </a>
               </span>
             </li>
           ))}
