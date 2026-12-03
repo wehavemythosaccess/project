@@ -164,20 +164,25 @@ const OUTLIER = 3;
 const STATUSES = new Set<RunProgress["status"]>(["queued", "running", "complete", "partial", "failed", "cancelled"]);
 const text = (v: string | null | undefined) => (v && v.trim() ? v.trim() : undefined);
 
-/** The cheapest priced offer of an alternative that has the needed quantity in stock, in EUR. */
-function altPrice(alt: RunAlternative, needQty: number, rates: Rates): Alternative["price"] {
-  let best: NonNullable<Alternative["price"]> | undefined;
+/** The cheapest offer of an alternative that has the needed quantity in stock, in EUR. */
+function altOffer(alt: RunAlternative, needQty: number, today: number, rates: Rates): Offer | undefined {
+  let best: Offer | undefined;
   for (const o of alt.offers ?? []) {
-    const rate = o.currency === "EUR" ? 1 : rates[o.currency];
-    if (o.unit_price_at_need == null || !rate || (o.stock != null && o.stock < needQty)) continue;
-    const unitPrice = o.unit_price_at_need * rate;
-    if (!best || unitPrice < best.unitPrice) best = { supplier: o.seller, unitPrice, url: o.links?.source_url ?? undefined };
+    if (o.stock != null && o.stock < needQty) continue;
+    const offer = toOffer(o, today, rates);
+    if (offer && (!best || offer.unitPrice < best.unitPrice)) best = offer;
   }
-  return best;
+  // The seller's page may not name the part it sells: it is the alternative.
+  return best && { ...best, mpn: best.mpn ?? alt.mpn };
 }
 
 /** Where one document line stands, given the run status. Missing line: not yet in the run. */
-export function lineProgress(found: RunLine | undefined, runStatus: string, rates: Rates = {}): LineProgress {
+export function lineProgress(
+  found: RunLine | undefined,
+  runStatus: string,
+  rates: Rates = {},
+  today = Date.now(),
+): LineProgress {
   const terminal = TERMINAL.has(runStatus);
   const id = found?.identity ?? null;
   const offers = found?.offers ?? [];
@@ -216,7 +221,7 @@ export function lineProgress(found: RunLine | undefined, runStatus: string, rate
           package: text(a.package),
           differences: text(a.differences),
           compatibility: text(a.compatibility),
-          price: altPrice(a, found.need_qty, rates),
+          offer: altOffer(a, found.need_qty, today, rates),
         }))
       : undefined,
   };

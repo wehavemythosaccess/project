@@ -98,9 +98,12 @@ export interface Alternative {
   /** What differs from the original, as the part's pages state it. */
   differences?: string;
   compatibility?: string;
-  /** The cheapest priced offer for it in the quantity needed, in EUR. */
-  price?: { supplier: string; unitPrice: number; url?: string };
+  /** The cheapest offer for it in the quantity needed, priced in EUR with an arrival date. Absent: it cannot be bought yet. */
+  offer?: Offer;
 }
+
+/** The alternatives chosen to replace a part on the order, by BOM line id. */
+export type ChosenAlternatives = Record<string, { mpn: string; offer: Offer }>;
 
 /** The state of a live sourcing run, reported while it streams. */
 export interface StageActivity {
