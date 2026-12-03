@@ -24,10 +24,16 @@ export default function AboutPage() {
       </header>
 
       <main>
-        <h1>About us</h1>
+        <p className="about-eyebrow">About us</p>
+        <h1>We lived the problem.</h1>
         <p className="about-lead">
-          Four of us built Sourcery at the Arctic Express Hackathon in Helsinki in December 2026.
-          The idea: upload a board and get one order for every part on it.
+          As students at ETH Zurich we built boards, and then we waited. A cart at every
+          distributor, one part out of stock, a project standing still.
+        </p>
+        <p className="about-lead">
+          Sourcery is the tool we wanted back then: upload a board, order every part with one
+          click. The four of us built it at the Arctic Express Hackathon in Helsinki, December
+          2026.
         </p>
 
         <figure>
