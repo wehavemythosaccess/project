@@ -247,6 +247,7 @@ export default function Demo() {
   };
   const current = summary(mode);
   const sourcedLines = lines.filter((line) => sourced[line.id]);
+  const liveCount = sourcedLines.filter((line) => sourced[line.id].source === "live").length;
   const lateCount = lines.filter(isLate).length;
   // Latest arrivals, newest last. Object keys keep insertion order, i.e. arrival order.
   const recent = Object.keys(sourced)
@@ -460,6 +461,7 @@ export default function Demo() {
                       </td>
                       <td>
                         {offer.supplier}
+                        {sourced[line.id]?.source === "live" && <span className="live">Live</span>}
                         <span className="sub">{offer.carrier}</span>
                       </td>
                       <td>{offer.origin}</td>
@@ -519,8 +521,9 @@ export default function Demo() {
             )}
           </div>
           <p className="notice label dim">
-            Demo data: the board and part positions are real. Prices, suppliers, dates and the
-            reliability index are simulated until the Keenable integration lands.
+            {liveCount > 0
+              ? `The board and part positions are real. ${liveCount} of ${sourcedLines.length} lines carry live offers from the sourcing run (marked Live); the other lines and the reliability index are simulated.`
+              : "Demo data: the board and part positions are real. Prices, suppliers, dates and the reliability index are simulated until the sourcing run is connected."}
           </p>
         </>
       ) : (
