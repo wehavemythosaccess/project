@@ -149,6 +149,7 @@ export default function Page() {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/arctic-express.png" alt="Arctic Express Hackathon" width={80} height={27} />
               </a>
+              <a href="/about">About us</a>
               <a href="https://github.com/wehavemythosaccess/project">GitHub</a>
               <a href="#intro">Back to top</a>
             </footer>
