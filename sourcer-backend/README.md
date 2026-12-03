@@ -49,15 +49,31 @@ scripts/upload-bom.sh sample-bom.csv # 6. queue a run without a frontend; prints
 
 The TypeScript client bindings are committed in `module_bindings/` (the web app copies them). Regenerate them after every module change with `SPACETIME_BIN=... scripts/generate-bindings.sh` (output directory: `module_bindings/`, or the first argument) and commit the result.
 
-`upload-bom.sh` calls the same `upload_bom_csv` reducer the frontend will call, anonymously (no token; SpacetimeDB gives the call a fresh identity). With the locally installed CLI set `SPACETIME_BIN` to a wrapper that passes `--root-dir`; `dev-db.sh` takes `STDB_PORT` and `STDB_DATA_DIR`, and `SOURCER_STATE_DIR` moves the identity files.
+`upload-bom.sh` calls the same `upload_bom_csv` reducer the frontend calls, with the worker token (`STDB_TOKEN` or the stored one). With the locally installed CLI set `SPACETIME_BIN` to a wrapper that passes `--root-dir`; `dev-db.sh` takes `STDB_PORT` and `STDB_DATA_DIR`, and `SOURCER_STATE_DIR` moves the identity files.
 
 If a run stops half way, start it again with `python -m sourcer run --bom file.csv --run-id <id>` from `worker/`: finished stage queries are reused, only the rest is run (and charged). `SOURCER_MAX_SHARDS` caps the number of shards (default: one per key). Watch the run with `curl "$STDB_URL/v1/database/$STDB_DB/route/doc-live?run=<id>"`, which returns the run document as it stands, or with any SpacetimeDB client subscribed to the tables below.
 
 `worker-identity.sh` stores the identity and token in `~/.config/sourcer/` (override with `SOURCER_STATE_DIR`). `worker.sh` loads the token from there if `STDB_TOKEN` is not set. To publish somewhere other than local, set `STDB_URL` and `STDB_DB` in `.env`; the client uses `VITE_STDB_URL` (WebSocket URL) and `VITE_STDB_DB` from the same file.
 
+## Callers
+
+SpacetimeDB accepts a JWT of any OpenID Connect issuer and hands out anonymous identities itself, so the module decides who may use the database (`module/src/index.ts`, `isUser`). Three variables are stored with the module at publish:
+
+| Variable | Holds | May |
+|---|---|---|
+| `INGEST_IDENTITIES` | the worker identity | call every reducer |
+| `SERVICE_IDENTITIES` | identities of server-side callers without a user (optional) | connect, subscribe, call the reducers that are not reserved for the worker |
+| `AUTH_ISSUERS` | OIDC issuers, comma-separated (optional) | the same, for every token of one of these issuers |
+
+With `AUTH_ISSUERS` empty the database is open: anonymous callers count as users. With it set, a connection (WebSocket subscriptions included) or reducer call of anybody else is refused with `not signed in`. For the web app the issuer is the Clerk frontend API URL (`https://<slug>.clerk.accounts.dev`, or the production domain `https://clerk.<domain>`): the `iss` claim of the Clerk session token, which `web/lib/sourcer/auth.ts` sends. SpacetimeDB checks the token's signature and expiry against the issuer's JWKS; the module checks the issuer. The audience is not checked (Clerk session tokens carry none).
+
+A service identity is any SpacetimeDB identity: `curl -X POST $STDB_URL/v1/identity` returns `identity` (goes into `SERVICE_IDENTITIES`) and `token` (the caller's bearer token; `SOURCER_TOKEN` for the web server). The database owner needs one too once `AUTH_ISSUERS` is set, for `spacetime sql` and `spacetime env list`; publishing works without.
+
+The HTTP routes (`/route/doc`, `/route/doc-live`, `/route/ops`, `/route/orders`) are not covered: a handler cannot see its caller. The deployment therefore does not expose them (`deploy/Caddyfile`).
+
 ## Frontend integration
 
-Reducer to call (anyone may call it):
+Reducer to call (any user may call it, see "Callers"):
 
 ```
 upload_bom_csv(run_id, bom_name, csv, build_qty, destination)

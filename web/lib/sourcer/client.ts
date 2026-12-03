@@ -1,3 +1,4 @@
+import { sourcerToken } from "./auth";
 import { isFinished, type Rates, type RunDoc } from "./doc";
 
 // Connection to the sourcing backend (SpacetimeDB module `sourcer`). A run is started with the
@@ -38,7 +39,8 @@ interface Watched {
 /**
  * Starts a run for the CSV and yields its document each time its rows change. Ends after the
  * finished document, after IDLE_MS without a row change, at `deadline` or on abort. Throws when
- * the connection, the subscription or the run start fails. Always disconnects.
+ * the connection, the subscription or the run start fails. Always disconnects. Connects as the
+ * signed-in user; a backend that requires one refuses everybody else.
  */
 export async function* watchRun(
   bomName: string,
@@ -50,6 +52,7 @@ export async function* watchRun(
     import("./module_bindings"),
     import("./assemble"),
   ]);
+  const token = await sourcerToken();
   const runId = crypto.randomUUID();
   let failure: Error | null = null;
   let changed = false;
@@ -79,6 +82,7 @@ export async function* watchRun(
   const conn = DbConnection.builder()
     .withUri(BASE!.replace(/^http/, "ws"))
     .withDatabaseName(DB)
+    .withToken(token)
     .onConnect(() => {
       connected = true;
       wake();

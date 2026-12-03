@@ -317,7 +317,7 @@ const runDoc = table(
 
 const spacetimedb = schema(
   { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables },
-  { env: { INGEST_IDENTITIES: t.string() } }
+  { env: { INGEST_IDENTITIES: t.string(), SERVICE_IDENTITIES: t.string(), AUTH_ISSUERS: t.string() } }
 );
 export default spacetimedb;
 
@@ -449,12 +449,39 @@ function stableHash(s: string): string {
   return h.toString(16).padStart(8, '0');
 }
 
-function isWriter(ctx: any): boolean {
-  const allowed = String(ctx.env.INGEST_IDENTITIES || '')
+// Who may call this database. SpacetimeDB accepts a JWT of ANY OpenID Connect issuer (it checks the
+// signature and expiry against that issuer's JWKS) and hands out anonymous identities of its own,
+// so the issuer is checked here. With AUTH_ISSUERS set, a caller must be one of:
+//   writer:  identity in INGEST_IDENTITIES (the worker); may call every reducer
+//   service: identity in SERVICE_IDENTITIES (server-side callers such as the web server)
+//   user:    JWT whose issuer is listed in AUTH_ISSUERS (the Clerk session token of the web app)
+// Services and users may call the reducers that are not reserved for writers. With AUTH_ISSUERS
+// empty nothing but the writer check applies: every identity, anonymous ones included, is a user.
+function envList(ctx: any, name: string): string[] {
+  return String(ctx.env[name] || '')
     .split(',')
-    .map((s: string) => s.trim().toLowerCase().replace(/^0x/, ''))
+    .map((s: string) => s.trim())
     .filter((s: string) => s.length > 0);
-  return allowed.includes(ctx.sender.toHexString().toLowerCase().replace(/^0x/, ''));
+}
+
+const hexOf = (s: string) => s.toLowerCase().replace(/^0x/, '');
+const isListed = (ctx: any, name: string) => envList(ctx, name).map(hexOf).includes(hexOf(ctx.sender.toHexString()));
+const trimIssuer = (s: string) => s.replace(/\/+$/, '');
+
+function isWriter(ctx: any): boolean {
+  return isListed(ctx, 'INGEST_IDENTITIES');
+}
+
+function isUser(ctx: any): boolean {
+  const issuers = envList(ctx, 'AUTH_ISSUERS').map(trimIssuer);
+  if (issuers.length === 0) return true;
+  if (ctx.senderAuth.isInternal || isWriter(ctx) || isListed(ctx, 'SERVICE_IDENTITIES')) return true;
+  const jwt = ctx.senderAuth.jwt;
+  return jwt != null && issuers.includes(trimIssuer(jwt.issuer));
+}
+
+function requireUser(ctx: any) {
+  if (!isUser(ctx)) throw new SenderError('not signed in: this database only accepts signed-in users');
 }
 
 function requireWriter(ctx: any) {
@@ -463,6 +490,9 @@ function requireWriter(ctx: any) {
     throw new SenderError(`identity ${me.slice(0, 12)}.. may not write`);
   }
 }
+
+// Refuses the connection (WebSocket subscriptions included) of a caller that is not a user.
+export const onConnect = spacetimedb.clientConnected((ctx) => requireUser(ctx));
 
 // Labels only: refuse anything that looks like a credential.
 function checkKeyLabel(label: string) {
@@ -703,17 +733,20 @@ function queueRun(
   });
 }
 
-// Queue a run: callable by any identity. A worker picks it up with claim_run.
+// Queue a run: callable by any user. A worker picks it up with claim_run.
 export const request_run = spacetimedb.reducer(
   { runId: t.string(), bomName: t.string(), lines: t.array(BomLineIn), buildQty: t.u32(), destination: t.string() },
-  (ctx, { runId, bomName, lines, buildQty, destination }) =>
-    queueRun(ctx, runId, bomName, lines, buildQty, destination, 'api', 0)
+  (ctx, { runId, bomName, lines, buildQty, destination }) => {
+    requireUser(ctx);
+    queueRun(ctx, runId, bomName, lines, buildQty, destination, 'api', 0);
+  }
 );
 
-// Queue a run from CSV text uploaded by the frontend: callable by any identity.
+// Queue a run from CSV text uploaded by the frontend: callable by any user.
 export const upload_bom_csv = spacetimedb.reducer(
   { runId: t.string(), bomName: t.string(), csv: t.string(), buildQty: t.u32(), destination: t.string() },
   (ctx, { runId, bomName, csv, buildQty, destination }) => {
+    requireUser(ctx);
     let parsed;
     try {
       parsed = parseBomCsv(csv);
@@ -947,11 +980,11 @@ const MAX_FINDINGS = 60;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const iso = (v: any): string | null => (v === undefined || v === null ? null : typeof v.toISOString === 'function' ? v.toISOString() : String(v));
 
-// The rules of the System page. Anyone may set them (the dashboard has no login in front of this
-// database); values are clamped to the ranges of the page.
+// The rules of the System page. Any user may set them; values are clamped to the ranges of the page.
 export const set_settings = spacetimedb.reducer(
   { marginPct: t.f64(), onTimeTarget: t.f64(), minLines: t.u32(), autoRescueDays: t.u32() },
   (ctx, a) => {
+    requireUser(ctx);
     for (const v of [a.marginPct, a.onTimeTarget]) if (!Number.isFinite(v)) throw new SenderError('settings must be numbers');
     const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
     const row = {
@@ -970,6 +1003,7 @@ export const set_settings = spacetimedb.reducer(
 // Record that late order lines are reordered by express. Keys are `<orderId>:<lineIndex>`; a key
 // that is already rescued is left as it is.
 export const rescue_lines = spacetimedb.reducer({ keys: t.array(t.string()) }, (ctx, { keys }) => {
+  requireUser(ctx);
   if (keys.length === 0 || keys.length > 200) throw new SenderError('keys must hold 1..200 entries');
   const parsed = keys.map((key) => {
     const m = /^(.{1,120}):(\d{1,6})$/.exec(key);
@@ -980,10 +1014,11 @@ export const rescue_lines = spacetimedb.reducer({ keys: t.array(t.string()) }, (
 });
 
 export const unrescue_line = spacetimedb.reducer({ key: t.string() }, (ctx, { key }) => {
+  requireUser(ctx);
   ctx.db.rescue.key.delete(key);
 });
 
-// Ask the risk worker for an analysis: callable by any identity. `id` is chosen by the caller and
+// Ask the risk worker for an analysis: callable by any user. `id` is chosen by the caller and
 // identifies the result rows; asking again with an existing id does nothing.
 //   scope run:        subject = run id, inputJson = ''
 //   scope orders:     subject = '', inputJson = {"today": ISO date, "lines": [...]}        (see CONTRACT.md)
@@ -991,6 +1026,7 @@ export const unrescue_line = spacetimedb.reducer({ key: t.string() }, (ctx, { ke
 export const request_risk_analysis = spacetimedb.reducer(
   { id: t.string(), scope: t.string(), subject: t.string(), inputJson: t.string() },
   (ctx, { id, scope, subject, inputJson }) => {
+    requireUser(ctx);
     if (!/^[\w.:-]{1,160}$/.test(id)) throw new SenderError('id must be 1..160 characters of letters, digits, _ . : -');
     if (!RISK_SCOPES.includes(scope)) throw new SenderError(`scope must be one of ${RISK_SCOPES.join(', ')}`);
     if (ctx.db.riskAnalysis.id.find(id)) return;
@@ -1100,6 +1136,7 @@ export const fail_analysis = spacetimedb.reducer({ id: t.string(), error: t.stri
 
 // Take a finding out of the "Needs attention" queue, or put it back.
 export const set_finding_status = spacetimedb.reducer({ id: t.string(), status: t.string() }, (ctx, { id, status }) => {
+  requireUser(ctx);
   if (status !== 'open' && status !== 'dismissed') throw new SenderError('status must be open or dismissed');
   const f = ctx.db.riskFinding.id.find(id);
   if (!f) throw new SenderError(`unknown finding ${clip(id, 60)}`);
@@ -1161,8 +1198,8 @@ export const getOps = spacetimedb.httpHandler((ctx, req) => {
 });
 
 // ---------------------------------------------------------------- orders (tables in order_tables.ts)
-// place_order, set_order_status and set_order_lines_status are callable by any identity, like the
-// dashboard reducers: the database has no login in front of it. The payment and the supplier
+// place_order, set_order_status and set_order_lines_status are callable by any user, like the
+// dashboard reducers. The payment and the supplier
 // order happen on the web server and in the worker; these rows only record them.
 const MAX_ORDER_LINES = 2000;
 const MAX_LINES_JSON = 1_000_000; // characters
@@ -1223,6 +1260,7 @@ function orderMove(from: string, to: string): boolean | 'same' {
 export const place_order = spacetimedb.reducer(
   { id: t.string(), runId: t.string(), board: t.string(), mode: t.string(), totalCents: t.u64(), linesJson: t.string() },
   (ctx, { id, runId, board, mode, totalCents, linesJson }) => {
+    requireUser(ctx);
     if (!ORDER_ID_RE.test(id)) throw new SenderError('id must be 1..80 characters of letters, digits, _ . : -');
     if (ctx.db.purchaseOrder.id.find(id)) return;
     if (runId.length > 128) throw new SenderError('run_id is longer than 128 characters');
@@ -1260,6 +1298,7 @@ export const place_order = spacetimedb.reducer(
 export const set_order_status = spacetimedb.reducer(
   { id: t.string(), status: t.string(), checkoutId: t.string(), detail: t.string() },
   (ctx, { id, status, checkoutId, detail }) => {
+    requireUser(ctx);
     if (!ORDER_STATUSES.includes(status)) throw new SenderError(`status must be one of ${ORDER_STATUSES.join(', ')}`);
     if (checkoutId.length > 200) throw new SenderError('checkout_id is longer than 200 characters');
     const o = mustOrder(ctx, id);
@@ -1279,6 +1318,7 @@ export const set_order_status = spacetimedb.reducer(
 export const set_order_lines_status = spacetimedb.reducer(
   { keys: t.array(t.string()), status: t.string(), supplierOrderId: t.string(), detail: t.string() },
   (ctx, { keys, status, supplierOrderId, detail }) => {
+    requireUser(ctx);
     if (!LINE_STATUSES.includes(status)) throw new SenderError(`status must be one of ${LINE_STATUSES.join(', ')}`);
     if (keys.length === 0 || keys.length > MAX_ORDER_LINES) throw new SenderError(`keys must hold 1..${MAX_ORDER_LINES} entries`);
     if (supplierOrderId.length > 200) throw new SenderError('supplier_order_id is longer than 200 characters');
