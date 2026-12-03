@@ -10,11 +10,10 @@ export default function NewOrder() {
         title="New order"
         note="Upload a board, watch the offers arrive and order it. This is the real flow: offers come from the sourcing backend and the order is recorded."
       />
-      {/* .pro is the landing's light-page scope; the Demo's styles in landing.css depend on it. */}
+      {/* .pro is the landing's light-page scope; the Demo's styles in landing.css depend on it.
+          No #demo wrapper: that id pins the demo while the landing page scrolls. */}
       <div className="pro order-demo">
-        <div id="demo">
-          <Demo live />
-        </div>
+        <Demo live />
       </div>
     </>
   );
