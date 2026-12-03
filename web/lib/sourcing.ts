@@ -40,7 +40,8 @@ function basePrice(line: BomLine): number {
   }
 }
 
-function mockOffers(line: BomLine): Record<Mode, Offer> {
+/** Simulated offers for a line; also used server-side by the MCP tools (lib/agent/quote.ts). */
+export function mockOffers(line: BomLine): Record<Mode, Offer> {
   const base = basePrice(line);
   const eu = rnd(line.id, "eu") < 0.5;
   return {
