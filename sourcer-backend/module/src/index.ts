@@ -113,6 +113,7 @@ const runRequestLine = table(
     qtyPerBoard: t.u32(),
     description: t.option(t.string()),
     refPriceUsd: t.option(t.f64()),
+    kind: t.string(), // mpn | generic
   }
 );
 
@@ -191,6 +192,7 @@ const bomLine = table(
     qtyPerBoard: t.u32(),
     description: t.option(t.string()),
     refPriceUsd: t.option(t.f64()),
+    kind: t.string(), // mpn | generic
   }
 );
 
@@ -324,6 +326,7 @@ const SeedIn = t.object('SeedIn', {
   qtyPerBoard: t.u32(),
   description: t.option(t.string()),
   refPriceUsd: t.option(t.f64()),
+  kind: t.string(), // mpn | generic
   extraJson: t.string(),
 });
 const BomLineIn = t.object('BomLineIn', {
@@ -332,6 +335,7 @@ const BomLineIn = t.object('BomLineIn', {
   qtyPerBoard: t.u32(),
   description: t.option(t.string()),
   refPriceUsd: t.option(t.f64()),
+  kind: t.option(t.string()), // mpn (default) | generic
 });
 const PrelimIn = t.object('PrelimIn', {
   lineId: t.u32(),
@@ -667,7 +671,7 @@ export const create_run = spacetimedb.reducer(
 
 function queueRun(
   ctx: any, runId: string, bomName: string,
-  lines: Array<{ lineId: number; mpn: string; qtyPerBoard: number; description?: string; refPriceUsd?: number }>,
+  lines: Array<{ lineId: number; mpn: string; qtyPerBoard: number; description?: string; refPriceUsd?: number; kind?: string }>,
   buildQty: number, destination: string, source: string, csvRows: number
 ) {
   if (!runId.trim() || runId.length > 128) throw new SenderError('run_id must be 1..128 characters');
@@ -682,7 +686,7 @@ function queueRun(
   for (const l of lines)
     ctx.db.runRequestLine.insert({
       id: `${runId}:${l.lineId}`, runId, lineId: l.lineId, mpn: l.mpn, qtyPerBoard: l.qtyPerBoard,
-      description: l.description, refPriceUsd: l.refPriceUsd,
+      description: l.description, refPriceUsd: l.refPriceUsd, kind: l.kind === 'generic' ? 'generic' : 'mpn',
     });
   ctx.db.run.insert({
     runId, bomName, status: 'queued', nLines: lines.length, buildQty, destination, workerId: undefined,
@@ -820,7 +824,7 @@ export const ingest_seed = spacetimedb.reducer(
     ingestPage(ctx, runId, queryKey, 'S0', meta, rows, (row, i, ls, q) => ({
       id: `${runId}:${row.lineId}`, ...common(row, i, ls, q, 'S0'),
       shardLabel: q.shardLabel, mpn: row.mpn, qtyPerBoard: row.qtyPerBoard, description: row.description,
-      refPriceUsd: row.refPriceUsd,
+      refPriceUsd: row.refPriceUsd, kind: row.kind,
     }))
 );
 

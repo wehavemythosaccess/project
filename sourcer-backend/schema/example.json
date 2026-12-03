@@ -33,6 +33,7 @@
     {
       "line_id": 1,
       "mpn": "MAX17502FATB+T",
+      "kind": "mpn",
       "qty_per_board": 1,
       "need_qty": 10,
       "description": "buck converter",
@@ -157,6 +158,7 @@
     {
       "line_id": 2,
       "mpn": "CSD88599Q5DC",
+      "kind": "mpn",
       "qty_per_board": 6,
       "need_qty": 60,
       "description": "power stage",

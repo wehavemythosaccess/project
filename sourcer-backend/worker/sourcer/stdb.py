@@ -186,7 +186,7 @@ class RunQueue:
 
     def request_lines(self, run_id):
         rows = self.s.sql(f"SELECT * FROM run_request_line WHERE run_id = {_lit(run_id)}")
-        keep = ("line_id", "mpn", "qty_per_board", "description", "ref_price_usd")
+        keep = ("line_id", "mpn", "qty_per_board", "description", "ref_price_usd", "kind")
         out = [{k: r.get(k) for k in keep} for r in rows]
         return sorted(out, key=lambda r: (r["line_id"] is None, r["line_id"] or 0))
 

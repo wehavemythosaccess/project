@@ -116,16 +116,17 @@ def _lit_num(v: object, kind: str) -> str:
 
 
 def seed_values(lines: list[dict]) -> str:
-    """VALUES body for S0: (line_id, mpn, qty_per_board, description, ref_price_usd) per line."""
+    """VALUES body for S0: (line_id, mpn, qty_per_board, description, ref_price_usd, kind) per line."""
     rows = []
     for ln in lines:
         rows.append(
-            "({}, {}, {}, {}, {})".format(
+            "({}, {}, {}, {}, {}, {})".format(
                 _lit_num(ln["line_id"], "int"),
                 _lit_str(ln["mpn"]),
                 _lit_num(ln.get("qty_per_board", 1), "int"),
                 _lit_str(ln.get("description")),
                 _lit_num(ln.get("ref_price_usd"), "double"),
+                _lit_str("generic" if ln.get("kind") == "generic" else "mpn"),
             )
         )
     if not rows:

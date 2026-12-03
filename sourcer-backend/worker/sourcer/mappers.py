@@ -276,7 +276,8 @@ def map_seed(row):
     """S0 -> SeedIn"""
     r = _Row(row)
     out = {"line_id": r.u("line_id") or 0, "mpn": r.s("mpn") or "", "qty_per_board": r.u("qty_per_board") or 0,
-           "description": opt(r.s("description")), "ref_price_usd": opt(r.n("ref_price_usd"))}
+           "description": opt(r.s("description")), "ref_price_usd": opt(r.n("ref_price_usd")),
+           "kind": "generic" if r.s("kind") == "generic" else "mpn"}
     out["extra_json"] = r.extra()
     return out
 

@@ -5,6 +5,7 @@ sourcing run. `example.json` is a small valid document.
 
 Per BOM line the document holds:
 
+- `kind`: `mpn`, or `generic` when the BOM line has no manufacturer part number and `mpn` holds a spec such as "100nF 0402".
 - `identity`: the part number as distributors list it, manufacturer, package, lifecycle.
 - `offers`: one entry per seller and page, with the seller's own part number (`supplier_pn`, the order code or SKU to put on an order; null when the page shows none), stock, price breaks, a delivery estimate,
   links for a follow-up ordering agent, and the quotes the numbers were read from.

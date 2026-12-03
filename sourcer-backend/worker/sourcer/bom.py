@@ -10,6 +10,23 @@ _MPN = {"mpn", "part number", "part no", "manufacturer part number"}
 _QTY = {"qty", "quantity"}
 _DESC = {"description"}
 _REF = {"ref price", "ref price usd"}
+_KIND = {"kind", "type"}
+
+# Same guess as parseBomCsv in module/src/csv.ts: is the part number cell a spec of a passive part?
+_VALUE = re.compile(r"^(?:\d+(?:[.,]\d+)?\s*(?:[pnuµm]?[fh]|[kmg]?ohm|ω|[rkmgpnuµ])|\d+[rkmgpnuµ]\d*)$", re.I)
+_QUALIFIER = re.compile(r"^(?:(?:0201|0402|0603|0805|1005|1206|1210|1812|2010|2512)[a-z]*|±?\d+(?:\.\d+)?%|\d+v|x7r|x5r|x7s|np0|c0g|y5v|smd|smt)$", re.I)
+_PASSIVE_WORDS = re.compile(r"resistor|capacitor|inductor|\bled\b|ferrite", re.I)
+
+
+def guess_kind(term: str, description: str | None) -> str:
+    tokens = re.sub(r"(\d)\s+(?=[a-zµΩω])", r"\1", term.strip(), flags=re.I).split()   # "22 uF" -> "22uF"
+    if tokens and _VALUE.match(tokens[0]) and all(_QUALIFIER.match(t) for t in tokens[1:]):
+        return "generic"
+    has_part_token = any(len(t) >= 6 and re.search("[A-Za-z]", t) and re.search("[0-9]", t)
+                         for t in re.split(r"[^A-Za-z0-9]+", term))
+    if description and _PASSIVE_WORDS.search(description) and not has_part_token:
+        return "generic"
+    return "mpn"
 
 
 class BomError(Exception):
@@ -80,11 +97,14 @@ def read_bom(path: str | Path) -> list[dict]:
         qty = _qty(_pick(rec, _QTY), where)
         desc = _pick(rec, _DESC)
         price = _price(_pick(rec, _REF), where)
+        kind = str(_pick(rec, _KIND) or "").strip().lower()
+        if kind not in ("mpn", "generic"):
+            kind = guess_kind(mpn, str(desc).strip() if desc is not None else None)
         line = merged.get(mpn.upper())
         if line is None:
             merged[mpn.upper()] = {"mpn": mpn, "qty_per_board": qty,
                                    "description": str(desc).strip() if desc is not None else None,
-                                   "ref_price_usd": price}
+                                   "ref_price_usd": price, "kind": kind}
             continue
         line["qty_per_board"] += qty
         if line["description"] is None and desc is not None:

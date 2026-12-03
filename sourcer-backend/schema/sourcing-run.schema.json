@@ -138,7 +138,14 @@
         },
         "mpn": {
           "type": "string",
-          "description": "Part number as given in the BOM."
+          "description": "Part number as given in the BOM. For a generic line (kind generic) this is the spec text, for example \"100nF 0402\"."
+        },
+        "kind": {
+          "enum": [
+            "mpn",
+            "generic"
+          ],
+          "description": "mpn: the BOM gives a manufacturer part number. generic: the line has none and mpn holds a spec such as \"100nF 0402\". Taken from the CSV column kind (or type), otherwise guessed from the term and description."
         },
         "qty_per_board": {
           "type": "integer",

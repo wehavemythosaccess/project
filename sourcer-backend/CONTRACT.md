@@ -106,7 +106,7 @@ Rules every template follows (proven on the live service):
 These names are the interface between the SQL templates and `mappers.py`.
 Extra columns are allowed; `mappers.py` keeps them verbatim in `extra_json`.
 
-`S0` → `line_id` BIGINT, `mpn`, `qty_per_board` BIGINT, `description`, `ref_price_usd` DOUBLE (nullable).
+`S0` → `line_id` BIGINT, `mpn`, `qty_per_board` BIGINT, `description`, `ref_price_usd` DOUBLE (nullable), `kind` (`mpn` | `generic`).
 
 `S1` → `line_id`, `bom_mpn`, `orderable_mpn`, `manufacturer`, `package`, `function`,
 `lifecycle` (`ACTIVE` | `NRND` | `LAST_TIME_BUY` | `OBSOLETE` | NULL), `lifecycle_sources`
@@ -229,14 +229,21 @@ Frontend flow: call `upload_bom_csv` with the file's text, subscribe to the tabl
 filtered by that `run_id`, and render rows as they arrive. The worker (`serve`) sees the
 queued run, claims it with `claim_run`, reads `run_request_line` and starts the chain.
 CSV columns (header names matched loosely): part number (required), quantity,
-description, reference price, reference designators.
+description, reference price, reference designators, and `kind` (aliases `kind`, `type`; optional). `kind` is `generic` for a
+line that has no manufacturer part number (the part number cell then holds a spec such as "100nF 0402") and `mpn` otherwise. An
+absent or empty cell is guessed (`guessKind` in `csv.ts`, the same rule in `bom.py`): generic when the term is a number with a
+unit (pF, nF, uF, uH, mH, k, M, R, ohm, also "4k7") optionally followed by qualifiers (package code such as 0402 or 0805,
+tolerance, voltage, dielectric), or when the description names a resistor, capacitor, inductor, LED or ferrite and no token of
+the term has 6 or more alphanumerics with both letters and digits. `kind` is carried on the request line, `bom_line`, the S0 seed
+and the document's line. Generic lines are only stored and flow through the stages unchanged for now; resolving them to part
+numbers is a separate stage that is not wired in yet.
 
 - `claim_run(run_id, worker_id, shards ShardSpec[])` moves a queued run to `running` and
   creates the shards; it fails if the run is not `queued` (two workers cannot both win).
 - `run` gains `buildQty`, `destination`, `workerId`; status values
   `queued | running | complete | partial | failed`.
 - `run_request_line` holds the requested BOM lines (`runId`, `lineId`, `mpn`,
-  `qtyPerBoard`, `description`, `refPriceUsd`) until the worker seeds them.
+  `qtyPerBoard`, `description`, `refPriceUsd`, `kind`) until the worker seeds them.
 - `offer` gains the normalised and delivery columns listed above; `offer_check` is new
   (id `${runId}:${lineId}:${hash(url)}`), fed by `ingest_checks`.
 - Stage order for staleness: `S0, S1, S3, S3B, S4, S5, S6, S6V, S8` (S4 is last of the first pricing round, so the second verdict pass does not make S3B stale).
@@ -253,7 +260,7 @@ description, reference price, reference designators.
            "destination": "FI", "created_at": "", "finished_at": "", "cost_usd": 0,
            "queries_ok": 0, "shards": [{ "label": "", "key_label": "k0", "status": "done", "line_ids": [1] }] },
   "lines": [{
-    "line_id": 1, "mpn": "", "qty_per_board": 1, "need_qty": 10, "description": null, "ref_price_usd": null,
+    "line_id": 1, "mpn": "", "kind": "mpn", "qty_per_board": 1, "need_qty": 10, "description": null, "ref_price_usd": null,
     "identity": { "orderable_mpn": "", "manufacturer": "", "package": "", "function": "",
                   "lifecycle": "ACTIVE", "lifecycle_sources": [{ "url": "", "raw": "", "quote": "" }],
                   "datasheet_url": null, "product_url": null },

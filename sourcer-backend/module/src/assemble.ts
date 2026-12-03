@@ -205,6 +205,7 @@ export function assembleRunDoc(r: RunRows): Any {
       mpn: l.mpn,
       qty_per_board: l.qtyPerBoard,
       need_qty: needQty,
+      kind: l.kind === 'generic' ? 'generic' : 'mpn',
       description: n(l.description),
       ref_price_usd: n(l.refPriceUsd),
       identity: p
