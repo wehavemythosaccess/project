@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Chrome from "@/components/Chrome";
+import ControlPreview from "@/components/ControlPreview";
 import Demo from "@/components/Demo";
 import HowItWorks from "@/components/HowItWorks";
 import ShaderBackground from "@/components/ShaderBackground";
@@ -63,9 +64,7 @@ export default function Page() {
             </p>
           </section>
 
-          <section id="how" className="pro-section">
-            <p className="eyebrow">How it works</p>
-            <h2>From board file to your bench.</h2>
+          <section id="how" className="pro-section pinned">
             <HowItWorks />
           </section>
 
@@ -107,17 +106,8 @@ export default function Page() {
             </ul>
           </section>
 
-          <section className="pro-section visibility">
-            <p className="eyebrow">Visibility</p>
-            <h2>Every order, in one view.</h2>
-            <p className="body">
-              Orders, late lines, spending and supplier performance in one place, with the rules
-              that decide when a part gets rescued.
-            </p>
-            <Link className="frame" href="/dashboard" aria-label="Open the control center">
-              <iframe src="/dashboard" title="Control center preview" loading="lazy" tabIndex={-1} />
-            </Link>
-            <p className="frame-note">Live preview on sample data. Click to open the control center.</p>
+          <section className="pro-section pinned">
+            <ControlPreview />
           </section>
 
           <section id="why" className="pro-section">

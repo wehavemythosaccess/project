@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { usePinnedSteps } from "./usePinnedSteps";
 
 interface Step {
   title: string;
@@ -91,69 +91,58 @@ const STEPS: Step[] = [
   },
 ];
 
-/** Steps on the right; the example screen on the left follows the step in view. */
+/** Pinned while scrolling: the steps advance and the example screen on the left follows. */
 export default function HowItWorks() {
-  const [active, setActive] = useState(0);
-  const items = useRef<(HTMLLIElement | null)[]>([]);
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) setActive(Number((entry.target as HTMLElement).dataset.index));
-        }
-      },
-      { rootMargin: "-45% 0px -45% 0px" },
-    );
-    items.current.forEach((el) => el && observer.observe(el));
-    return () => observer.disconnect();
-  }, []);
-
+  const { track, active, sub, go } = usePinnedSteps(STEPS.length);
   const { card } = STEPS[active];
 
   return (
-    <div className="how">
-      <div className="how-media">
-        <span className="media-note">Example data</span>
-        <div className="mock" key={active}>
-          <div className="mock-head">
-            <div>
-              <p className="mock-kicker">{card.kicker}</p>
-              <p className="mock-title">{card.title}</p>
-            </div>
-            <span className="mock-tag">{card.tag}</span>
-          </div>
-          <dl>
-            {card.rows.map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
+    <div className="pin-track" ref={track} style={{ "--steps": STEPS.length } as React.CSSProperties}>
+      <div className="pin">
+        <p className="eyebrow">How it works</p>
+        <h2>From board file to your bench.</h2>
+        <div className="how">
+          <div className="how-media">
+            <span className="media-note">Example data</span>
+            <div className="mock" key={active}>
+              <div className="mock-head">
+                <div>
+                  <p className="mock-kicker">{card.kicker}</p>
+                  <p className="mock-title">{card.title}</p>
+                </div>
+                <span className="mock-tag">{card.tag}</span>
               </div>
+              <dl>
+                {card.rows.map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+              {card.action && <span className="mock-action">{card.action}</span>}
+            </div>
+          </div>
+          <ol className="how-steps">
+            {STEPS.map((step, i) => (
+              <li
+                key={step.title}
+                className={i === active ? "on" : i < active ? "done" : undefined}
+                style={i === active ? ({ "--sub": sub } as React.CSSProperties) : undefined}
+              >
+                <button onClick={() => go(i)} aria-current={i === active ? "step" : undefined}>
+                  <span className="step-no">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="step-main">
+                    <span className="step-title">{step.title}</span>
+                    <span className="step-text">{step.text}</span>
+                  </span>
+                  <span className={`who${step.who === "You" ? " you" : ""}`}>{step.who}</span>
+                </button>
+              </li>
             ))}
-          </dl>
-          {card.action && <span className="mock-action">{card.action}</span>}
+          </ol>
         </div>
       </div>
-      <ol className="how-steps">
-        {STEPS.map((step, i) => (
-          <li
-            key={step.title}
-            data-index={i}
-            ref={(el) => {
-              items.current[i] = el;
-            }}
-            className={i === active ? "on" : undefined}
-            onMouseEnter={() => setActive(i)}
-          >
-            <span className="step-no">{String(i + 1).padStart(2, "0")}</span>
-            <div>
-              <h3>{step.title}</h3>
-              <p>{step.text}</p>
-            </div>
-            <span className={`who${step.who === "You" ? " you" : ""}`}>{step.who}</span>
-          </li>
-        ))}
-      </ol>
     </div>
   );
 }
