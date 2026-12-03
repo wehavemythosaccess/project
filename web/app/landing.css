@@ -1,0 +1,915 @@
+/* The hero keeps the site's dark shader look. Everything after it is one light theme
+   that slides over the hero as a sheet. */
+
+.hero .wordmark {
+  font-size: clamp(3rem, 15.4vw, 30rem);
+}
+
+/* Header: quiet over the hero, a solid bar on the light page */
+
+.site-header {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  height: 64px;
+  padding: 0 32px;
+  border-bottom: 1px solid transparent;
+  color: #fff;
+  font-family: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    background 0.35s ease,
+    color 0.35s ease,
+    border-color 0.35s ease;
+}
+
+.site-header.solid {
+  background: #fff;
+  border-color: #e4e7ec;
+  color: #14161b;
+}
+
+.site-brand {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.site-header nav {
+  display: flex;
+  gap: 28px;
+  margin-right: auto;
+}
+
+.site-header nav a {
+  opacity: 0.85;
+  transition: opacity 0.15s;
+}
+
+.site-header nav a:hover {
+  opacity: 1;
+}
+
+.site-cta {
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: #0162ff;
+  color: #fff;
+  transition: background 0.15s;
+}
+
+.site-cta:hover {
+  background: #0050d4;
+}
+
+/* Light page */
+
+.pro {
+  --ink: #14161b;
+  --muted: #5d6470;
+  --line: #e4e7ec;
+  --blue: #0162ff;
+  --night: #0a0f1c;
+  position: relative;
+  z-index: 2;
+  margin-top: -32px;
+  border-radius: 32px 32px 0 0;
+  overflow: clip; /* clip, not hidden: hidden would break the sticky example screen */
+  background: #fff;
+  box-shadow: 0 -24px 80px rgba(0, 0, 0, 0.35);
+  color: var(--ink);
+  font-family: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.pro-section {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 112px 32px;
+}
+
+.pro h2 {
+  max-width: 18em;
+  font-size: clamp(30px, 3.2vw, 44px);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+}
+
+.pro .eyebrow {
+  margin-bottom: 12px;
+  color: var(--blue);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.pro .center {
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+
+.pro-lead {
+  padding-bottom: 16px;
+}
+
+.lead {
+  max-width: 30em;
+  font-size: clamp(22px, 2.3vw, 32px);
+  letter-spacing: -0.015em;
+  line-height: 1.32;
+}
+
+.pro .body {
+  max-width: 34em;
+  margin-top: 16px;
+  color: var(--muted);
+}
+
+/* How it works: example screen on the left, steps on the right */
+
+.how {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 56px;
+  align-items: start;
+  margin-top: 56px;
+}
+
+.how-media {
+  position: sticky;
+  top: 112px;
+  display: grid;
+  place-items: center;
+  min-height: 480px;
+  padding: 48px;
+  border-radius: 14px;
+  overflow: hidden;
+  background:
+    linear-gradient(rgba(10, 15, 28, 0.78), rgba(10, 15, 28, 0.78)),
+    url("/sample/board-top.svg") center / 150% no-repeat,
+    var(--night);
+}
+
+.media-note {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mock {
+  width: min(100%, 420px);
+  padding: 24px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  font-size: 14px;
+  animation: mock-in 0.35s ease;
+}
+
+@keyframes mock-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.mock-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.mock-kicker {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mock-title {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.mock-tag {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.mock dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid #eef0f3;
+}
+
+.mock dt {
+  color: var(--muted);
+}
+
+.mock dd {
+  font-weight: 500;
+  text-align: right;
+}
+
+.mock-action {
+  display: block;
+  width: fit-content;
+  margin: 18px 0 0 auto;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.how-steps {
+  list-style: none;
+}
+
+.how-steps li {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 28px 0;
+  border-bottom: 1px solid var(--line);
+  color: #a3a9b3;
+  transition:
+    color 0.3s,
+    border-color 0.3s;
+}
+
+.how-steps li.on {
+  border-color: var(--blue);
+  color: var(--ink);
+}
+
+.step-no {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.how-steps .step-title {
+  display: block;
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.how-steps .step-text {
+  display: block;
+  max-height: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 16px;
+  opacity: 0;
+  transition:
+    max-height 0.35s ease,
+    opacity 0.35s ease,
+    margin 0.35s ease;
+}
+
+.how-steps li.on .step-text {
+  max-height: 6em;
+  margin-top: 10px;
+  opacity: 1;
+}
+
+.who {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.how-steps li.on .who.you {
+  color: var(--blue);
+}
+
+/* Dark bands */
+
+.band {
+  background:
+    linear-gradient(rgba(10, 15, 28, 0.9), rgba(10, 15, 28, 0.9)),
+    url("/sample/board-top.svg") center / 90% no-repeat,
+    var(--night);
+  color: #fff;
+}
+
+.band.statement .pro-section {
+  padding: 220px 32px 88px;
+}
+
+.band-note {
+  max-width: 34em;
+  margin-top: 16px;
+  color: #aab3c2;
+}
+
+.closing .pro-section {
+  padding-bottom: 96px;
+}
+
+.pro-btn {
+  display: inline-block;
+  margin-top: 28px;
+  padding: 12px 20px;
+  border-radius: 6px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 500;
+  transition: background 0.15s;
+}
+
+.pro-btn:hover {
+  background: #0050d4;
+}
+
+/* Results */
+
+.results {
+  padding-top: 0;
+}
+
+.facts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 48px;
+  border-top: 1px solid var(--line);
+}
+
+.facts-grid li {
+  padding: 28px 24px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.facts-grid li + li {
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.fact-value {
+  margin-bottom: 10px;
+  color: var(--ink);
+  font-size: clamp(40px, 4.4vw, 60px);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.fact-value span {
+  font-size: 0.42em;
+  letter-spacing: -0.01em;
+}
+
+/* Control center preview: the real page in a frame */
+
+.visibility {
+  padding-top: 0;
+}
+
+.frame {
+  display: block;
+  position: relative;
+  height: 620px;
+  margin-top: 48px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f6f7f9;
+  box-shadow: 0 30px 80px rgba(20, 22, 27, 0.12);
+}
+
+.frame iframe {
+  width: 125%;
+  height: 125%;
+  border: 0;
+  transform: scale(0.8);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.frame-note {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Comparison */
+
+.compare {
+  max-width: 980px;
+  margin: 56px auto 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.compare-row {
+  display: grid;
+  grid-template-columns: 180px 1fr 1.2fr;
+  gap: 24px;
+  padding: 22px 28px;
+  font-size: 15px;
+}
+
+.compare-row + .compare-row {
+  border-top: 1px solid var(--line);
+}
+
+.compare-head {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.compare-head .with {
+  color: var(--blue);
+}
+
+.compare strong {
+  font-weight: 600;
+}
+
+.compare .alone {
+  color: #8a909b;
+}
+
+.compare .ours::before {
+  content: "✓";
+  margin-right: 10px;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.compare em {
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: #f1f3f6;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pro-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px 32px 32px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  color: #aab3c2;
+  font-size: 14px;
+}
+
+.pro-footer a:hover {
+  color: #fff;
+}
+
+.pro-footer span:first-child {
+  margin-right: auto;
+}
+
+/* Quieter entrance than the hero's blur */
+
+.pro .reveal {
+  filter: none;
+  transform: translateY(12px);
+  transition:
+    opacity 0.5s ease,
+    transform 0.5s ease;
+}
+
+.pro .reveal.in {
+  transform: none;
+}
+
+/* The demo, restyled for the light page. The 3D viewer stays a dark screen. */
+
+.pro .demo {
+  --fg: #14161b;
+  --bg: #fff;
+  --dim: #5d6470;
+  --line: #e4e7ec;
+  --panel: #fff;
+  --late: #c0362c;
+  margin-top: 48px;
+  font-size: 15px;
+}
+
+.pro .demo .label {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-transform: none;
+}
+
+.pro .demo .viewer {
+  --fg: #fff;
+  --dim: rgba(255, 255, 255, 0.62);
+  --line: rgba(255, 255, 255, 0.18);
+  border: 0;
+  border-radius: 14px;
+  background: var(--night);
+  color: #fff;
+}
+
+.pro .demo .dropzone .display-s {
+  font-size: clamp(28px, 3.4vw, 46px);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  text-transform: none;
+  filter: none;
+  opacity: 1;
+}
+
+.pro .demo .btn {
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 500;
+  text-transform: none;
+}
+
+.pro .demo .btn:hover:not(:disabled) {
+  background: #0050d4;
+  opacity: 1;
+}
+
+.pro .demo .btn.ghost {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
+.pro .demo .btn.ghost:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.pro .demo .btn.small {
+  padding: 6px 10px;
+  background: var(--late);
+  font-size: 13px;
+}
+
+.pro .demo .btn.big {
+  padding: 14px 24px;
+  font-size: 16px;
+}
+
+.pro .demo .btn:disabled {
+  background: #cfd4dc;
+  opacity: 1;
+}
+
+.pro .demo .powered,
+.pro .demo .modes,
+.pro .demo .table-wrap {
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.pro .demo .table-wrap {
+  overflow: auto;
+}
+
+.pro .demo .powered a:hover {
+  background: #f6f7f9;
+}
+
+.pro .demo .powered strong {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  text-transform: none;
+}
+
+.pro .demo .mode.on {
+  background: #eef3ff;
+  box-shadow: inset 0 0 0 1.5px var(--blue);
+  color: var(--ink);
+}
+
+.pro .demo .mode.on .dim {
+  color: var(--muted);
+}
+
+.pro .demo .mode .label:first-child {
+  text-transform: capitalize;
+}
+
+.pro .demo .mode-total {
+  font-size: 32px;
+  font-weight: 500;
+}
+
+.pro .demo table {
+  font-size: 14px;
+}
+
+.pro .demo th {
+  background: #f6f7f9;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-transform: none;
+}
+
+.pro .demo th,
+.pro .demo td {
+  padding: 11px 14px;
+}
+
+.pro .demo .sub {
+  font-size: 12px;
+  text-transform: none;
+}
+
+.pro .demo tbody tr {
+  animation: pro-row-in 0.5s ease;
+}
+
+.pro .demo tbody tr:hover {
+  background: #f9fafb;
+}
+
+@keyframes pro-row-in {
+  from {
+    opacity: 0;
+    background: #eef3ff;
+  }
+}
+
+.pro .demo .orderbar {
+  align-items: center;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.pro .demo .orderbar .display-s {
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  text-transform: none;
+}
+
+.pro .demo .status {
+  font-size: 17px;
+}
+
+.pro .demo .notice.error {
+  border-radius: 8px;
+  font-size: 15px;
+}
+
+@media (max-width: 900px) {
+  .site-header {
+    padding: 0 16px;
+  }
+
+  .site-header nav {
+    display: none;
+  }
+
+  .pro-section {
+    padding: 72px 20px;
+  }
+
+  .how {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .how-media {
+    position: static;
+    min-height: 340px;
+    padding: 48px 20px 24px;
+  }
+
+  .band.statement .pro-section {
+    padding: 120px 20px 56px;
+  }
+
+  .facts-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .facts-grid li,
+  .facts-grid li + li {
+    padding: 24px 12px 24px 0;
+    border-left: 0;
+  }
+
+  .frame {
+    height: 420px;
+  }
+
+  .compare-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    padding: 18px 20px;
+  }
+
+  .compare-head {
+    display: none;
+  }
+}
+
+/* Keeps the links readable where the hero shader runs light */
+.site-header:not(.solid) {
+  background: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0));
+}
+
+/* Pinned sections: the content sticks while scrolling walks through its steps */
+
+.pro-section.pinned {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.pin-track {
+  height: calc(100vh + var(--steps) * 62vh);
+}
+
+.pin {
+  position: sticky;
+  top: 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: calc(100vh - 64px);
+  padding: 24px 0;
+}
+
+.pin .how {
+  margin-top: clamp(20px, 4vh, 48px);
+  align-items: center;
+}
+
+.pin .how-media {
+  position: relative;
+  top: 0;
+  min-height: min(480px, 56vh);
+}
+
+.how-steps li {
+  position: relative;
+  display: block;
+  padding: 0;
+}
+
+.how-steps button {
+  display: grid;
+  grid-template-columns: 36px 1fr auto;
+  gap: 12px;
+  align-items: baseline;
+  width: 100%;
+  padding: clamp(14px, 2.6vh, 28px) 0;
+  color: inherit;
+  text-align: left;
+}
+
+.how-steps li.done {
+  color: #6f7682;
+}
+
+.how-steps li.on {
+  border-color: var(--line);
+}
+
+/* The underline of the active step fills as you scroll through it */
+.how-steps li.on::after,
+.preview-tabs .on::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 2px;
+  background: var(--blue);
+  transform: scaleX(var(--sub, 0));
+  transform-origin: left;
+}
+
+.preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+}
+
+.preview-head .pro-btn {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.preview-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+  margin-top: clamp(16px, 3vh, 32px);
+}
+
+.preview-tabs button {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--line);
+  color: #a3a9b3;
+  font-size: 14px;
+  text-align: left;
+  transition: color 0.3s;
+}
+
+.preview-tabs strong {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.preview-tabs .on {
+  color: var(--muted);
+}
+
+.preview-tabs .on strong {
+  color: var(--ink);
+}
+
+.pin .frame {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  margin-top: 20px;
+}
+
+.pin .frame-note {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: rgba(20, 22, 27, 0.8);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+@media (max-width: 900px) {
+  .pin-track {
+    height: auto;
+  }
+
+  .pin {
+    position: static;
+    height: auto;
+    padding: 72px 0;
+  }
+
+  .preview-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .preview-tabs {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pin .frame {
+    flex: none;
+    height: 420px;
+  }
+}
