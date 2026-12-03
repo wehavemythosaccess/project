@@ -42,12 +42,12 @@ cp .env.example .env                 # fill in KEENABLE_API_KEYS at least
 scripts/dev-db.sh                    # 1. local SpacetimeDB on port 3000 (leave it running)
 scripts/worker-identity.sh           # 2. create the worker identity (new terminal)
 scripts/publish.sh                   # 3. publish the module, allow that identity to write
-scripts/generate-bindings.sh         # 4. generate client/src/module_bindings
+scripts/generate-bindings.sh ../web/lib/sourcer   # 4. optional: TypeScript bindings for the web app
 scripts/worker.sh                    # 5. start the worker (leave it running, new terminal)
-cd client && npm install && npm run dev   # 6. open the printed URL
+scripts/upload-bom.sh sample-bom.csv # 6. queue a run without a frontend; prints the run id
 ```
 
-In the page choose `client/sample-bom.csv`, keep 10 boards and country FI, press "Upload and run". Rows fill in as stages finish. The URL changes to `?run=<id>`; opening it later in another tab attaches to the same run without uploading.
+`upload-bom.sh` calls the same `upload_bom_csv` reducer the frontend will call. Watch the run with `curl "$STDB_URL/v1/database/$STDB_DB/route/doc-live?run=<id>"`, which returns the run document as it stands, or with any SpacetimeDB client subscribed to the tables below.
 
 `worker-identity.sh` stores the identity and token in `~/.config/sourcer/` (override with `SOURCER_STATE_DIR`). `worker.sh` loads the token from there if `STDB_TOKEN` is not set. To publish somewhere other than local, set `STDB_URL` and `STDB_DB` in `.env`; the client uses `VITE_STDB_URL` (WebSocket URL) and `VITE_STDB_DB` from the same file.
 
@@ -63,7 +63,7 @@ The module parses the CSV (part number column required; quantity, description, r
 
 Tables to subscribe to, all filtered by `run_id`: `run`, `shard`, `query`, `line_stage`, `bom_line`, `prelim`, `offer`, `verdict`, `alternative`, `offer_check`.
 
-The one snippet needed (after `spacetime generate`, see `client/src/main.js` for the full page):
+The one snippet needed (after `spacetime generate`). There is no frontend in this folder; the web app in `web/` owns it:
 
 ```js
 import { DbConnection, tables } from './module_bindings/index.ts';
@@ -140,4 +140,4 @@ Keenable charges 0.10 USD per successful query. A 6-line BOM measured about 25 q
 
 ## Layout
 
-`module/` SpacetimeDB module (tables, reducers, `assemble.ts`), `worker/sourcer/` Python worker (stdlib only), `schema/` JSON Schema of the run document, `client/` example page, `scripts/` run scripts, `.env.example` all settings.
+`module/` SpacetimeDB module (tables, reducers, `assemble.ts`), `worker/sourcer/` Python worker (stdlib only), `schema/` JSON Schema of the run document, `scripts/` run scripts, `.env.example` all settings.
