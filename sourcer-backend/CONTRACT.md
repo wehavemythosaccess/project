@@ -32,6 +32,7 @@ repo: keys and tokens come from the environment.
 | `worker/sourcer/stdb.py`, `mappers.py` | reducer calls and row mapping |
 | `worker/sourcer/pipeline.py`, `service.py`, `__main__.py`, `config.py` | chain per shard, run queue loop, CLI |
 | `schema/` | JSON Schema of the run document |
+| `module/src/agent.ts`, `agent_tables.ts`, `sha256.ts` | ordering MCP server for agents (see "Ordering MCP") |
 | `README.md`, `.env.example`, `scripts/` | how to run it |
 
 `worker/sourcer/_ksel_reference.py` is the proven prototype client, kept only as reference
@@ -267,6 +268,38 @@ and the document's line. Generic lines are resolved to part numbers by `XG`, `S1
 - Wire names are snake_case; options are `{"some": v}` / `{"none": []}`.
 - `assemble.ts` builds the run document. Its output must validate against
   `schema/sourcing-run.schema.json`.
+
+## Ordering MCP (`module/src/agent.ts`)
+
+Agents source and order parts through an MCP server that the module serves itself:
+`POST /v1/database/sourcer/route/mcp` (JSON-RPC 2.0, Streamable HTTP, stateless, plain JSON
+replies; `GET` answers 405). Every request carries `Authorization: Bearer <API key>`; the module
+hashes the key (SHA-256) and looks it up in `api_key`. Tools:
+
+- `source_bom`: queues a run with `source = 'mcp'` through the same `queueRun` as `request_run`
+  (at most 40 lines, 6 BOMs per hour per customer). Lines are merged by part and package; passives
+  are sent as `"<value> <package>"` with kind `generic`.
+- `get_quote`: reads the run document and prices each line per plan in EUR with the ECB rates
+  (same rules as `web/lib/sourcer/doc.ts`). Lines without an in-stock offer are `unavailable`;
+  pending lines turn unavailable 20 minutes after the quote.
+- `place_order`: prices the quote, calls the web app's `POST /api/checkout` with the order id
+  (`mcp-` and 12 hex digits), then writes the order like the `place_order` reducer: `purchase_order`
+  (status `placed`, `run_id` = the quote's run) and `purchase_order_line`, plus the owner in
+  `agent_order`. The web app's Creem webhook moves it on (`paid`, `ordering`, `ordered`) with
+  `set_order_status`, as for every order.
+- `list_orders`, `get_order`: the caller's orders, read from `purchase_order` and its lines.
+
+Routes for the web app only, authenticated with header `x-sourcery-secret: <SOURCER_MCP_SECRET>`:
+`POST /route/agent/keys` `{keyId, hash, prefix, name, userId, userEmail, userName}` registers a key
+the web app made (the key itself never reaches the module), `GET /route/agent/keys?user=<id>`,
+`POST /route/agent/keys/revoke` `{keyId, userId}`, `GET /route/agent/orders?user=<id>`.
+
+Tables `api_key`, `agent_quote`, `agent_order` (`module/src/agent_tables.ts`) are private. Module env,
+both optional: `SOURCER_MCP_SECRET` (at least 24 characters, the same value as the web app's; without
+it the `/agent/*` routes answer 403, so no keys can be made) and `MCP_WEB_URL` (the web app's public
+base URL; without it `place_order` reports that ordering is not configured; module HTTP calls to
+loopback addresses fail). The deploy writes them from the repo secret `SOURCER_MCP_SECRET` and the repo variable
+`MCP_WEB_URL`.
 
 ## Run document (what `assemble.ts` returns and `run_doc.json` stores)
 
