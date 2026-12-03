@@ -70,6 +70,7 @@ FROM (
       recursive := true
     )
   FROM (
+    -- BRANCH-A-START
     -- Branch A: fan-out search
     SELECT
       CAST(line_id AS BIGINT) AS line_id,
@@ -107,6 +108,7 @@ FROM (
     WHERE contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9.]', '', 'g'), mkey)
        OR contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), replace(mkey, '.', ''))
     UNION ALL
+    -- BRANCH-B-START
     -- Branch B: DigiKey two-hop
     SELECT
       CAST(line_id AS BIGINT) AS line_id,
@@ -186,6 +188,7 @@ FROM (
       )
     )
     WHERE line_id >= 0
+    -- BRANCH-B-END
   )
 )
 WHERE contains(regexp_replace(upper(offer_mpn), '[^A-Z0-9.]', '', 'g'), mkey)

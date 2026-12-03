@@ -240,7 +240,7 @@ class RunWriter:
     # reducers that take the stage as an argument
     STAGE_ARG = ("ingest_offers", "ingest_verdicts")
     # announced with begin(), closed with done(); no rows
-    INTERMEDIATE = ("S1A", "S2", "S1G", "S2G", "S3R", "S3BR", "S5S", "S5P", "S5X", "S6C", "S6R", "S8R", "T0")
+    INTERMEDIATE = ("S1A", "S2", "S1G", "S2G", "S3R", "S3RA", "S3RB", "S3BR", "S3BRA", "S3BRB", "S5S", "S5P", "S5X", "S6C", "S6R", "S6RA", "S6RB", "S8R", "T0")
 
     def __init__(self, stdb, run_id, shard, key_label):
         self.s, self.run_id, self.shard, self.key_label = stdb, run_id, shard, key_label

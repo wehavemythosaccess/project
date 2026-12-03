@@ -73,6 +73,7 @@ FROM (
       recursive := true
     )
   FROM (
+    -- BRANCH-A-START
     -- Branch A: broker search, one row per (line, phrase)
     SELECT
       CAST(line_id AS BIGINT) AS line_id,
@@ -118,6 +119,7 @@ FROM (
     WHERE contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9.]', '', 'g'), mkey)
        OR contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), replace(mkey, '.', ''))
     UNION ALL
+    -- BRANCH-B-START
     -- Branch B: constructed aggregator and broker URLs, one row per (line, url)
     SELECT
       CAST(line_id AS BIGINT) AS line_id,
@@ -180,6 +182,7 @@ FROM (
         OR contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), replace(mkey, '.', ''))
         OR contains(regexp_replace(upper(content), '[^A-Z0-9.]', '', 'g'), mkey)
       )
+    -- BRANCH-B-END
   )
 )
 WHERE contains(regexp_replace(upper(offer_mpn), '[^A-Z0-9.]', '', 'g'), mkey)

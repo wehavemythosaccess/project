@@ -27,7 +27,7 @@ SPLIT_STEP = 100_000            # batch number step of the halves a lossy stage 
 SYNTH_BATCH = 9_000_000         # batch number of the NO_DATA verdicts written for lines that have none
 # Intermediate stages that search, fetch or extract per row: when the server notes say rows or searches were lost,
 # the stage is run again for the halves of its lines.
-LOSSY = ("S1A", "S1G", "S3R", "S3BR", "S5P", "S5X", "S6R", "S8R")
+LOSSY = ("S1A", "S1G", "S3R", "S3RA", "S3RB", "S3BR", "S3BRA", "S3BRB", "S5P", "S5X", "S6R", "S6RA", "S6RB", "S8R")
 INTERMEDIATE = "done"           # mode of stages whose rows are never read: sent with show_preview, nothing read back
 
 
@@ -250,7 +250,7 @@ class _Shard:
         if "transit" not in ids:
             self.note_failure(b, "S3", "no transit table (T0 failed), offers cannot be normalised")
             return
-        if not self.stage_or_empty("S3R", "offers_raw", "no page names any candidate, the lines get NO_DATA", **kw):
+        if not self.raw_stage("S3R", "offers_raw", "no page names any candidate, the lines get NO_DATA", **kw):
             return
         if not self.soft("S3", "offers", **kw):
             return
@@ -263,7 +263,7 @@ class _Shard:
         verdict_rows = self.rows_of(out, "verdict", **kw)
 
         # broker branch: lines with no usable standard answer (decided from the S4 rows already in hand)
-        if any(r.get("verdict") in BROKER_VERDICTS for r in verdict_rows) and self.stage_or_empty(
+        if any(r.get("verdict") in BROKER_VERDICTS for r in verdict_rows) and self.raw_stage(
                 "S3BR", "broker_raw", "no broker pages for the lines without a standard answer, S3B skipped", **kw):
             if self.soft("S3B", "offers_b", over={"offers_raw": ids["broker_raw"]}, **kw):
                 union = union_ids([batch_offers, ids["offers_b"]])
@@ -300,7 +300,7 @@ class _Shard:
             return
         if not self.soft("S6C", "alt_candidates", **kw):
             return
-        if not self.stage_or_empty("S6R", "alt_offers_raw", "no offers for the alternatives, S6 and S6V skipped",
+        if not self.raw_stage("S6R", "alt_offers_raw", "no offers for the alternatives, S6 and S6V skipped",
                                    over={"candidates": ids["alt_candidates"]}, **kw):
             return
         if not self.soft("S6", "alt_offers", over={"offers_raw": ids["alt_offers_raw"],
@@ -380,6 +380,46 @@ class _Shard:
             return False
         return True
 
+    def raw_stage(self, name: str, out: str, message: str, *, batch: int, **kw) -> bool:
+        """A raw-offers stage (S3R, S3BR, S6R: a search branch and a fetch branch). When the server stops with
+        "produced 0 rows" because one branch had nothing to read, the stage is run again one branch at a time
+        (name + 'A', name + 'B'), each of which may be empty, and the non-empty results stand in as their union.
+        False, with a warning, when nothing is left; False and a noted failure when the stage failed for good."""
+        try:
+            res = self.stage(name, out, batch=batch, **kw)
+        except StageFailed as e:
+            if self.stop.is_set():
+                raise
+            if EMPTY_FROM not in str(e):
+                self.note_failure(batch, name, str(e))
+                return False
+            return self.by_branch(name, out, message, batch=batch, **kw)
+        if res is None or res.total_rows == 0:
+            log.warning("run=%s shard=%s batch=%d: %s", self.run_id, self.label, batch, message)
+            return False
+        return True
+
+    def by_branch(self, name: str, out: str, message: str, *, batch: int, **kw) -> bool:
+        parts: list[str] = []
+        log.warning("run=%s shard=%s stage=%s batch=%d: a branch had nothing to read, running the branches one by one",
+                    self.run_id, self.label, name, batch)
+        for br in ("A", "B"):
+            try:
+                res = self.stage(name + br, f"{out}_{br.lower()}", batch=batch, **kw)
+            except StageFailed as e:
+                if self.stop.is_set():
+                    raise
+                if EMPTY_FROM not in str(e):
+                    self.note_failure(batch, name + br, str(e))
+                continue
+            if res and res.total_rows != 0:
+                parts.append(res.result_set_id)
+        if not parts:
+            log.warning("run=%s shard=%s batch=%d: %s", self.run_id, self.label, batch, message)
+            return False
+        self.ids[out] = union_ids(parts)
+        return True
+
     def rows_of(self, out: Outcome | None, ref: str, *, batch: int, line_ids: list[int]) -> list[dict]:
         """Rows of an ingested verdict stage: those just ingested, or (when the stage was reused on a resume)
         read back with one collect query."""
@@ -438,8 +478,13 @@ class _Shard:
                 cond = ", ".join(str(i) for i in half)
                 restricted = {n: f"(SELECT * FROM {(over or {}).get(n) or self.ids[n]} WHERE line_id IN ({cond}))"
                               for n in STAGES[name].reads if n not in ("anchor", "transit")}
-                part = self.stage(name, out, batch=batch + SPLIT_STEP * (c - 1), line_ids=half,
-                                  over={**(over or {}), **restricted}, code=c)
+                try:
+                    part = self.stage(name, out, batch=batch + SPLIT_STEP * (c - 1), line_ids=half,
+                                      over={**(over or {}), **restricted}, code=c)
+                except StageFailed as e:
+                    if EMPTY_FROM not in str(e):
+                        raise
+                    part = Outcome("", 0, None, False)      # nothing left to read for this half: no rows, no loss
                 if part is None:
                     raise StageFailed(f"{name}: no result for a half")
                 parts.append(part)
@@ -450,7 +495,10 @@ class _Shard:
             self.ids[out] = first.result_set_id
             return first
         rows = [p for p in parts if p.total_rows != 0]
-        merged = union_ids([p.result_set_id for p in rows]) if rows else parts[-1].result_set_id
+        if not rows:                      # both halves came out empty: the first result (with its losses) stands
+            self.ids[out] = first.result_set_id
+            return first
+        merged = union_ids([p.result_set_id for p in rows])
         sides = [p.side_sets[0] for p in rows if p.side_sets]
         side = (union_ids(sides),) if sides and len(sides) == len(rows) else ()
         self.ids[out] = merged
