@@ -89,16 +89,19 @@ export async function createOrderCheckout(input: OrderCheckoutInput): Promise<Or
   let productId: string | undefined;
   let customPrice: number | undefined;
   try {
-    const product = await creem<{ id: string }>("POST", "/v1/products", {
+    const base = {
       name: `Sourcery order: ${board}`,
       description: `${input.lines} BOM lines for ${board}, sourced ${input.mode}. Parts, shipping and tracking included.`,
       price: input.amountCents,
       currency: "EUR",
       billing_type: "onetime",
-      billing_period: "once",
       tax_mode: "inclusive",
       tax_category: "digital-goods-service",
-    });
+    };
+    // Creem's validation of one-time products differs between API versions.
+    const product = await creem<{ id: string }>("POST", "/v1/products", base).catch(() =>
+      creem<{ id: string }>("POST", "/v1/products", { ...base, billing_period: "once" }),
+    );
     productId = product.id;
   } catch (error) {
     productId = process.env.CREEM_PRODUCT_ID;
