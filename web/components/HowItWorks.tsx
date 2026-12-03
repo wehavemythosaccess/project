@@ -51,9 +51,9 @@ const STEPS: Step[] = [
       title: "Best",
       tag: "Selected",
       rows: [
-        ["Cheapest", "€39.65"],
-        ["Best", "€63.95"],
-        ["Fastest", "€88.25"],
+        ["Cheapest", "€104.81"],
+        ["Best", "€169.04"],
+        ["Fastest", "€233.28"],
       ],
     },
   },
@@ -63,7 +63,7 @@ const STEPS: Step[] = [
     text: "One checkout for every part on the board, handled through Creem.",
     card: {
       kicker: "Checkout",
-      title: "€63.95",
+      title: "€169.04",
       tag: "Creem",
       rows: [
         ["Lines", "67"],

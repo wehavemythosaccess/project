@@ -78,13 +78,15 @@ export default function Page() {
             </div>
           </section>
 
-          <section id="demo" className="pro-section">
+          <section className="pro-section demo-section">
             <p className="eyebrow">Demo</p>
             <h2>Order a real board.</h2>
             <p className="body">
               The sample is an open-source motor driver. Prices, suppliers and delays are simulated.
             </p>
-            <Demo />
+            <div id="demo">
+              <Demo />
+            </div>
           </section>
 
           <section className="pro-section results">
