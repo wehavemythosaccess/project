@@ -11,9 +11,9 @@ const NAV = [
 ] as const;
 
 const FEATURES = [
-  ["One-click BOM", "Every part of the project in one order and one payment.", "In demo"],
+  ["One-click BOM", "Every part of the project in one order, paid through Creem.", "In demo"],
   ["Cheapest / Best / Fastest", "Trade money against time, per order.", "In demo"],
-  ["Supply chain risk", "A reliability index for every component and supplier.", "Mocked"],
+  ["Supply chain risk", "A reliability index per component, built on Keenable Time Machine.", "Mocked"],
   ["Live tracking", "One list, each line on track or not.", "In demo"],
   ["Rescue orders", "Late parts reordered by express before they stall the build.", "In demo"],
   ["Guaranteed delivery", "Money back when a part misses its date.", "Planned"],
@@ -41,7 +41,7 @@ export default function Page() {
       </header>
 
       <main>
-        <section id="intro" className="hero" data-lens>
+        <section id="intro" className="hero">
           <div className="hero-top label enter">
             <p>
               Hardware
@@ -55,7 +55,7 @@ export default function Page() {
             </p>
           </div>
           <h1 className="enter">
-            <span className="wordmark rough-lg">Mnemos</span>
+            <span className="wordmark ink">Mnemos</span>
           </h1>
           <div className="hero-bottom label enter">
             <span>(Scroll)</span>
@@ -103,7 +103,7 @@ export default function Page() {
           </ul>
         </section>
 
-        <section id="contact" className="section contact" data-lens>
+        <section id="contact" className="section contact">
           <p className="index label">/05</p>
           <div className="reveal">
             <p className="statement rough-md">
@@ -115,8 +115,8 @@ export default function Page() {
           <a className="btn big" href="#demo">
             Try the demo
           </a>
-          <div className="reveal outro" aria-hidden>
-            <p className="wordmark rough-lg">Mnemos</p>
+          <div className="outro" aria-hidden>
+            <p className="wordmark ink">Mnemos</p>
           </div>
           <footer className="footer label dim">
             <span>©Mnemos 2026</span>

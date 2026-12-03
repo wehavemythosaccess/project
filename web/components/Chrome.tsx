@@ -1,16 +1,15 @@
 "use client";
 
 import Lenis from "lenis";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 /**
  * Page-level behaviour: loading counter, inertial scrolling, blur-in on scroll,
- * and the blur lens that follows the pointer over `[data-lens]` sections.
+ * film grain and the filters that roughen the edges of large type.
  */
 export default function Chrome() {
   const [count, setCount] = useState(0);
   const [done, setDone] = useState(false);
-  const lens = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -47,31 +46,8 @@ export default function Chrome() {
       else setTimeout(finish, 250);
     });
 
-    const target = { x: 0, y: 0 };
-    const pos = { x: 0, y: 0 };
-    let moved = false;
-    const onMove = (e: PointerEvent) => {
-      target.x = e.clientX;
-      target.y = e.clientY;
-      moved = true;
-    };
-    let follow = requestAnimationFrame(function tick() {
-      pos.x += (target.x - pos.x) * 0.12;
-      pos.y += (target.y - pos.y) * 0.12;
-      if (lens.current && moved) {
-        // Checked every frame, because scrolling changes what is under a resting pointer.
-        const over = document.elementFromPoint(target.x, target.y)?.closest("[data-lens]");
-        lens.current.classList.toggle("on", Boolean(over));
-        lens.current.style.transform = `translate(${pos.x}px, ${pos.y}px) translate(-50%, -50%)`;
-      }
-      follow = requestAnimationFrame(tick);
-    });
-    window.addEventListener("pointermove", onMove);
-
     return () => {
       cancelAnimationFrame(counter);
-      cancelAnimationFrame(follow);
-      window.removeEventListener("pointermove", onMove);
       lenis.destroy();
       observer.disconnect();
     };
@@ -82,25 +58,24 @@ export default function Chrome() {
       <div className={`preloader${done ? " done" : ""}`} aria-hidden>
         <span style={{ filter: `blur(${((100 - count) / 100) * 0.35}em)` }}>{count}</span>
       </div>
-      <div ref={lens} className="lens" aria-hidden />
       <div className="grain" aria-hidden />
       <svg className="defs" aria-hidden>
         <filter id="rough-lg">
-          <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" result="noise" />
+          <feTurbulence type="turbulence" baseFrequency="0.02" numOctaves="2" result="noise" />
           <feDisplacementMap
             in="SourceGraphic"
             in2="noise"
-            scale="6"
+            scale="3.2"
             xChannelSelector="R"
             yChannelSelector="G"
           />
         </filter>
         <filter id="rough-md">
-          <feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" result="noise" />
+          <feTurbulence type="turbulence" baseFrequency="0.04" numOctaves="2" result="noise" />
           <feDisplacementMap
             in="SourceGraphic"
             in2="noise"
-            scale="2.5"
+            scale="1.7"
             xChannelSelector="R"
             yChannelSelector="G"
           />

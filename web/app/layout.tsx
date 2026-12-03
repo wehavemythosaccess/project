@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { Inter_Tight } from "next/font/google";
+import { Inter } from "next/font/google";
 import "./globals.css";
 
-const font = Inter_Tight({ subsets: ["latin"], weight: ["500", "600", "700"] });
+// Variable Inter with the optical-size axis: large type switches to the display cut.
+const font = Inter({ subsets: ["latin"], axes: ["opsz"] });
 
 export const metadata: Metadata = {
   title: "Mnemos · One-click hardware procurement",

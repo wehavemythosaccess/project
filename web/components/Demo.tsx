@@ -268,6 +268,19 @@ export default function Demo() {
         </div>
       </div>
 
+      <div className="powered">
+        <a href="https://keenable.ai" target="_blank" rel="noreferrer">
+          <span className="label dim">Sourcing and risk index</span>
+          <strong>Keenable</strong>
+          <span className="label dim">Time Machine search over historical supplier data ↗</span>
+        </a>
+        <a href="https://www.creem.io" target="_blank" rel="noreferrer">
+          <span className="label dim">Checkout and payments</span>
+          <strong>Creem</strong>
+          <span className="label dim">One payment for the whole bill of materials ↗</span>
+        </a>
+      </div>
+
       {error && (
         <p className="notice error" role="alert">
           {error}
@@ -387,13 +400,17 @@ export default function Demo() {
               </p>
             ) : (
               <button className="btn big" disabled={phase !== "ready" || busy} onClick={order}>
-                {phase === "sourcing" ? "Sourcing…" : busy ? "Opening checkout…" : "Order everything"}
+                {phase === "sourcing"
+                  ? "Sourcing via Keenable…"
+                  : busy
+                    ? "Opening Creem checkout…"
+                    : "Order everything · Creem"}
               </button>
             )}
           </div>
           <p className="notice label dim">
-            Demo data: part positions are real, prices, suppliers, dates and the reliability index
-            are simulated.
+            Demo data: the board and part positions are real. Prices, suppliers, dates and the
+            reliability index are simulated until the Keenable integration lands.
           </p>
         </>
       )}

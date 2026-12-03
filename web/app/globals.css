@@ -69,27 +69,14 @@ main {
   80% { transform: translate(28px, 67px); }
 }
 
-/* Blur lens that trails the pointer over [data-lens] sections */
+/* Wordmarks are painted by the background shader, so the cursor trail can smear them */
 
-.lens {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 40;
-  width: 34vw;
-  height: 34vw;
-  pointer-events: none;
-  opacity: 0;
-  -webkit-backdrop-filter: blur(26px);
-  backdrop-filter: blur(26px);
-  -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent 100%);
-  mask-image: radial-gradient(closest-side, #000 20%, transparent 100%);
-  transition: opacity 0.5s;
-  will-change: transform;
+.ink {
+  display: block;
 }
 
-.lens.on {
-  opacity: 1;
+html[data-ink] .ink {
+  color: transparent;
 }
 
 /* Hero content sharpens out of a blur once loading ends */
@@ -140,13 +127,13 @@ ul {
 .display-s {
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.035em;
   line-height: 0.9;
 }
 
 .wordmark {
-  font-size: clamp(4rem, 23vw, 40rem);
-  letter-spacing: -0.04em;
+  font-size: clamp(4rem, 20.5vw, 40rem);
+  letter-spacing: -0.045em;
 }
 
 .display {
@@ -737,7 +724,46 @@ tr.late td {
     animation: none;
   }
 
-  .lens {
-    display: none;
+}
+
+/* Partner credits */
+
+.powered {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 1.4rem;
+  border: 1px solid var(--line);
+}
+
+.powered a {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1.4rem;
+  transition: background 0.3s;
+}
+
+.powered a + a {
+  border-left: 1px solid var(--line);
+}
+
+.powered a:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.powered strong {
+  font-size: clamp(1.8rem, 3vw, 4.5rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 720px) {
+  .powered {
+    grid-template-columns: 1fr;
+  }
+
+  .powered a + a {
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 }
