@@ -6,6 +6,7 @@ import type { Mode } from "./types";
 
 export interface OrderLine {
   part: string;
+  category: string;
   qty: number;
   supplier: string;
   /** Where the line ships from, e.g. "Shenzhen, CN". */
@@ -38,6 +39,27 @@ export type LineStatus = "delivered" | "on_track" | "late" | "rescued";
 
 export const DAY = 86_400_000;
 const STORE_KEY = "mnemos-orders";
+const RESCUE_KEY = "mnemos-rescues";
+const SETTINGS_KEY = "mnemos-settings";
+
+/** Controls the team sets on the System page. */
+export interface Settings {
+  /** Mnemos margin on order volume, in percent. */
+  marginPct: number;
+  /** On-time share below which a supplier gets "fix" advice, in percent. */
+  onTimeTarget: number;
+  /** Suppliers with fewer lines than this get no advice. */
+  minLines: number;
+  /** The rescue rule reorders lines tracked this many days late or more. */
+  autoRescueDays: number;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  marginPct: 8,
+  onTimeTarget: 90,
+  minLines: 8,
+  autoRescueDays: 3,
+};
 /** What a rescue costs on top of the original line: express premium plus a flat courier fee. */
 const RESCUE_PREMIUM = 0.38;
 const RESCUE_FEE = 18;
@@ -79,23 +101,23 @@ const MODE_MIX: Record<Mode, SupplierName[]> = {
   fastest: ["Mouser", "Mouser", "Mouser", "DigiKey"],
 };
 
-const PARTS: [string, number][] = [
-  ["100nF 0201", 0.012],
-  ["10k 0201", 0.006],
-  ["1uF 0402", 0.02],
-  ["22uF 2220", 0.31],
-  ["CSD88599Q5DC", 2.9],
-  ["TMS320F28388D", 21.4],
-  ["DF13 5-pin", 0.84],
-  ["MPM3804GG-Z", 3.6],
-  ["BMI088", 5.2],
-  ["TPD6E05U06", 0.44],
-  ["74LVC2G17", 0.21],
-  ["XT30PW-M", 0.92],
-  ["SK6805 1515", 0.17],
-  ["THVD2450", 2.3],
-  ["0.005R shunt", 0.58],
-  ["ECS-TXO-2016", 1.7],
+const PARTS: [string, number, string][] = [
+  ["100nF 0201", 0.012, "Passives"],
+  ["10k 0201", 0.006, "Passives"],
+  ["1uF 0402", 0.02, "Passives"],
+  ["22uF 2220", 0.31, "Passives"],
+  ["CSD88599Q5DC", 2.9, "Power"],
+  ["TMS320F28388D", 21.4, "ICs"],
+  ["DF13 5-pin", 0.84, "Connectors"],
+  ["MPM3804GG-Z", 3.6, "Power"],
+  ["BMI088", 5.2, "Sensors"],
+  ["TPD6E05U06", 0.44, "ICs"],
+  ["74LVC2G17", 0.21, "ICs"],
+  ["XT30PW-M", 0.92, "Connectors"],
+  ["SK6805 1515", 0.17, "ICs"],
+  ["THVD2450", 2.3, "ICs"],
+  ["0.005R shunt", 0.58, "Passives"],
+  ["ECS-TXO-2016", 1.7, "ICs"],
 ];
 
 // Fictional customers and boards, for the sample orders only.
@@ -108,7 +130,12 @@ const CUSTOMERS: [string, string, string][] = [
 ];
 
 const MODES: Mode[] = ["cheapest", "best", "fastest"];
-const SAMPLE_DAYS_AGO = [27, 24, 22, 19, 17, 14, 12, 10, 8, 6, 5, 3, 2, 1];
+/** Sample orders cover the last eight weeks. */
+export const WEEKS = 8;
+const SAMPLE_DAYS_AGO = [
+  55, 52, 50, 48, 45, 43, 41, 38, 36, 34, 31, 29, 27, 24, 22, 20, 19, 17, 15, 14, 12, 10, 9, 8,
+  6, 5, 4, 3, 2, 1,
+];
 
 function sampleOrders(now: number): Order[] {
   return SAMPLE_DAYS_AGO.map((daysAgo, index) => {
@@ -119,12 +146,13 @@ function sampleOrders(now: number): Order[] {
     const lines: OrderLine[] = [];
     const count = 7 + Math.floor(rnd() * 9);
     for (let i = 0; i < count; i++) {
-      const [part, base] = PARTS[Math.floor(rnd() * PARTS.length)];
+      const [part, base, category] = PARTS[Math.floor(rnd() * PARTS.length)];
       const name = MODE_MIX[mode][Math.floor(rnd() * MODE_MIX[mode].length)];
       const supplier = SUPPLIERS[name];
       const late = rnd() < supplier.late;
       lines.push({
         part,
+        category,
         qty: base > 1 ? 1 + Math.floor(rnd() * 8) : 10 + Math.floor(rnd() * 190),
         supplier: name,
         origin: supplier.origin,
@@ -165,9 +193,50 @@ export function saveOrder(order: Order) {
   localStorage.setItem(STORE_KEY, JSON.stringify([...others, order].slice(-20)));
 }
 
-/** All orders, newest first. */
+function storedSet(key: string): Set<string> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Reorders late lines by express. Each key is `<order id>:<line index>`. */
+export function rescueLines(keys: string[]) {
+  localStorage.setItem(RESCUE_KEY, JSON.stringify([...storedSet(RESCUE_KEY), ...keys]));
+}
+
+/** All orders, newest first, with the rescues made from the dashboard applied. */
 export async function getOrders(now: number): Promise<Order[]> {
-  return [...storedOrders(), ...sampleOrders(now)].sort((a, b) => b.placedAt - a.placedAt);
+  const rescues = storedSet(RESCUE_KEY);
+  return [...storedOrders(), ...sampleOrders(now)]
+    .map((order) => ({
+      ...order,
+      lines: order.lines.map((line, i) => ({
+        ...line,
+        category: line.category ?? "Other",
+        rescued: line.rescued || (line.delayDays > 0 && rescues.has(`${order.id}:${i}`)),
+      })),
+    }))
+    .sort((a, b) => b.placedAt - a.placedAt);
+}
+
+export function loadSettings(): Settings {
+  try {
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: Settings) {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+/** Forgets demo orders, dashboard rescues and settings stored in this browser. */
+export function resetLocalData() {
+  for (const key of [STORE_KEY, RESCUE_KEY, SETTINGS_KEY]) localStorage.removeItem(key);
 }
 
 // ---- Analysis --------------------------------------------------------------
@@ -227,20 +296,17 @@ export interface Advice {
   detail: string;
 }
 
-const ON_TIME_TARGET = 0.9;
-const MIN_LINES = 8;
-
 /** Rule-based advice for suppliers, derived only from the numbers in `stats`. */
-export function supplierAdvice(stats: SupplierStats[]): Advice[] {
+export function supplierAdvice(stats: SupplierStats[], settings: Settings): Advice[] {
   const advice: Advice[] = [];
-  const credible = stats.filter((s) => s.lines >= MIN_LINES);
+  const credible = stats.filter((s) => s.lines >= settings.minLines);
   const fastest = [...credible].sort((a, b) => a.avgLeadDays - b.avgLeadDays)[0];
   const rescuesTotal = stats.reduce((sum, s) => sum + s.rescuedLines, 0);
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const eur = (v: number) => `€${Math.round(v)}`;
 
   for (const s of credible) {
-    if (s.onTime < ON_TIME_TARGET) {
+    if (s.onTime < settings.onTimeTarget / 100) {
       const parts = s.lateParts.slice(0, 3).join(", ");
       advice.push({
         supplier: s.supplier,
@@ -277,4 +343,71 @@ export function supplierAdvice(stats: SupplierStats[]): Advice[] {
     }
   }
   return advice;
+}
+
+// ---- Money -----------------------------------------------------------------
+
+export interface Economics {
+  /** What customers ordered through Mnemos. */
+  volume: number;
+  /** Mnemos margin on that volume. */
+  margin: number;
+  /** Express reorders, which Mnemos pays for under the delivery guarantee. */
+  rescueCost: number;
+  net: number;
+}
+
+export function economics(orders: Order[], settings: Settings): Economics {
+  const lines = orders.flatMap((o) => o.lines);
+  const volume = lines.reduce((sum, l) => sum + lineTotal(l), 0);
+  const margin = (volume * settings.marginPct) / 100;
+  const cost = lines.filter((l) => l.rescued).reduce((sum, l) => sum + rescueCost(l), 0);
+  return { volume, margin, rescueCost: cost, net: margin - cost };
+}
+
+export interface Bucket {
+  name: string;
+  value: number;
+  lines: number;
+}
+
+/** Order volume grouped by any property of an order or line, largest first. */
+export function spendBy(orders: Order[], key: (order: Order, line: OrderLine) => string): Bucket[] {
+  const buckets = new Map<string, Bucket>();
+  for (const order of orders) {
+    for (const line of order.lines) {
+      const name = key(order, line);
+      const bucket = buckets.get(name) ?? { name, value: 0, lines: 0 };
+      bucket.value += lineTotal(line);
+      bucket.lines += 1;
+      buckets.set(name, bucket);
+    }
+  }
+  return [...buckets.values()].sort((a, b) => b.value - a.value);
+}
+
+/** Order volume per week, oldest first; `start` is the first day of each week (epoch ms). */
+export function weeklySpend(orders: Order[], now: number) {
+  return Array.from({ length: WEEKS }, (_, i) => {
+    const end = now - (WEEKS - 1 - i) * 7 * DAY;
+    const start = end - 7 * DAY;
+    const inWeek = orders.filter((o) => o.placedAt > start && o.placedAt <= end);
+    return { start, orders: inWeek.length, value: inWeek.reduce((sum, o) => sum + orderTotal(o), 0) };
+  });
+}
+
+export interface LateLine {
+  key: string;
+  order: Order;
+  line: OrderLine;
+}
+
+/** Lines tracked late that have not arrived and have not been rescued, worst first. */
+export function lateLines(orders: Order[], now: number): LateLine[] {
+  return orders
+    .flatMap((order) =>
+      order.lines.map((line, i) => ({ key: `${order.id}:${i}`, order, line })),
+    )
+    .filter(({ order, line }) => lineStatus(line, order, now) === "late")
+    .sort((a, b) => b.line.delayDays - a.line.delayDays);
 }

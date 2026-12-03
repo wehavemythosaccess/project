@@ -140,6 +140,7 @@ export default function Demo() {
         if (!offer) return [];
         return {
           part: line.val,
+          category: line.category,
           qty: line.qty,
           supplier: offer.supplier,
           origin: offer.origin,

@@ -1,0 +1,217 @@
+"use client";
+
+import { Fragment, useState } from "react";
+import {
+  DAY,
+  lineStatus,
+  lineTotal,
+  orderTotal,
+  type Bucket,
+  type LineStatus,
+  type Order,
+} from "@/lib/orders";
+
+export const eur = (value: number) =>
+  new Intl.NumberFormat("en-IE", {
+    style: "currency",
+    currency: "EUR",
+    maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2,
+  }).format(value);
+export const pct = (value: number) => `${Math.round(value * 100)}%`;
+export const day = (ms: number) =>
+  new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short" }).format(new Date(ms));
+
+export function PageHead({ title, note, children }: { title: string; note?: string; children?: React.ReactNode }) {
+  return (
+    <header className="page-head">
+      <div>
+        <h1>{title}</h1>
+        {note && <p className="muted">{note}</p>}
+      </div>
+      {children}
+    </header>
+  );
+}
+
+export function Stat({ label, value, note, tone }: { label: string; value: string; note?: string; tone?: "bad" | "good" }) {
+  return (
+    <div className="stat">
+      <p className="stat-label">{label}</p>
+      <p className={`stat-value${tone ? ` ${tone}` : ""}`}>{value}</p>
+      {note && <p className="muted small">{note}</p>}
+    </div>
+  );
+}
+
+const STATUS_LABEL: Record<LineStatus, string> = {
+  delivered: "Delivered",
+  on_track: "On track",
+  late: "Late",
+  rescued: "Rescued",
+};
+
+/** Status as marker shape plus label, so it never depends on colour alone. */
+export function Tag({ kind, children }: { kind: LineStatus | "fix" | "opportunity" | "off" | "on"; children?: React.ReactNode }) {
+  return <span className={`tag ${kind}`}>{children ?? STATUS_LABEL[kind as LineStatus]}</span>;
+}
+
+export function Card({ title, note, action, children }: { title?: string; note?: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="card">
+      {(title || action) && (
+        <div className="card-head">
+          <div>
+            {title && <h2>{title}</h2>}
+            {note && <p className="muted small">{note}</p>}
+          </div>
+          {action}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** Horizontal bars for one measure: one hue, every bar labelled with its value. */
+export function BarList({
+  rows,
+  format,
+  max,
+}: {
+  rows: { name: string; sub?: string; value: number; tip: string }[];
+  format: (value: number) => string;
+  max?: number;
+}) {
+  const top = max ?? Math.max(...rows.map((r) => r.value), 1);
+  return (
+    <div className="barlist">
+      {rows.map((row) => (
+        <div key={row.name} className="barlist-row" data-tip={row.tip}>
+          <span className="barlist-name">
+            {row.name}
+            {row.sub && <span className="muted small"> {row.sub}</span>}
+          </span>
+          <span className="barlist-track">
+            <span className="barlist-fill" style={{ width: `${(row.value / top) * 100}%` }} />
+          </span>
+          <span className="barlist-value">{format(row.value)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export const bucketRows = (buckets: Bucket[]) =>
+  buckets.map((b) => ({ name: b.name, value: b.value, tip: `${eur(b.value)} across ${b.lines} lines` }));
+
+/** Vertical bars for a short time series, value on top of each bar. */
+export function ColumnChart({ columns }: { columns: { label: string; value: number; tip: string }[] }) {
+  const top = Math.max(...columns.map((c) => c.value), 1);
+  return (
+    <div className="columns" role="img" aria-label="Order volume per week">
+      {columns.map((c) => (
+        <div key={c.label} className="column" data-tip={c.tip}>
+          <span className="column-value">{eur(c.value)}</span>
+          <span className="column-bar" style={{ height: `${(c.value / top) * 100}%` }} />
+          <span className="column-label muted small">{c.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function OrdersTable({ orders, now }: { orders: Order[]; now: number }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <div className="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Order</th>
+            <th>Customer</th>
+            <th>Board</th>
+            <th>Placed</th>
+            <th>Priority</th>
+            <th className="num">Total</th>
+            <th>Delivered</th>
+            <th>Complete by</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {orders.map((order) => {
+            const statuses = order.lines.map((l) => lineStatus(l, order, now));
+            const delivered = statuses.filter((s) => s === "delivered").length;
+            const late = statuses.filter((s) => s === "late").length;
+            const eta = Math.max(...order.lines.map((l) => order.placedAt + (l.leadDays + l.delayDays) * DAY));
+            return (
+              <Fragment key={order.id}>
+                <tr className="clickable" aria-expanded={open === order.id} onClick={() => setOpen(open === order.id ? null : order.id)}>
+                  <td>
+                    <strong>{order.id}</strong>
+                    {order.source === "demo" && <span className="sub">From the demo</span>}
+                  </td>
+                  <td>
+                    {order.customer}
+                    <span className="sub">{order.destination}</span>
+                  </td>
+                  <td>{order.board}</td>
+                  <td>{day(order.placedAt)}</td>
+                  <td className="cap">{order.mode}</td>
+                  <td className="num">{eur(orderTotal(order))}</td>
+                  <td>
+                    <span className="meter" aria-hidden>
+                      <span style={{ width: `${(delivered / order.lines.length) * 100}%` }} />
+                    </span>
+                    {delivered} / {order.lines.length}
+                  </td>
+                  <td>{day(eta)}</td>
+                  <td>
+                    {delivered === order.lines.length ? (
+                      <Tag kind="delivered" />
+                    ) : late ? (
+                      <Tag kind="late">{late} late</Tag>
+                    ) : (
+                      <Tag kind="on_track" />
+                    )}
+                  </td>
+                </tr>
+                {open === order.id &&
+                  order.lines.map((line, i) => (
+                    <tr key={i} className="subrow">
+                      <td />
+                      <td colSpan={2}>
+                        {line.part}
+                        <span className="sub">
+                          × {line.qty} · {line.category}
+                        </span>
+                      </td>
+                      <td colSpan={2}>
+                        {line.supplier}
+                        <span className="sub">
+                          {line.origin} · {line.carrier}
+                        </span>
+                      </td>
+                      <td className="num">{eur(lineTotal(line))}</td>
+                      <td>{line.delayDays > 0 ? `+${line.delayDays} d` : "On time"}</td>
+                      <td>{day(order.placedAt + (line.leadDays + line.delayDays) * DAY)}</td>
+                      <td>
+                        <Tag kind={statuses[i]} />
+                      </td>
+                    </tr>
+                  ))}
+              </Fragment>
+            );
+          })}
+          {orders.length === 0 && (
+            <tr>
+              <td colSpan={9} className="muted">
+                No orders match.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
