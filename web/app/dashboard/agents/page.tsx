@@ -188,7 +188,7 @@ export default function Agents() {
 
       <Card
         title="1 · Connect with sign-in"
-        note="Recommended. The agent opens this site, you sign in and allow it; no key to copy"
+        note="Recommended. The agent opens this site, you sign in and allow it; no key to copy. Or paste a ready prompt from MCP setup"
         action={
           <div className="seg" role="tablist">
             {OAUTH_CLIENTS.map(([id, label]) => (
@@ -204,6 +204,9 @@ export default function Agents() {
           <pre>{signIn.code}</pre>
           <Copy text={signIn.code} />
         </div>
+        <p className="muted small mcp-note">
+          Prefer to let the agent do it? <Link href="/dashboard/mcp">Copy a setup prompt</Link> and paste it into your agent.
+        </p>
       </Card>
 
       <Card title="Or use an API key" note="For clients without sign-in. A key acts as your account: anyone holding it can place orders that you pay for.">
