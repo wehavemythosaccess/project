@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@clerk/nextjs";
 import { useEffect, useState } from "react";
 
 const NAV = [
@@ -12,6 +13,7 @@ const NAV = [
 /** Transparent over the hero, then a solid light bar once the light page has slid in. */
 export default function SiteHeader() {
   const [solid, setSolid] = useState(false);
+  const { isSignedIn } = useAuth();
 
   useEffect(() => {
     const onScroll = () => setSolid(window.scrollY > window.innerHeight - 72);
@@ -36,6 +38,9 @@ export default function SiteHeader() {
           </a>
         ))}
       </nav>
+      <a href={isSignedIn ? "/account" : "/sign-in"} className="site-account">
+        {isSignedIn ? "My orders" : "Sign in"}
+      </a>
       <a href="#demo" className="site-cta">
         Try the demo
       </a>

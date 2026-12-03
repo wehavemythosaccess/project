@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readUpload, parsePlacements, toBom } from "@/lib/board";
 import { saveOrder } from "@/lib/orders";
+import { useAccountSync } from "./useAccountSync";
 import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
 import type { BomLine, Mode, Offer, Placement, SourcedItem } from "@/lib/types";
 import type { BoardArt, PartState } from "./BoardView";
@@ -91,6 +92,9 @@ export default function Demo() {
     }
     if (!controller.signal.aborted) setPhase("ready");
   }, []);
+
+  // Signed-in customers get their boards and orders saved to their account.
+  useAccountSync({ name, placements, lines, sourced, phase, mode, today, paid: payment === "paid", open: start });
 
   const loadSample = async () => {
     try {
@@ -199,7 +203,8 @@ export default function Demo() {
   const autoload = useRef<(() => void) | null>(null);
   autoload.current = () => {
     if (placements.length > 0 || phase !== "idle") return;
-    if (new URLSearchParams(window.location.search).has("checkout_id")) return;
+    const query = new URLSearchParams(window.location.search);
+    if (query.has("checkout_id") || query.has("board")) return;
     loadSample();
   };
   const autoloaded = useRef(false);
