@@ -1,5 +1,5 @@
-// Proxy to the KiCad export service on Verda (studio/server in PR #6, contract in
-// studio/API.md). The browser cannot call it directly: the key must stay server-side
+// Proxy to the KiCad export service on Verda (studio/server, contract in the docstring of
+// export_server.py). The browser cannot call it directly: the key must stay server-side
 // and Verda's gateway answers the CORS preflight with 404.
 //
 // Body: a .kicad_pcb, or a zip of the project (the board plus its 3D/ folder).
