@@ -1,6 +1,7 @@
 #!/bin/sh
 # Extra arguments go to `spacetime publish`; a schema change that cannot migrate needs: --delete-data=on-conflict --yes=delete-data,break-clients
 # Install module dependencies, publish the module to STDB_DB on STDB_URL, set INGEST_IDENTITIES to the worker identity.
+# AUTH_ISSUERS and SERVICE_IDENTITIES (from .env, both optional) turn the login requirement on: see README.md, "Callers".
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..
@@ -21,9 +22,12 @@ fi
 # The module declares INGEST_IDENTITIES in its schema; publish stores the shell variable as the database
 # environment (checked on 2.17.0, also when republishing an existing database).
 export INGEST_IDENTITIES=$WORKER_IDENTITY
+# Publish fails on a declared variable that is missing, so the optional ones are passed empty.
+export SERVICE_IDENTITIES=${SERVICE_IDENTITIES:-} AUTH_ISSUERS=${AUTH_ISSUERS:-}
 # --server (name or URL), --module-path and --yes=<prompt list> are in `spacetime publish --help` (2.17.0).
 "$SPACETIME_BIN" publish "$STDB_DB" --server "$STDB_URL" --module-path "$root/module" --yes=skip-login,remote "$@"
 
 echo "published $STDB_DB on $STDB_URL; stored environment:"
 # Show the stored environment so INGEST_IDENTITIES can be checked (`spacetime env list --server` per --help).
-"$SPACETIME_BIN" env list "$STDB_DB" --server "$STDB_URL" || true
+"$SPACETIME_BIN" env list "$STDB_DB" --server "$STDB_URL" ||
+  echo "not readable: with AUTH_ISSUERS set, the CLI identity must be listed in SERVICE_IDENTITIES" >&2

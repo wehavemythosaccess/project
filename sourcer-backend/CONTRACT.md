@@ -216,7 +216,8 @@ CLI: `python -m sourcer serve` and `python -m sourcer run --bom file.csv|json [-
 Start from the existing `module/src/index.ts`. Reducers called by the worker (identity
 listed in env `INGEST_IDENTITIES`): `claim_run`, `begin_query`, `ingest_seed`,
 `ingest_prelim`, `ingest_offers`, `ingest_verdicts`, `ingest_alternatives`,
-`ingest_checks`, `fail_query`, `finish_shard`, `rebuild_doc`. Reducers anyone may call:
+`ingest_checks`, `fail_query`, `finish_shard`, `rebuild_doc`. Reducers any user may call
+(a signed-in user once env `AUTH_ISSUERS` is set, anyone before; `README.md`, "Callers"):
 `request_run(run_id, bom_name, lines BomLineIn[], build_qty u32, destination string)`,
 which stores the lines and sets `run.status = 'queued'`; and
 `upload_bom_csv(run_id, bom_name, csv string, build_qty u32, destination string)`, which
@@ -332,7 +333,7 @@ scope and subject finishes, its findings replace the earlier ones of that scope 
 finding that was dismissed stays dismissed if the same `ref` and `category` come back.
 `integration_status` rows are only as fresh as `checked_at` (the worker writes them every minute).
 
-Reducers anyone may call (the database has no login in front of it):
+Reducers any user may call (`README.md`, "Callers"):
 
 - `set_settings(margin_pct f64, on_time_target f64, min_lines u32, auto_rescue_days u32)`, clamped to 0..50, 50..100, 1..100, 1..14.
 - `rescue_lines(keys string[])`, 1..200 keys of the form `<orderId>:<lineIndex>`; `unrescue_line(key)`. A rescue records the decision only; no order is placed.
@@ -391,8 +392,8 @@ any status that is not final (ordered, failed, cancelled) -> failed | cancelled
 Skipping ahead is allowed (`placed -> paid` directly), repeating the current status keeps it and only stores a non-empty `checkout_id` or `detail`,
 any other move is refused with an error. A line starts `pending`.
 
-Reducers anyone may call (no login in front of the database, as for the dashboard: a known limit;
-anyone who knows an order id can move it forward or cancel it). HTTP body keys are snake_case,
+Reducers any user may call (`README.md`, "Callers"; orders have no owner, so every user who knows
+an order id can move it forward or cancel it). HTTP body keys are snake_case,
 `POST /v1/database/sourcer/call/<reducer>` with a JSON object, like `upload_bom_csv`:
 
 - `place_order {"id", "run_id", "board", "mode", "total_cents", "lines_json"}`. `id` is 1..80

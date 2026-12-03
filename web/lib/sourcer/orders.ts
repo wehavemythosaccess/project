@@ -1,12 +1,13 @@
 import type { Mode } from "../types";
+import { sourcerToken } from "./auth";
 
 // Orders in the sourcing backend (SpacetimeDB module `sourcer`), over the same HTTP
 // reducer calls as `startRun` in ./client.ts. Usable from the browser and the server.
 //
 // Every call is best-effort: it never throws, gives up after a few seconds and only
 // logs a warning, so checkout, payment and the Mouser order never depend on it.
-// Without NEXT_PUBLIC_SOURCER_URL nothing is sent. On the server, SOURCER_TOKEN (optional)
-// is sent as a bearer token.
+// Without NEXT_PUBLIC_SOURCER_URL nothing is sent. Every call carries a bearer token (./auth.ts):
+// the Clerk session token in the browser, SOURCER_TOKEN on the server.
 
 const BASE = process.env.NEXT_PUBLIC_SOURCER_URL?.replace(/\/$/, "");
 const DB = process.env.NEXT_PUBLIC_SOURCER_DB || "sourcer";
@@ -44,8 +45,8 @@ export type CallResult = "ok" | "skipped" | "refused" | "unreachable";
 
 async function call(reducer: string, body: Record<string, unknown>): Promise<CallResult> {
   if (!BASE) return "skipped";
-  const token = typeof window === "undefined" ? process.env.SOURCER_TOKEN : undefined;
   try {
+    const token = await sourcerToken();
     const res = await fetch(`${BASE}/v1/database/${DB}/call/${reducer}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },

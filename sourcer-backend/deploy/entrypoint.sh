@@ -50,10 +50,15 @@ fi
 # There is no --delete-data, so a change SpacetimeDB cannot migrate (a column changed, removed or
 # added without a default, a non-empty table removed) is refused: the database keeps serving the
 # previous module with all its rows, the worker stays off and the container never becomes healthy.
-if INGEST_IDENTITIES=$(cat "$STATE/worker-identity") st publish "$DB" \
+# AUTH_ISSUERS (the Clerk issuer) turns the login requirement on; the module needs all three
+# variables at publish, empty or not.
+if INGEST_IDENTITIES=$(cat "$STATE/worker-identity") SERVICE_IDENTITIES=${SERVICE_IDENTITIES:-} \
+  AUTH_ISSUERS=${AUTH_ISSUERS:-} st publish "$DB" \
   --server "$STDB_URL" --js-path /app/module/bundle.js \
   --yes=skip-login,remote,migrate,break-clients < /dev/null; then
   log "module published to $DB"
+  if [ -n "${AUTH_ISSUERS:-}" ]; then log "callers need a token of: $AUTH_ISSUERS"
+  else log "AUTH_ISSUERS IS NOT SET: the database accepts anonymous callers"; fi
   touch /tmp/ready
   published=1
 else

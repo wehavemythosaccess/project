@@ -9,14 +9,21 @@ Runs the sourcer service at `https://sourcer.strau.org` on a Verda VM (`CPU.4V.1
 | Path | Use |
 |---|---|
 | `GET /v1/database/sourcer/subscribe` (WebSocket) | live table subscriptions |
-| `POST /v1/identity`, `POST /v1/identity/websocket-token` | anonymous browser identity |
+| `POST /v1/identity`, `POST /v1/identity/websocket-token` | new identity (refused by the module once `AUTH_ISSUERS` is set, unless listed in `SERVICE_IDENTITIES`); WebSocket token of a signed-in user |
 | `POST /v1/database/sourcer/call/upload_bom_csv` | queue a run |
-| `GET /v1/database/sourcer/route/doc`, `/route/doc-live` | run document |
 | `POST /v1/database/sourcer/call/set_settings`, `rescue_lines`, `unrescue_line`, `request_risk_analysis`, `set_finding_status` | dashboard actions |
-| `GET /v1/database/sourcer/route/ops` | dashboard snapshot |
 | `GET /v1/ping` | health |
 
-Client: `DbConnection.builder().withUri('wss://sourcer.strau.org').withDatabaseName('sourcer')`.
+Client: `DbConnection.builder().withUri('wss://sourcer.strau.org').withDatabaseName('sourcer').withToken(clerkSessionToken)`.
+
+The read routes (`/route/doc`, `/route/doc-live`, `/route/ops`, `/route/orders`) are not public, because an HTTP handler cannot see its caller; inside the docker network they still answer on `http://sourcer:3000`.
+
+## Callers
+
+Who may connect and call is decided by the module: `../README.md`, "Callers". The deploy takes two repository variables (Settings > Secrets and variables > Actions > Variables) and stores them with the module on every publish:
+
+- `SOURCER_AUTH_ISSUERS`: the Clerk frontend API URL of the web app, for example `https://<slug>.clerk.accounts.dev`. Unset, the database accepts anonymous callers and the container log says so.
+- `SOURCER_SERVICE_IDENTITIES`: identities of server-side callers, for example the one whose token is `SOURCER_TOKEN` on Vercel.
 
 ## Deploys
 

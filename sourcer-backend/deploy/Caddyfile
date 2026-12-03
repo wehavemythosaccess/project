@@ -1,14 +1,15 @@
 # Public side of sourcer: TLS (Let's Encrypt) and an allowlist of SpacetimeDB HTTP paths.
-# The browser connects anonymously; writes of results are limited to the worker identity inside the
-# module (INGEST_IDENTITIES), so only these paths are exposed. Everything else is 404.
+# Who may connect and call is decided inside the module (AUTH_ISSUERS, INGEST_IDENTITIES,
+# SERVICE_IDENTITIES), so only these paths are exposed. Everything else is 404. The read routes
+# (/route/doc, doc-live, ops, orders) are not here: an HTTP handler cannot see its caller, so they
+# stay inside the docker network; clients read the same rows over an authenticated subscription.
 {$SOURCER_HOST} {
 	@public expression `
 		(method('GET') && path('/v1/database/sourcer/subscribe')) ||
 		(method('POST', 'OPTIONS') && (path('/v1/database/sourcer/call/upload_bom_csv') || path('/v1/identity') || path('/v1/identity/websocket-token'))) ||
 		(method('POST', 'OPTIONS') && path('/v1/database/sourcer/call/set_settings', '/v1/database/sourcer/call/rescue_lines', '/v1/database/sourcer/call/unrescue_line', '/v1/database/sourcer/call/request_risk_analysis', '/v1/database/sourcer/call/set_finding_status')) ||
 		(method('POST', 'OPTIONS') && path('/v1/database/sourcer/call/place_order', '/v1/database/sourcer/call/set_order_status', '/v1/database/sourcer/call/set_order_lines_status', '/v1/database/sourcer/route/creem-webhook')) ||
-		(method('GET', 'OPTIONS') && path('/v1/database/sourcer/route/orders')) ||
-		(method('GET', 'OPTIONS') && (path('/v1/database/sourcer/route/doc') || path('/v1/database/sourcer/route/doc-live') || path('/v1/database/sourcer/route/ops') || path('/v1/ping')))
+		(method('GET', 'OPTIONS') && path('/v1/ping'))
 	`
 	handle @public {
 		reverse_proxy sourcer:3000
