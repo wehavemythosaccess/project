@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readUpload, parsePlacements, toBom } from "@/lib/board";
 import { saveOrder } from "@/lib/orders";
+import { placeOrder, setOrderStatus } from "@/lib/sourcer/orders";
 import { useAccountSync } from "./useAccountSync";
 import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
 import type { BomLine, Mode, Offer, Placement, SourcedItem } from "@/lib/types";
@@ -38,6 +39,8 @@ const outlineOf = (parts: Placement[]): BoardArt => {
   return { x, y, width: Math.max(...xs) + 3 - x, height: Math.max(...ys) + 3 - y };
 };
 const RECEIPT_KEY = "sourcery-receipt";
+/** One id per order for the dashboard (saveOrder), Creem and the sourcing database. */
+const orderIdFor = (today: number) => `SO-D${String(today).slice(-6)}`;
 const MODES: Mode[] = ["cheapest", "best", "fastest"];
 
 type Phase = "idle" | "sourcing" | "ready" | "ordered";
@@ -181,6 +184,8 @@ export default function Demo() {
           return;
         }
         const paidOrder = fromPlan ? earlier : returned;
+        // The webhook reports this too; a repeated "paid" is a no-op in the sourcing database.
+        if (!fromPlan) setOrderStatus(orderIdFor(JSON.parse(saved).today), "paid", params.get("checkout_id") ?? "", "");
         if (query && paidOrder?.paid) {
           if (!fromPlan) sessionStorage.setItem(RECEIPT_KEY, query);
           setReceipt({
@@ -322,7 +327,30 @@ export default function Demo() {
     const priced = items.length
       ? { items, extraCents: Math.round(extra * 100) }
       : { amountCents: Math.round(current.total * 100) };
+    const orderId = orderIdFor(today);
     try {
+      // Recorded in the sourcing database first (best-effort, never blocks the checkout).
+      await placeOrder({
+        id: orderId,
+        runId: Object.values(sourced).find((item) => item.source === "live" && item.runId)?.runId ?? "",
+        board: name,
+        mode,
+        totalCents: Math.round(current.total * 100),
+        lines: lines.flatMap((line) => {
+          const offer = offerFor(line);
+          if (!offer) return [];
+          return {
+            part: line.val,
+            mpn: offer.mpn,
+            qty: line.qty,
+            supplier: offer.supplier,
+            supplier_pn: offer.orderCode,
+            unit_price_eur: offer.unitPrice,
+            lead_days: offer.leadDays,
+            source_url: offer.url,
+          };
+        }),
+      });
       const response = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -332,6 +360,7 @@ export default function Demo() {
           lines: lines.length,
           mode,
           promoCode: promo,
+          orderId,
         }),
       });
       if (response.ok) {
@@ -345,6 +374,7 @@ export default function Demo() {
         return;
       }
       // Creem is not configured on this deployment: continue without payment.
+      setOrderStatus(orderId, "paid", "", "demo order");
       setPayment("demo");
       setPhase("ordered");
     } catch {

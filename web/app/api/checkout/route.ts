@@ -24,11 +24,15 @@ import { createCart, findByMpns, mpnKey, MouserError, searchableMpn, type CartIt
 //       `mouserPartNumber` items, `unitPrice` only prices mock carts (no MOUSER_ORDER_API_KEY).
 //   { amountCents, board?, lines?, mode?, promoCode? }
 //       Demo flow with mocked client-side prices. Nothing is ordered at a supplier.
+// Both shapes take an optional `orderId` (the order in the sourcing database, [A-Za-z0-9_-]{1,64});
+// it goes into the Creem metadata so the webhook can report the order's status.
 
 const MAX_ITEMS = 200;
 /** Mouser order numbers look like "595-DRV8353SRTAT": a 2-4 digit prefix, a dash, no spaces. */
 const MOUSER_PN = /^\d{2,4}-\S{1,56}$/;
-const MARGIN = Math.max(0, Number(process.env.MNEMOS_MARGIN_PCT) || 0) / 100;
+/** Order id in the sourcing database, e.g. "SO-D123456". */
+const ORDER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const MARGIN =Math.max(0, Number(process.env.MNEMOS_MARGIN_PCT) || 0) / 100;
 
 interface Lookup {
   mpn: string;
@@ -77,6 +81,10 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   let amountCents = Math.round(Number(body?.amountCents));
   let metadata: Record<string, string | number> | undefined;
+  const orderId = body?.orderId;
+  if (orderId !== undefined && (typeof orderId !== "string" || !ORDER_ID.test(orderId))) {
+    return Response.json({ error: "orderId must be 1 to 64 characters of A-Z, a-z, 0-9, _ or -." }, { status: 400 });
+  }
 
   if (body?.items !== undefined) {
     const parsed = parseItems(body.items);
@@ -128,6 +136,8 @@ export async function POST(request: Request) {
   if (!Number.isFinite(amountCents) || amountCents < MIN_CENTS || amountCents > MAX_CENTS) {
     return Response.json({ error: "Order total is outside what Creem accepts." }, { status: 400 });
   }
+  // The order in the sourcing database; the webhook reports its payment and Mouser status.
+  if (orderId) metadata = { ...metadata, orderId };
 
   try {
     const checkout = await createOrderCheckout({
