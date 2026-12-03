@@ -1,0 +1,2 @@
+# Upstream STEP models: keep byte-exact so fetch-3d-models.sh SHA checks pass
+source/3D/** -text -diff
