@@ -54,6 +54,34 @@ const STAGGER = 0.025;
 /** Seconds between two parts of the KiCad model arriving: they stream in one at a time. */
 const QUEUE_GAP = 0.035;
 
+/** Seconds a part takes to drop in and come to rest with the "drop" entrance. */
+const DROP = 0.85;
+/** Share of DROP spent falling; the rest is the landing: a short bounce while the glow dies down. */
+const IMPACT = 0.62;
+
+/** How parts arrive: "calm" fades them in place, "drop" lets them fall onto the board from above. */
+export type Entrance = "calm" | "drop";
+
+/**
+ * An arriving part at progress t (0..1). `lift` is its distance from rest, 1 for the full
+ * arrival height; `stretch` scales it along the fall; `glow` is the emissive intensity.
+ */
+function arrival(t: number, drop: boolean) {
+  if (!drop) {
+    const eased = 1 - Math.pow(1 - t, 3);
+    return { lift: 1 - eased, stretch: 1, opacity: eased, glow: 0 };
+  }
+  if (t < IMPACT) {
+    // Falling: it accelerates, stretched along its path, and lights up on the way down.
+    const p = t / IMPACT;
+    return { lift: 1 - p * p, stretch: 1 + 1.4 * p, opacity: Math.min(1, p * 2.5), glow: 0.6 + 1.8 * p };
+  }
+  // Landed: squashes, bounces once and cools down.
+  const q = (t - IMPACT) / (1 - IMPACT);
+  const bounce = Math.sin(Math.PI * q) * (1 - q);
+  return { lift: 0.06 * bounce, stretch: 1 - 0.3 * (1 - q) * (1 - q) + 0.2 * bounce, opacity: 1, glow: 2.4 * (1 - q) * (1 - q) };
+}
+
 type Materials = Record<Exclude<PartState, "pending"> | "hover", Material>;
 
 function Part({
@@ -63,6 +91,7 @@ function Part({
   hovered,
   order,
   materials,
+  drop,
 }: {
   placement: Placement;
   position: [number, number];
@@ -70,6 +99,8 @@ function Part({
   hovered: boolean;
   order: number;
   materials: Materials;
+  /** Height the part falls from, in mm; 0 fades it in place. */
+  drop: number;
 }) {
   const mesh = useRef<Mesh>(null);
   const previous = useRef(state);
@@ -79,7 +110,14 @@ function Part({
   const rest = (side * (BOARD_THICKNESS + h)) / 2;
   const own = useMemo(
     () =>
-      new MeshStandardMaterial({ color: SOLID, roughness: 0.35, metalness: 0.2, transparent: true }),
+      new MeshStandardMaterial({
+        color: SOLID,
+        emissive: GLOW,
+        emissiveIntensity: 0,
+        roughness: 0.35,
+        metalness: 0.2,
+        transparent: true,
+      }),
     [],
   );
 
@@ -92,22 +130,26 @@ function Part({
     previous.current = state;
 
     const start = arriving.current;
-    const t = start === null ? 1 : (clock.elapsedTime - start) / ARRIVE;
+    const t = start === null ? 1 : (clock.elapsedTime - start) / (drop ? DROP : ARRIVE);
     // Not found yet: the part is simply not there.
     m.visible = state !== "pending" && !(start !== null && t < 0);
     if (!m.visible) return;
     if (t >= 1) {
       arriving.current = null;
       m.position.y = rest;
+      m.scale.y = 1;
       m.material = hovered ? materials.hover : materials[state as Exclude<PartState, "pending">];
       return;
     }
 
-    // Arriving: fade in and settle the last millimetre or two into place.
-    const eased = 1 - Math.pow(1 - t, 3);
-    own.opacity = eased;
+    // Arriving: fade in and settle the last millimetre or two into place, or drop in from above.
+    const a = arrival(t, drop > 0);
+    own.opacity = a.opacity;
+    own.emissiveIntensity = a.glow;
     m.material = own;
-    m.position.y = rest + side * (1 - eased) * SETTLE;
+    // The box is centred on its middle: shift it so the stretch trails behind, away from the board.
+    m.scale.y = a.stretch;
+    m.position.y = rest + side * (a.lift * (drop || SETTLE) + ((a.stretch - 1) * h) / 2);
   });
 
   return (
@@ -163,6 +205,10 @@ function Artwork({ art }: { art: BoardArt & { top: string; bottom: string } }) {
 interface ModelPart {
   obj: Object3D;
   rest: Vector3;
+  /** The part's own axis that points along the board's normal, and its scale there; the
+   *  drop entrance stretches the part along it. */
+  up: "x" | "y" | "z";
+  restScale: number;
   side: 1 | -1;
   /** Per-part copies of the part's materials, so emissive and opacity can animate per part. */
   meshes: { mesh: Mesh; own: MeshStandardMaterial[] }[];
@@ -206,6 +252,7 @@ function ModelBoard({
   order,
   materials,
   boxes,
+  drop,
 }: {
   url: string;
   placements: Placement[];
@@ -215,6 +262,8 @@ function ModelBoard({
   materials: Materials;
   /** Draws placements the GLB has no model for, as boxes. */
   boxes: (placements: Placement[]) => React.ReactNode;
+  /** Height parts fall from, in mm; 0 fades them in place. */
+  drop: number;
 }) {
   const gltf = useGLTF(url);
   const { scene, parts, offset, missing } = useMemo(() => {
@@ -264,9 +313,17 @@ function ModelBoard({
         meshes.push({ mesh: o, own });
       });
       const lineId = lineIdOf(placement);
+      // Footprints are rotated and flipped freely: find the local axis that ends up vertical.
+      const up = (["x", "y", "z"] as const).reduce((best, axis) => {
+        const lean = (a: "x" | "y" | "z") =>
+          Math.abs(new Vector3().setComponent("xyz".indexOf(a), 1).applyQuaternion(obj.quaternion).y);
+        return lean(axis) > lean(best) ? axis : best;
+      });
       parts.push({
         obj,
         rest: obj.position.clone(),
+        up,
+        restScale: obj.scale[up],
         side: placement.side === "top" ? 1 : -1,
         meshes,
         lineId,
@@ -293,27 +350,34 @@ function ModelBoard({
       }
       part.previous = state;
 
-      const t = part.arriving === null ? 1 : (now - part.arriving) / ARRIVE;
+      const t = part.arriving === null ? 1 : (now - part.arriving) / (drop ? DROP : ARRIVE);
       // Not found yet: the part is simply not there.
       part.obj.visible = state !== "pending" && t >= 0;
       if (!part.obj.visible) continue;
       if (t >= 1) {
         part.arriving = null;
         part.obj.position.copy(part.rest);
+        part.obj.scale[part.up] = part.restScale;
         setLook(part, hover === part.lineId ? "hover" : state);
         continue;
       }
 
-      // Arriving: fade in and settle the last millimetre or two into place (scene is in metres).
-      const eased = 1 - Math.pow(1 - t, 3);
+      // Arriving: fade in and settle the last millimetre or two into place, or drop in from
+      // above (scene is in metres).
+      const a = arrival(t, drop > 0);
       setLook(part, "arriving");
       for (const { own } of part.meshes) {
         for (const m of own) {
           m.transparent = true;
-          m.opacity = eased * m.userData.opacity;
+          m.opacity = a.opacity * m.userData.opacity;
+          if (drop) {
+            m.emissive.copy(GLOW);
+            m.emissiveIntensity = a.glow;
+          }
         }
       }
-      part.obj.position.copy(part.rest).setY(part.rest.y + part.side * (1 - eased) * SETTLE * 0.001);
+      part.obj.scale[part.up] = part.restScale * a.stretch;
+      part.obj.position.copy(part.rest).setY(part.rest.y + part.side * a.lift * (drop || SETTLE) * 0.001);
     }
   });
 
@@ -356,10 +420,12 @@ export default function BoardView({
   hover,
   art,
   paused,
+  entrance = "calm",
 }: {
   placements: Placement[];
   art?: BoardArt;
   paused: boolean;
+  entrance?: Entrance;
   states: Record<string, PartState>;
   hover: string | null;
 }) {
@@ -406,6 +472,15 @@ export default function BoardView({
   }, [placements, art]);
 
   const reach = Math.max(layout.w, layout.d);
+  // Parts fall from well above the board, a height that scales with it. Visitors who asked
+  // for reduced motion keep the calm fade.
+  const drop = useMemo(
+    () =>
+      entrance === "drop" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? Math.max(20, reach * 0.4)
+        : 0,
+    [entrance, reach],
+  );
 
   const plainBoard = (
     <mesh>
@@ -426,6 +501,7 @@ export default function BoardView({
           hovered={hover === id}
           order={layout.order.get(p.ref) ?? 0}
           materials={materials}
+          drop={drop}
         />
       );
     });
@@ -456,6 +532,7 @@ export default function BoardView({
             order={layout.order}
             materials={materials}
             boxes={boxes}
+            drop={drop}
           />
         </Suspense>
       ) : (
