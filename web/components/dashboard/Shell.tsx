@@ -15,6 +15,7 @@ const ICON = {
   insights: "M8 1.5a4.5 4.5 0 00-2.5 8.2V12h5V9.7A4.5 4.5 0 008 1.5zM6 14.5h4",
   system: "M8 10.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M13 3l-1.5 1.5M4.5 11.5L3 13",
   customers: "M6 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM1.5 14c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4M11 7.3a2.3 2.3 0 100-4.6M12 10.2c1.5.4 2.5 1.7 2.5 3.8",
+  agents: "M4 4.5h8a1.5 1.5 0 011.5 1.5v5A1.5 1.5 0 0112 12.5H4A1.5 1.5 0 012.5 11V6A1.5 1.5 0 014 4.5zM8 4.5V2M6 8.5h.01M10 8.5h.01M1 8v2M15 8v2",
   search: "M7 12A5 5 0 107 2a5 5 0 000 10zM11 11l3.5 3.5",
 } as const;
 
@@ -40,7 +41,13 @@ const GROUPS: { title: string; items: Item[] }[] = [
       ["Advice", "/dashboard/insights", "insights"],
     ],
   },
-  { title: "Admin", items: [["System", "/dashboard/system", "system"]] },
+  {
+    title: "Admin",
+    items: [
+      ["System", "/dashboard/system", "system"],
+      ["Agents", "/dashboard/agents", "agents"],
+    ],
+  },
 ];
 
 function Icon({ name }: { name: IconName }) {

@@ -938,3 +938,113 @@
   gap: 12px;
   padding: 8px 0;
 }
+
+/* Agents (MCP setup) */
+
+.mcp-url {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mcp-url code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.mcp-tools {
+  margin-top: 14px;
+}
+
+.mcp-tools li {
+  justify-content: flex-start;
+  gap: 16px;
+}
+
+.mcp-tools code {
+  min-width: 96px;
+  font-size: 13px;
+}
+
+.mcp-note {
+  margin-top: 12px;
+}
+
+.mcp-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.mcp-create input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.mcp-error {
+  margin-top: 8px;
+  color: var(--bad);
+}
+
+.mcp-fresh {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.mcp-keys {
+  margin-top: 16px;
+}
+
+.mcp-code {
+  position: relative;
+  margin-top: 10px;
+}
+
+.mcp-code pre,
+.mcp-prompt {
+  overflow-x: auto;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.mcp-code pre {
+  padding-right: 80px;
+}
+
+.mcp-code .btn-s {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+.mcp-prompt {
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.mcp-order-side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
