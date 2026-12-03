@@ -20,6 +20,7 @@ COST_USD = 0.10                 # one successful query
 RETRY_PAUSE_S = 5.0             # pause before retrying after a rate-limit refusal on a single-key pool
 SECOND_PASS_BATCH = 1000        # batch number offset of the second S4 (keeps its query key unique)
 STOPPED = "worker stopped"
+EMPTY_FROM = "produced 0 rows"     # server error of a SEM_* stage whose input came out empty
 BROKER_VERDICTS = {"UNAVAILABLE", "NO_PRICE", "NO_DATA"}
 
 
@@ -194,7 +195,15 @@ class _Shard:
             if alts.total_rows == 0:
                 continue
             self.stage("S6C", "alt_candidates", **kw)
-            self.stage("S6R", "alt_offers_raw", over={"candidates": ids["alt_candidates"]}, **kw)
+            try:
+                self.stage("S6R", "alt_offers_raw", over={"candidates": ids["alt_candidates"]}, **kw)
+            except StageFailed as e:
+                if EMPTY_FROM not in str(e):
+                    raise
+                # no page about any alternative survived the part number filter: nothing to price
+                log.warning("run=%s shard=%s batch=%d: no pages for the alternatives, S6 and S6V skipped",
+                            self.run_id, self.label, b)
+                continue
             self.stage("S6", "alt_offers", over={"offers_raw": ids["alt_offers_raw"],
                                                  "candidates": ids["alt_candidates"]}, **kw)
             self.stage("S6V", "alt_verdict", over={"offers": ids["alt_offers"]}, **kw)
@@ -348,7 +357,7 @@ class _Shard:
             else:
                 if mode == "collect":
                     rows = res.rows if complete else [r for _, page, _ in client.fetch_all(
-                        res.result_set_id, order_by or "line_id") for r in page]
+                        res.result_set_id, order_by or "line_id", total_rows=res.total_rows) for r in page]
                 total = res.total_rows if res.total_rows is not None else (len(res.rows) if complete else None)
                 writer.done(qk, res.result_set_id, total, res.duration_ms, res.notes, COST_USD)
         total = res.total_rows if res.total_rows is not None else (len(rows) if rows is not None else None)
@@ -371,7 +380,7 @@ class _Shard:
             raise StageFailed(f"{stage}: preview-only result and the stage has no order_by")
         prev = None                  # hold one page back so that the last one can be flagged
         n = 0
-        for offset, rows, page_rs in client.fetch_all(res.result_set_id, order_by):
+        for offset, rows, page_rs in client.fetch_all(res.result_set_id, order_by, total_rows=res.total_rows):
             if prev is not None:
                 send(*prev, False)
             prev = (n, offset, rows, page_rs)

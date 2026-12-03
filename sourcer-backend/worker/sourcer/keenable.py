@@ -117,6 +117,7 @@ class KeenableClient:
         self._key = key
         self.label = key.label
         self.timeout_s = timeout_s
+        self.page_hint = 200       # largest page size not seen to come back as a preview
 
     def __repr__(self) -> str:
         return f"KeenableClient(label={self.label!r})"
@@ -229,10 +230,13 @@ class KeenableClient:
                  res.result_set_id, res.total_rows, res.degraded, res.skipped)
         return res
 
-    def fetch_all(self, result_set_id: str, order_by: str, page: int = 200
+    def fetch_all(self, result_set_id: str, order_by: str, page: int = 200, total_rows: int | None = None
                   ) -> Iterator[tuple[int, list[dict], str]]:
+        """Pages of a stored result set. Every page is a query and is charged, so the page size that worked
+        last on this client is reused (`page_hint`), and nothing is asked past `total_rows` when it is known."""
+        page = min(page, self.page_hint)
         offset = 0
-        while True:
+        while total_rows is None or offset < total_rows:
             res = None
             while True:
                 sql = (f"SELECT * FROM (SELECT *, row_number() OVER (ORDER BY {order_by}) AS rn "
@@ -245,6 +249,7 @@ class KeenableClient:
                         f"result set {result_set_id} page at offset {offset} is preview-only "
                         f"even with page size {page}", retryable=False)
                 page = max(MIN_PAGE, page // 2)
+                self.page_hint = page
                 log.info("key=%s page preview-only, halving page size to %d", self.label, page)
             rows = res.rows or []
             if not rows:
