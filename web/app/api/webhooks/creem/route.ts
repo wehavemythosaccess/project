@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getCart, placeOrder } from "@/lib/mouser";
+import { setOrderStatus } from "@/lib/sourcer/orders";
 
 // POST /api/webhooks/creem
 // Register this URL in Creem (Developers > Webhooks) for the event `checkout.completed`.
@@ -10,6 +11,9 @@ import { getCart, placeOrder } from "@/lib/mouser";
 //      (`cartTotalCents` in the metadata, plus PRICE_TOLERANCE),
 //   3. preview the Mouser order, or submit it when MOUSER_SUBMIT_ORDERS=true and the
 //      order total is at most MOUSER_MAX_ORDER_EUR (default 50).
+//
+// With `orderId` in the metadata, the order's status in the sourcing database follows along
+// (best-effort, lib/sourcer/orders.ts): paid, then ordering, then ordered or failed.
 //
 // Env: CREEM_WEBHOOK_SECRET, MOUSER_SUBMIT_ORDERS, MOUSER_MAX_ORDER_EUR,
 //      plus the Mouser keys read by lib/mouser.ts.
@@ -61,13 +65,31 @@ export async function POST(request: Request) {
 
   const checkout = event.object ?? {};
   const cartKey = typeof checkout.metadata?.cartKey === "string" ? checkout.metadata.cartKey : null;
+  const orderId = typeof checkout.metadata?.orderId === "string" ? checkout.metadata.orderId : null;
+  // Order status in the sourcing database. Awaited (the function may freeze after the response),
+  // but each call gives up after 3 s, never throws, and an unreachable backend is not asked again.
+  let sourcerDown = false;
+  const report = async (status: "paid" | "ordering" | "ordered" | "failed", detail = "") => {
+    if (!orderId || sourcerDown) return;
+    sourcerDown = (await setOrderStatus(orderId, status, checkout.id ?? "", detail)) === "unreachable";
+  };
+  if (checkout.order?.status === "paid") await report("paid");
   if (!cartKey) return Response.json({ ignored: "no cartKey (demo order)" });
   if (checkout.order?.status !== "paid") return Response.json({ ignored: `order ${checkout.order?.status}` });
   if (handled.has(event.id)) return Response.json({ ignored: "duplicate delivery" });
 
-  const cart = await getCart(cartKey);
+  // Mouser errors still throw and Creem retries, so the order stays `ordering` (a failed
+  // order is final and a later successful retry could not report it); the detail says why.
+  const mouserFailed = async (error: unknown): Promise<never> => {
+    await report("ordering", `Mouser error, will retry: ${error instanceof Error ? error.message : String(error)}`);
+    throw error;
+  };
+  await report("ordering");
+  const cart = await getCart(cartKey).catch(mouserFailed);
   if (!cart.lines.length) {
     log("skip_empty_cart", { checkout: checkout.id });
+    // Not reported as failed: a submitted cart is emptied by Mouser, so this is usually a
+    // redelivery of an order that is already `ordered`.
     return Response.json({ ignored: "cart is empty (already ordered?)" });
   }
 
@@ -79,19 +101,28 @@ export async function POST(request: Request) {
   const nowCents = Math.round(cart.merchandiseTotal * 100);
   if (!Number.isFinite(quotedCents)) {
     log("no_quoted_price", { checkout: checkout.id });
+    await report("failed", "no cartTotalCents in the checkout metadata");
     return Response.json({ ordered: false, reason: "No cartTotalCents in the checkout metadata." });
   }
   if (nowCents > quotedCents * (1 + PRICE_TOLERANCE)) {
     log("price_changed", { checkout: checkout.id, quotedCents, nowCents, creemAmount: checkout.order?.amount });
     // 200 so Creem stops retrying; a human has to look at this order.
+    await report("failed", `price changed: quoted ${quotedCents} cents, now ${nowCents} cents`);
     return Response.json({ ordered: false, reason: "The Mouser cart costs more than when it was paid." });
   }
 
-  const preview = await placeOrder(cartKey, false);
+  const preview = await placeOrder(cartKey, false).catch(mouserFailed);
   const allowed = process.env.MOUSER_SUBMIT_ORDERS === "true" && !preview.mock && preview.orderTotal <= MAX_ORDER;
-  const result = allowed ? await placeOrder(cartKey, true) : preview;
+  const result = allowed ? await placeOrder(cartKey, true).catch(mouserFailed) : preview;
   handled.add(event.id);
 
+  const reason = result.submitted
+    ? undefined
+    : preview.mock
+      ? "mock cart"
+      : process.env.MOUSER_SUBMIT_ORDERS !== "true"
+        ? "MOUSER_SUBMIT_ORDERS is not true"
+        : `total above MOUSER_MAX_ORDER_EUR (${MAX_ORDER})`;
   log(result.submitted ? "mouser_order_submitted" : "mouser_order_previewed", {
     checkout: checkout.id,
     creemOrder: checkout.order?.id,
@@ -99,13 +130,8 @@ export async function POST(request: Request) {
     total: result.orderTotal,
     currency: result.currency,
     mock: result.mock,
-    reason: result.submitted
-      ? undefined
-      : preview.mock
-        ? "mock cart"
-        : process.env.MOUSER_SUBMIT_ORDERS !== "true"
-          ? "MOUSER_SUBMIT_ORDERS is not true"
-          : `total above MOUSER_MAX_ORDER_EUR (${MAX_ORDER})`,
+    reason,
   });
+  await report("ordered", result.submitted ? (result.orderId ?? "Mouser returned no order id") : `preview only: ${reason}`);
   return Response.json({ ordered: result.submitted, order: result });
 }
