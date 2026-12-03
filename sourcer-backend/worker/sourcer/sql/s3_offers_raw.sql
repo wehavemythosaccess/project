@@ -1,7 +1,10 @@
 -- S3R raw offers per candidate (line_id, search_mpn, role, qty_per_board) of {{candidates}}.
 -- Branch A: fan-out search, one row per (candidate, phrase), one WEB_SEARCH expression per row;
 --           page kept only if normalised url+title contains the MPN key (dots kept, or dotless vs dotless).
+--           Generic matches (role 'generic_match') are priced on LCSC only: two LCSC phrasings instead of the
+--           six, and only pages on lcsc.com are kept.
 -- Branch B: DigiKey two-hop (keyword URL, then up to 4 /products/detail/ links whose path contains the key).
+--           Not for generic matches; a batch with nothing but generic matches runs branch A alone (S3RA).
 -- Offer kept only if its offered MPN matches the key. Extracted field names avoid carried column names.
 -- Delivery fields (dispatch_days ... ships_from) and date_code / condition / warranty_claim / buy_url are
 -- read from the page; s3_offers_norm.sql turns them into dates.
@@ -96,17 +99,21 @@ FROM (
           v.prefix || c.search_mpn || v.suffix AS q
         FROM {{candidates}} AS c
         CROSS JOIN (VALUES
-          ('', ' price'),
-          ('', ' in stock buy'),
-          ('', ' digikey'),
-          ('', ' mouser'),
-          ('site:octopart.com ', ''),
-          ('', ' distributor inventory lead time')
-        ) AS v(prefix, suffix)
+          ('', ' price', false),
+          ('', ' in stock buy', false),
+          ('', ' digikey', false),
+          ('', ' mouser', false),
+          ('site:octopart.com ', '', false),
+          ('', ' distributor inventory lead time', false),
+          ('site:lcsc.com ', '', true),
+          ('', ' LCSC', true)
+        ) AS v(prefix, suffix, lcsc)
+        WHERE v.lcsc = (c.role = 'generic_match')
       )
     )
-    WHERE contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9.]', '', 'g'), mkey)
-       OR contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), replace(mkey, '.', ''))
+    WHERE (contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9.]', '', 'g'), mkey)
+        OR contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), replace(mkey, '.', '')))
+      AND (role <> 'generic_match' OR regexp_matches(url, '(?i)^https?://(www\.)?lcsc\.com/'))
     UNION ALL
     -- BRANCH-B-START
     -- Branch B: DigiKey two-hop
@@ -170,6 +177,7 @@ FROM (
                     regexp_replace(upper(search_mpn), '[^A-Z0-9.]', '', 'g') AS mkey,
                     'https://www.digikey.com/en/products/result?keywords=' || url_encode(search_mpn) AS kw_url
                   FROM {{candidates}}
+                  WHERE role <> 'generic_match'
                 )
               )
             )

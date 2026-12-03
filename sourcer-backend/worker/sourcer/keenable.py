@@ -134,14 +134,14 @@ _SEARCH_LOST = re.compile(_N_OF + r" per-row (?:web[_ ])?search", re.I)
 _FETCH_LOST = re.compile(_N_OF + r" per-row (?:web[_ ])?fetch", re.I)
 _EXTRACT_LOST = re.compile(r"semantic extraction failed on " + _N_OF + r" rows", re.I)
 _CAP = re.compile(r"(?:first|only)[^.\n]{0,60}2,?000|2,?000[^.\n]{0,80}(?:not (?:processed|run)|never|skipp|dropp|truncat|only|cap|limit)", re.I)
-EXTRACT_LOSS_SHARE = 0.10       # extraction failures (timeouts) from this share of the rows on count as a loss
 
 
 @dataclass
 class Drops:
     """What the server notes say was lost silently: per-row searches skipped, rows whose extraction failed (the
-    values are null), per-row fetches skipped (mostly dead URLs: recorded, not a reason to run again) and rows
-    beyond the 2,000-row limit of the LLM functions."""
+    values are null; the server gives a row 90 s and the same rows time out again on smaller input: recorded, not
+    a reason to run again), per-row fetches skipped (mostly dead URLs: recorded, not a reason to run again) and
+    rows beyond the 2,000-row limit of the LLM functions."""
     search: int = 0
     search_of: int = 0
     extract: int = 0
@@ -153,8 +153,7 @@ class Drops:
     @property
     def lost(self) -> bool:
         """True when the loss is worth running the stage again on smaller input."""
-        return (self.search > 0 or self.cap
-                or (self.extract >= 2 and self.extract >= EXTRACT_LOSS_SHARE * max(1, self.extract_of)))
+        return self.search > 0 or self.cap
 
     def text(self) -> str:
         parts = []

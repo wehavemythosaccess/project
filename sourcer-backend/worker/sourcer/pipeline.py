@@ -25,8 +25,8 @@ BROKER_VERDICTS = {"UNAVAILABLE", "NO_PRICE", "NO_DATA"}
 PICK_URLS = ("eta_standard_url", "eta_overall_url", "best_auth_url")
 SPLIT_STEP = 100_000            # batch number step of the halves a lossy stage is split into (see _Shard.split_stage)
 SYNTH_BATCH = 9_000_000         # batch number of the NO_DATA verdicts written for lines that have none
-# Intermediate stages that search, fetch or extract per row: when the server notes say rows or searches were lost,
-# the stage is run again for the halves of its lines.
+# Intermediate stages that search, fetch or extract per row: when the server notes say per-row searches were skipped
+# or the 2,000-row limit was hit, the stage is run again for the halves of its lines (extraction timeouts are not).
 LOSSY = ("S1A", "S1G", "S3R", "S3RA", "S3RB", "S3BR", "S3BRA", "S3BRB", "S5P", "S5X", "S6R", "S6RA", "S6RB", "S8R")
 INTERMEDIATE = "done"           # mode of stages whose rows are never read: sent with show_preview, nothing read back
 
@@ -41,7 +41,7 @@ class Outcome(NamedTuple):
     rows: list[dict] | None     # only filled for the verdict stages (small) and for collect queries
     degraded: bool
     side_sets: tuple[str, ...] = ()   # result sets the server stored besides this one (S5P: the search pages)
-    lost: bool = False          # the notes say per-row searches or extractions were lost, or the 2,000-row limit hit
+    lost: bool = False          # the notes say per-row searches were skipped or the 2,000-row limit was hit
 
 
 # ---------------------------------------------------------------- shards
@@ -181,12 +181,12 @@ class _Shard:
                 out[i] = fn(*item)
             except Exception as e:             # noqa: BLE001 - a batch must not take the others down
                 log.exception("run=%s shard=%s batch thread crashed", self.run_id, self.label)
-                self.note_failure(item[1], "batch", f"{type(e).__name__}: {e}")
+                self.note_failure(item[0], "batch", f"{type(e).__name__}: {e}")
             finally:
                 self._local.ids = None
 
         threads = [threading.Thread(target=target, args=(i, item, dict(ids)), daemon=True,
-                                    name=f"shard-{self.label}-b{item[1]}")
+                                    name=f"shard-{self.label}-b{item[0]}")
                    for i, (item, ids) in enumerate(items)]
         for t in threads:
             t.start()
@@ -209,17 +209,12 @@ class _Shard:
         self.offer_sets: list[str] = []         # final offers of each batch (and of its alternatives)
         self.verdict_sets: list[str] = []
         self.final_verdicts: list[dict] = []    # rows of the verdicts that stand at the end (for the refresh picks)
-        # The chain runs in phases over all batches, so that every line has its preliminary data (identification)
-        # before any supplier offer is looked up, and offers arrive batch by batch: 1. S1A, S1, S2 / S1G, S2G of every
-        # batch, 2. offers and verdicts (S3R, S3, S4, broker branch) per batch, 3. alternatives per batch. The result
-        # set ids of a batch are kept between the phases (ids is shared by name).
+        # Every batch runs its own chain in its own thread, start to end: 1. identification and candidates (S1A, S1,
+        # S2 / S1G, S2G), 2. offers and verdicts (S3R, S3, S4, broker branch), 3. alternatives. No batch waits for
+        # another one, so a slow batch does not hold back the offers of the others.
         many = len(batches) > 1
         base = dict(ids)
-        states = self._in_batches(self._phase, [((self.batch_prelim, b, chunk, seed_all, many), base)
-                                                for b, chunk in enumerate(batches, start=1)])
-        for phase in (self.batch_offers, self.batch_alternatives):
-            states = self._in_batches(self._phase, [((phase, b, st), st["ids"]) if st else ((None, b, None), base)
-                                                    for b, st in enumerate(states, start=1)])
+        self._in_batches(self._batch, [((b, chunk, seed_all, many), base) for b, chunk in enumerate(batches, start=1)])
         if self.stop.is_set():
             raise StageFailed(STOPPED)
 
@@ -231,6 +226,14 @@ class _Shard:
             if self.stage_or_empty("S8R", "refresh_raw", "nothing to refresh", batch=0, line_ids=self.line_ids):
                 self.soft("S8", "checks", batch=0)
         return self.failures
+
+    def _batch(self, b: int, chunk: list[dict], seed_all: str, many: bool) -> None:
+        """The whole chain of one batch, phase after phase; a phase that has nothing more to run ends the batch."""
+        st = self._phase(self.batch_prelim, b, chunk, seed_all, many)
+        for phase in (self.batch_offers, self.batch_alternatives):
+            if not st:
+                return
+            st = self._phase(phase, b, st)
 
     def _phase(self, fn, b: int, *args) -> dict | None:
         """Run one phase of one batch; returns its state (with a snapshot of the ids) or None when the batch has
@@ -300,7 +303,9 @@ class _Shard:
                 return None
         else:
             ids["candidates"] = cands[0]
-        return {"chunk_ids": chunk_ids, "prelim_ok": prelim_ok}
+        # only generic matches to price: they are looked up on LCSC alone, so S3R's DigiKey branch has no input
+        gen_only = "cand_gen" in ids and cands == [ids["cand_gen"]]
+        return {"chunk_ids": chunk_ids, "prelim_ok": prelim_ok, "gen_only": gen_only}
 
     def batch_offers(self, b: int, st: dict) -> dict | None:
         """Phase 2 of a batch: offers and verdicts, broker branch."""
@@ -310,7 +315,11 @@ class _Shard:
         if "transit" not in ids:
             self.note_failure(b, "S3", "no transit table (T0 failed), offers cannot be normalised")
             return
-        if not self.raw_stage("S3R", "offers_raw", "no page names any candidate, the lines get NO_DATA", **kw):
+        no_offers = "no page names any candidate, the lines get NO_DATA"
+        if st.get("gen_only"):                  # the search branch alone (S3R would stop on its empty fetch branch)
+            if not self.stage_or_empty("S3RA", "offers_raw", no_offers, **kw):
+                return
+        elif not self.raw_stage("S3R", "offers_raw", no_offers, **kw):
             return
         if not self.soft("S3", "offers", **kw):
             return
@@ -322,8 +331,10 @@ class _Shard:
         batch_verdict = ids["verdict"]
         verdict_rows = self.rows_of(out, "verdict", **kw)
 
-        # broker branch: lines with no usable standard answer (decided from the S4 rows already in hand)
-        if any(r.get("verdict") in BROKER_VERDICTS for r in verdict_rows) and self.raw_stage(
+        # broker branch: lines with no usable standard answer (decided from the S4 rows already in hand). Not for
+        # generic lines: they are bought on LCSC only.
+        if any(r.get("verdict") in BROKER_VERDICTS and r.get("role") != "generic_match"
+               for r in verdict_rows) and self.raw_stage(
                 "S3BR", "broker_raw", "no broker pages for the lines without a standard answer, S3B skipped", **kw):
             if self.soft("S3B", "offers_b", over={"offers_raw": ids["broker_raw"]}, **kw):
                 union = union_ids([batch_offers, ids["offers_b"]])
@@ -505,7 +516,7 @@ class _Shard:
               over: dict[str, str] | None = None, code: int = 1) -> Outcome | None:
         """Render a stage from the ids so far (plus overrides), execute it, store its result set id as `out`.
         Returns None, with a warning, when the stage's template file does not exist (the stage is skipped).
-        A stage in LOSSY whose notes report lost searches or extractions, or the 2,000-row limit, is run again for
+        A stage in LOSSY whose notes report skipped searches or the 2,000-row limit is run again for
         the halves of its lines (down to single lines); see split_stage."""
         st = STAGES[name]
         if not template_exists(name):
