@@ -306,9 +306,9 @@ numbers is a separate stage that is not wired in yet.
 
 Tables and reducers behind `web/app/dashboard/**`, in the same database `sourcer`. Tables are in
 `module/src/ops_tables.ts`, reducers at the end of `module/src/index.ts`, the worker in
-`worker/sourcer/risk.py` and `verda.py`. Orders are not stored here: they stay in the ordering
-backend (Neon `orders`), and rows here refer to an order line only by `<orderId>:<lineIndex>`, the
-key the dashboard already uses.
+`worker/sourcer/risk.py` and `verda.py`. The dashboard tables refer to an order line only by
+`<orderId>:<lineIndex>`, the key the dashboard already uses; orders placed through the web app are
+recorded in `purchase_order` / `purchase_order_line` (see Orders below).
 
 All five tables are public; subscribe to them or read `GET /v1/database/sourcer/route/ops`
 (optional `?run=<id>`), which returns
@@ -363,3 +363,76 @@ exist; the numbers inside `headline` and `detail` are the model's wording and ar
 | `RISK_MAX_TOKENS` | `max_tokens`, reasoning included | `32000` |
 | `RISK_POLL_INTERVAL_S` | seconds between polls | `5` |
 | `RISK_AUTO_RUNS` | `0`: do not queue analyses for finished runs | on |
+
+## Orders
+
+Purchase orders placed by the web app after a sourcing run, in the same database `sourcer`.
+Tables in `module/src/order_tables.ts`, reducers and routes at the end of `module/src/index.ts`.
+The payment (Creem) and the supplier order (Mouser) happen on the web server and in the worker;
+these rows record what was ordered and how far it got.
+
+| Table | Rows | Columns |
+|---|---|---|
+| `purchase_order` (public) | one per order | `id` (caller's order id), `run_id` (`""` without a sourcing run), `board`, `mode` (`cheapest` \| `best` \| `fastest`), `status` (see below), `total_cents` u64 (quoted to the customer), `currency` (`EUR`), `checkout_id` (Creem, `""` until known), `detail`, `placed_at`, `updated_at`, `cart_key` option string, `cart_total_cents` option u64, `extra_cents` u64 (0 until priced) |
+| `purchase_order_line` (public) | one per line | `key` (`<orderId>:<lineIndex>`), `order_id` (indexed), `line_index`, `part`, `mpn`, `qty` u32, `supplier`, `supplier_pn`, `unit_price_eur` f64, `lead_days` u32, `source_url`, `status` (`pending` \| `ordered` \| `skipped` \| `failed`), `supplier_order_id`, `detail` |
+| `creem_event` (private) | one per Creem webhook delivery | `id` (Creem event id), `body` (raw request body), `signature` (`creem-signature` header, `""` if absent), `received_at`, `handled` bool |
+
+`purchase_order_line.key` equals the `rescue` key and the `ref` of risk findings of scope `orders`.
+Strings the module did not get are `""`; optional fields are `null` in the route and
+`{"some": v}` / `{"none": []}` on the wire.
+
+Status of an order, forward only by rank:
+
+```
+placed -> priced -> paid -> ordering -> ordered
+any status that is not final (ordered, failed, cancelled) -> failed | cancelled
+```
+
+Skipping ahead is allowed (`placed -> paid` directly), repeating the current status is a no-op,
+any other move is refused with an error. A line starts `pending`.
+
+Reducers anyone may call (no login in front of the database, as for the dashboard: a known limit;
+anyone who knows an order id can move it forward or cancel it). HTTP body keys are snake_case,
+`POST /v1/database/sourcer/call/<reducer>` with a JSON object, like `upload_bom_csv`:
+
+- `place_order {"id", "run_id", "board", "mode", "total_cents", "lines_json"}`. `id` is 1..80
+  characters of `[A-Za-z0-9_.:-]`; a second call with an existing `id` does nothing, whatever its
+  arguments. `lines_json` is a JSON array (1..2000 entries, at most 1 000 000 characters) of
+  `{"part", "mpn"?, "qty", "supplier", "supplier_pn"?, "unit_price_eur", "lead_days", "source_url"?}`;
+  the array index is the line index. `part` and `supplier` are required, `qty` is an integer
+  1..10 000 000, `unit_price_eur` 0..1 000 000, `lead_days` an integer 0..3650; strings are bounded
+  (`part` 200, `mpn`/`supplier`/`supplier_pn` 120, `source_url` 2000, `board` is cut at 200). The
+  order starts `placed`, `currency` `EUR`.
+- `set_order_status {"id", "status", "checkout_id", "detail"}`: moves the order as above. An empty
+  `checkout_id` or `detail` keeps the stored value.
+- `set_order_lines_status {"keys", "status", "supplier_order_id", "detail"}`: `keys` is an array
+  of 1..2000 line keys, unknown keys are ignored; empty `supplier_order_id` or `detail` keep the
+  stored value.
+
+Reducers of the worker identity (`INGEST_IDENTITIES`):
+
+- `set_order_priced {"id", "cart_key", "cart_total_cents", "extra_cents", "lines_json"}`, with
+  `cart_key` and `cart_total_cents` as options (`{"some": "cart-1"}` / `{"none": []}`).
+  `lines_json` is a JSON array of `{"key", "supplier_pn", "unit_price_eur", "status"}` with status
+  `pending` or `skipped`; those lines are updated (an empty `supplier_pn` keeps the stored one), a key
+  of another order is an error, an unknown key of this order is ignored. Moves the order from
+  `placed` to `priced`; on a `priced` order it only updates; any other status is an error.
+- `mark_creem_event_handled {"id"}`: a second call does nothing, an unknown id is an error.
+
+Routes:
+
+- `GET /v1/database/sourcer/route/orders` (optional `?id=<orderId>`): `{"orders": [{...order,
+  "lines": [...]}]}` in snake_case, newest `placed_at` first, at most 200 orders; lines by
+  `line_index`. Unknown `id` gives `{"orders": []}`.
+- `POST /v1/database/sourcer/route/creem-webhook`: the Creem webhook URL. Stores the raw body and
+  the `creem-signature` header in `creem_event` with the body's `id` and answers 200
+  `{"ok": true, "duplicate": false}` (`true` for an id already stored, which is not stored again).
+  400 for a body that is not JSON or has no string `id`, 413 above 65 536 bytes. The signature is
+  not checked here (the secret is only on the worker): the worker must verify `signature` (HMAC of
+  `body`) before acting on an event.
+
+The worker reads unhandled events from the public view `creem_event_queue` (same columns as
+`creem_event`), which returns the rows with `handled = false` to an identity listed in
+`INGEST_IDENTITIES` and no rows to anyone else: `SELECT * FROM creem_event_queue` over
+`POST /v1/database/sourcer/sql` with the worker token, the way it reads queued runs, or a
+subscription. `creem_event` itself is private and only readable by the database owner.
