@@ -26,6 +26,8 @@ export interface RunOffer {
   unit_price_at_need: number | null;
   delivery?: { basis?: string | null; eta_earliest?: string | null; ships_from?: string | null } | null;
   links?: { source_url?: string | null } | null;
+  /** Seller order code as printed on the offer page; may be null or hold several codes. */
+  supplier_pn?: string | null;
 }
 
 /** EUR value of one unit of each currency, e.g. { USD: 0.92 }. EUR itself is implied. */
@@ -101,6 +103,7 @@ function toOffer(offer: RunOffer, today: number, rates: Rates): Offer | null {
     leadDays: Math.max(0, Math.ceil((eta - today) / DAY)),
     quoted: offer.currency === "EUR" ? undefined : { price, currency: offer.currency },
     url: offer.links?.source_url ?? undefined,
+    orderCode: offer.supplier_pn?.trim() || undefined,
   };
 }
 

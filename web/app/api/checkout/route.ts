@@ -13,11 +13,12 @@ import { createCart, MouserError, type CartItem } from "@/lib/mouser";
 // 503 and the UI falls back to a demo order.
 //
 // Request bodies:
-//   { items: [{ mouserPartNumber, quantity, unitPrice? }], board?, lines?, mode?, promoCode? }
+//   { items: [{ mouserPartNumber, quantity, unitPrice? }], extraCents?, board?, lines?, mode?, promoCode? }
 //       Creates a Mouser cart from the selected parts (lib/mouser.ts) and charges its price
-//       (+ MNEMOS_MARGIN_PCT). `cartKey` and `cartTotalCents` go into the Creem metadata, and
-//       POST /api/webhooks/creem orders that cart after payment. `unitPrice` only prices
-//       mock carts (no MOUSER_ORDER_API_KEY).
+//       (+ MNEMOS_MARGIN_PCT) plus `extraCents`, the demo price of the lines that have no
+//       Mouser offer (those are not ordered). `cartKey` and `cartTotalCents` go into the Creem
+//       metadata, and POST /api/webhooks/creem orders that cart after payment. `unitPrice`
+//       only prices mock carts (no MOUSER_ORDER_API_KEY).
 //   { amountCents, board?, lines?, mode?, promoCode? }
 //       Demo flow with mocked client-side prices. Nothing is ordered at a supplier.
 
@@ -71,8 +72,11 @@ export async function POST(request: Request) {
       }
       if (!cart.lines.length) return Response.json({ error: "The Mouser cart is empty." }, { status: 400 });
       const cartTotalCents = Math.round(cart.merchandiseTotal * 100);
-      amountCents = Math.round(cartTotalCents * (1 + MARGIN));
-      metadata = { cartKey: cart.cartKey, cartTotalCents, supplier: "mouser" };
+      // Lines without a Mouser offer are still demo-priced by the client and not ordered.
+      const extra = Math.round(Number(body.extraCents ?? 0));
+      const extraCents = Number.isFinite(extra) && extra > 0 ? Math.min(extra, MAX_CENTS) : 0;
+      amountCents = Math.round(cartTotalCents * (1 + MARGIN)) + extraCents;
+      metadata = { cartKey: cart.cartKey, cartTotalCents, extraCents, supplier: "mouser" };
     } catch (error) {
       const message = error instanceof MouserError ? error.message : "Could not create the Mouser cart.";
       return Response.json({ error: message }, { status: 502 });

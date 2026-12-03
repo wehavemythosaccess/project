@@ -26,6 +26,8 @@ const SAMPLE_ART = {
   model: "/sample/board.glb",
 } satisfies BoardArt;
 const STORE_KEY = "mnemos-order";
+/** Mouser order numbers, e.g. "595-DRV8353SRTAT". Same rule as POST /api/checkout. */
+const MOUSER_PN = /^\d{2,4}-\S{1,56}$/;
 
 /** Without Gerbers or an Edge.Cuts outline, frame the parts. */
 const outlineOf = (parts: Placement[]): BoardArt => {
@@ -298,12 +300,28 @@ export default function Demo() {
   const order = async () => {
     setBusy(true);
     setError("");
+    // Lines with a live Mouser offer and its order number are ordered at Mouser after
+    // payment (priced by Mouser on the server); every other line stays demo-priced.
+    const items: { mouserPartNumber: string; quantity: number }[] = [];
+    let extra = 0;
+    for (const line of lines) {
+      const offer = offerFor(line);
+      if (!offer) continue;
+      if (offer.supplier === "Mouser" && offer.orderCode && MOUSER_PN.test(offer.orderCode)) {
+        items.push({ mouserPartNumber: offer.orderCode, quantity: line.qty });
+      } else {
+        extra += offer.unitPrice * line.qty;
+      }
+    }
+    const priced = items.length
+      ? { items, extraCents: Math.round(extra * 100) }
+      : { amountCents: Math.round(current.total * 100) };
     try {
       const response = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          amountCents: Math.round(current.total * 100),
+          ...priced,
           board: name,
           lines: lines.length,
           mode,
