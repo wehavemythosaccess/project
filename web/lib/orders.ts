@@ -31,7 +31,11 @@ export interface Order {
   placedAt: number;
   mode: Mode;
   /** "sample" orders are generated; "demo" orders were placed in the demo on this browser. */
-  source: "sample" | "demo";
+  source: "sample" | "demo" | "live";
+  /** Order status in the sourcing database (placed, priced, paid, ordering, ordered, failed, cancelled); live orders only. */
+  status?: string;
+  /** Sourcing run the order was built from; live orders only. */
+  runId?: string;
   lines: OrderLine[];
 }
 
