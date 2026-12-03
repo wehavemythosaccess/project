@@ -50,12 +50,17 @@ import IngestOffersReducer from "./ingest_offers_reducer";
 import IngestPrelimReducer from "./ingest_prelim_reducer";
 import IngestSeedReducer from "./ingest_seed_reducer";
 import IngestVerdictsReducer from "./ingest_verdicts_reducer";
+import MarkCreemEventHandledReducer from "./mark_creem_event_handled_reducer";
+import PlaceOrderReducer from "./place_order_reducer";
 import RebuildDocReducer from "./rebuild_doc_reducer";
 import ReportStatusReducer from "./report_status_reducer";
 import RequestRiskAnalysisReducer from "./request_risk_analysis_reducer";
 import RequestRunReducer from "./request_run_reducer";
 import RescueLinesReducer from "./rescue_lines_reducer";
 import SetFindingStatusReducer from "./set_finding_status_reducer";
+import SetOrderLinesStatusReducer from "./set_order_lines_status_reducer";
+import SetOrderPricedReducer from "./set_order_priced_reducer";
+import SetOrderStatusReducer from "./set_order_status_reducer";
 import SetSettingsReducer from "./set_settings_reducer";
 import UnrescueLineReducer from "./unrescue_line_reducer";
 import UploadBomCsvReducer from "./upload_bom_csv_reducer";
@@ -65,12 +70,15 @@ import UploadBomCsvReducer from "./upload_bom_csv_reducer";
 // Import all table schema definitions
 import AlternativeRow from "./alternative_table";
 import BomLineRow from "./bom_line_table";
+import CreemEventQueueRow from "./creem_event_queue_table";
 import IntegrationStatusRow from "./integration_status_table";
 import LineStageRow from "./line_stage_table";
 import OfferRow from "./offer_table";
 import OfferCheckRow from "./offer_check_table";
 import OpsSettingsRow from "./ops_settings_table";
 import PrelimRow from "./prelim_table";
+import PurchaseOrderRow from "./purchase_order_table";
+import PurchaseOrderLineRow from "./purchase_order_line_table";
 import QueryRow from "./query_table";
 import RescueRow from "./rescue_table";
 import RiskAnalysisRow from "./risk_analysis_table";
@@ -206,6 +214,31 @@ const tablesSchema = __schema({
       { name: 'prelim_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, PrelimRow),
+  purchaseOrder: __table({
+    name: 'purchase_order',
+    indexes: [
+      { accessor: 'id', name: 'purchase_order_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+    ],
+    constraints: [
+      { name: 'purchase_order_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, PurchaseOrderRow),
+  purchaseOrderLine: __table({
+    name: 'purchase_order_line',
+    indexes: [
+      { accessor: 'key', name: 'purchase_order_line_key_idx_btree', algorithm: 'btree', columns: [
+        'key',
+      ] },
+      { accessor: 'orderId', name: 'purchase_order_line_order_id_idx_btree', algorithm: 'btree', columns: [
+        'orderId',
+      ] },
+    ],
+    constraints: [
+      { name: 'purchase_order_line_key_key', constraint: 'unique', columns: ['key'] },
+    ],
+  }, PurchaseOrderLineRow),
   query: __table({
     name: 'query',
     indexes: [
@@ -336,6 +369,13 @@ const tablesSchema = __schema({
       { name: 'verdict_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, VerdictRow),
+  creemEventQueue: __table({
+    name: 'creem_event_queue',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, CreemEventQueueRow),
 });
 
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
@@ -356,12 +396,17 @@ const reducersSchema = __reducers(
   __reducerSchema("ingest_prelim", IngestPrelimReducer),
   __reducerSchema("ingest_seed", IngestSeedReducer),
   __reducerSchema("ingest_verdicts", IngestVerdictsReducer),
+  __reducerSchema("mark_creem_event_handled", MarkCreemEventHandledReducer),
+  __reducerSchema("place_order", PlaceOrderReducer),
   __reducerSchema("rebuild_doc", RebuildDocReducer),
   __reducerSchema("report_status", ReportStatusReducer),
   __reducerSchema("request_risk_analysis", RequestRiskAnalysisReducer),
   __reducerSchema("request_run", RequestRunReducer),
   __reducerSchema("rescue_lines", RescueLinesReducer),
   __reducerSchema("set_finding_status", SetFindingStatusReducer),
+  __reducerSchema("set_order_lines_status", SetOrderLinesStatusReducer),
+  __reducerSchema("set_order_priced", SetOrderPricedReducer),
+  __reducerSchema("set_order_status", SetOrderStatusReducer),
   __reducerSchema("set_settings", SetSettingsReducer),
   __reducerSchema("unrescue_line", UnrescueLineReducer),
   __reducerSchema("upload_bom_csv", UploadBomCsvReducer),
@@ -371,22 +416,58 @@ const reducersSchema = __reducers(
 const proceduresSchema = __procedures(
 );
 
+type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "tables"> & {
+  tables: typeof tablesSchema.schemaType.tables & {
+    /** @deprecated Use `creemEventQueue` instead. This alias will be removed in the next major version. */
+    readonly "creem_event_queue": Omit<typeof tablesSchema.schemaType.tables["creemEventQueue"], "accessorName"> & { readonly accessorName: "creem_event_queue" };
+  };
+};
+
 /** The remote SpacetimeDB module schema, both runtime and type information. */
 const REMOTE_MODULE = {
   versionInfo: {
     cliVersion: "2.17.0" as const,
   },
-  tables: tablesSchema.schemaType.tables,
+  tables: tablesSchema.schemaType.tables as __SchemaWithTableAccessorAliases["tables"],
   reducers: reducersSchema.reducersType.reducers,
   ...proceduresSchema,
 } satisfies __RemoteModule<
-  typeof tablesSchema.schemaType,
+  __SchemaWithTableAccessorAliases,
   typeof reducersSchema.reducersType,
   typeof proceduresSchema
 >;
 
+const tableAccessorAliases = {
+  "creem_event_queue": "creemEventQueue",
+} as const;
+
+function __withTableAccessorAliases<T extends object>(target: T, freeze = false): T {
+  const out = Object.create(Object.getPrototypeOf(target)) as T & Record<string, unknown>;
+  Object.defineProperties(out, Object.getOwnPropertyDescriptors(target));
+  for (const [deprecatedAccessor, targetAccessor] of Object.entries(tableAccessorAliases)) {
+    if (deprecatedAccessor in out) {
+      continue;
+    }
+    Object.defineProperty(out, deprecatedAccessor, {
+      enumerable: true,
+      configurable: false,
+      get: () => out[targetAccessor],
+    });
+  }
+  return freeze ? Object.freeze(out) : out;
+}
+
+export type DbView = __DbConnectionImpl<typeof REMOTE_MODULE>["db"];
+
+type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
+export type Tables = __TablesBase & {
+  /** @deprecated Use `creemEventQueue` instead. This alias will be removed in the next major version. */
+  readonly "creem_event_queue": __TablesBase["creemEventQueue"];
+};
+
 /** The tables available in this remote SpacetimeDB module. Each table reference doubles as a query builder. */
-export const tables: __QueryBuilder<typeof tablesSchema.schemaType> = __makeQueryBuilder(tablesSchema.schemaType);
+const tablesBase: __TablesBase = __makeQueryBuilder(tablesSchema.schemaType);
+export const tables: Tables = __withTableAccessorAliases(tablesBase, true) as Tables;
 
 /** The reducers available in this remote SpacetimeDB module. */
 export const reducers = __convertToAccessorMap(reducersSchema.reducersType.reducers);
@@ -413,6 +494,11 @@ export class DbConnectionBuilder extends __DbConnectionBuilder<DbConnection> {}
 
 /** The typed database connection to manage connections to the remote SpacetimeDB instance. This class has type information specific to the generated module. */
 export class DbConnection extends __DbConnectionImpl<typeof REMOTE_MODULE> {
+  constructor(config: __DbConnectionConfig<typeof REMOTE_MODULE>) {
+    super(config);
+    this.db = __withTableAccessorAliases(this.db);
+  }
+
   /** Creates a new {@link DbConnectionBuilder} to configure and connect to the remote SpacetimeDB instance. */
   static builder = (): DbConnectionBuilder => {
     return new DbConnectionBuilder(REMOTE_MODULE, (config: __DbConnectionConfig<typeof REMOTE_MODULE>) => new DbConnection(config));
