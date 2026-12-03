@@ -1,4 +1,4 @@
-import type { BomLine, LineProgress, Mode, Offer, RunProgress, StageActivity } from "../types";
+import type { Alternative, BomLine, LineProgress, Mode, Offer, RunProgress, StageActivity } from "../types";
 
 // Adapter between the demo and the sourcing backend's run document
 // (sourcer-backend/schema/sourcing-run.schema.json, contract in sourcer-backend/CONTRACT.md).
@@ -34,7 +34,17 @@ export interface RunLine {
   identity?: RunIdentity | null;
   /** Stage -> status of its rows for this line ("paging", "done", "stale"). */
   progress?: Record<string, string> | null;
-  alternatives?: unknown[] | null;
+  alternatives?: RunAlternative[] | null;
+}
+
+export interface RunAlternative {
+  mpn: string;
+  manufacturer?: string | null;
+  drop_in: string;
+  package?: string | null;
+  differences?: string | null;
+  compatibility?: string | null;
+  offers?: RunOffer[] | null;
 }
 
 export interface RunOffer {
@@ -154,8 +164,20 @@ const OUTLIER = 3;
 const STATUSES = new Set<RunProgress["status"]>(["queued", "running", "complete", "partial", "failed", "cancelled"]);
 const text = (v: string | null | undefined) => (v && v.trim() ? v.trim() : undefined);
 
+/** The cheapest priced offer of an alternative that has the needed quantity in stock, in EUR. */
+function altPrice(alt: RunAlternative, needQty: number, rates: Rates): Alternative["price"] {
+  let best: NonNullable<Alternative["price"]> | undefined;
+  for (const o of alt.offers ?? []) {
+    const rate = o.currency === "EUR" ? 1 : rates[o.currency];
+    if (o.unit_price_at_need == null || !rate || (o.stock != null && o.stock < needQty)) continue;
+    const unitPrice = o.unit_price_at_need * rate;
+    if (!best || unitPrice < best.unitPrice) best = { supplier: o.seller, unitPrice, url: o.links?.source_url ?? undefined };
+  }
+  return best;
+}
+
 /** Where one document line stands, given the run status. Missing line: not yet in the run. */
-export function lineProgress(found: RunLine | undefined, runStatus: string): LineProgress {
+export function lineProgress(found: RunLine | undefined, runStatus: string, rates: Rates = {}): LineProgress {
   const terminal = TERMINAL.has(runStatus);
   const id = found?.identity ?? null;
   const offers = found?.offers ?? [];
@@ -186,6 +208,17 @@ export function lineProgress(found: RunLine | undefined, runStatus: string): Lin
     verdict,
     best: text(found?.verdict?.best?.seller),
     nAlternatives,
+    alternatives: found?.alternatives?.length
+      ? found.alternatives.map((a) => ({
+          mpn: a.mpn,
+          manufacturer: text(a.manufacturer),
+          dropIn: a.drop_in,
+          package: text(a.package),
+          differences: text(a.differences),
+          compatibility: text(a.compatibility),
+          price: altPrice(a, found.need_qty, rates),
+        }))
+      : undefined,
   };
 }
 
@@ -274,13 +307,13 @@ export function activityOf(queries: QueryRow[]): { activity: StageActivity[]; cu
 export function runProgressOf(
   doc: RunDoc | null,
   lines: BomLine[],
-  base: { runId?: string; queries?: QueryRow[]; startedAt: number; queueAhead?: number; status?: RunProgress["status"] },
+  base: { runId?: string; rates?: Rates; queries?: QueryRow[]; startedAt: number; queueAhead?: number; status?: RunProgress["status"] },
 ): RunProgress {
   const raw = doc?.run.status ?? "queued";
   const status = base.status ?? (STATUSES.has(raw as RunProgress["status"]) ? (raw as RunProgress["status"]) : "running");
   const act = activityOf(base.queries ?? []);
   const out: Record<string, LineProgress> = {};
-  for (const line of lines) out[line.id] = lineProgress(doc ? docLineFor(doc, line) : undefined, doc ? raw : "queued");
+  for (const line of lines) out[line.id] = lineProgress(doc ? docLineFor(doc, line) : undefined, doc ? raw : "queued", base.rates);
   return {
     runId: base.runId ?? doc?.run.run_id,
     status,

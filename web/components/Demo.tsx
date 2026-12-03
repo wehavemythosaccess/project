@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { PHASES, phaseOf } from "@/lib/sourcer/doc";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { readUpload, parsePlacements, toBom } from "@/lib/board";
 import { saveOrder } from "@/lib/orders";
 import { cancelRun, placeOrder, setOrderStatus } from "@/lib/sourcer/orders";
@@ -20,6 +20,7 @@ import {
 import { useAccountSync } from "./useAccountSync";
 import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
 import type { BomLine, LineProgress, Mode, Offer, Placement, RunProgress, SourcedItem } from "@/lib/types";
+import AlternativesRow, { isObsolete } from "./Alternatives";
 import BoardLoader from "./BoardLoader";
 import type { BoardArt, PartState } from "./BoardView";
 import CreemPanel, { PromoField, type Receipt } from "./CreemPanel";
@@ -133,6 +134,9 @@ export default function Demo({ live = false }: { live?: boolean }) {
   const [rescued, setRescued] = useState<string[]>([]);
   const [payment, setPayment] = useState<Payment>("none");
   const [hover, setHover] = useState<string | null>(null);
+  // Lines whose replacement suggestions are all shown, not only the first few. Kept here because
+  // a row remounts whenever its line makes progress.
+  const [altsOpen, setAltsOpen] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [today, setToday] = useState(0);
@@ -1064,6 +1068,20 @@ export default function Demo({ live = false }: { live?: boolean }) {
                   const wasRescued = rescued.includes(line.id);
                   const waiting = runActive && !(lp && FINAL_PHASES.has(lp.phase));
                   const identity = live && lp && (lp.manufacturer || lp.orderableMpn) ? lp : undefined;
+                  // An obsolete part is marked, and a row of replacement suggestions follows it.
+                  const obsolete = live && isObsolete(lp?.lifecycle);
+                  const altRow = obsolete && (
+                    <AlternativesRow
+                      part={lp?.orderableMpn ?? line.val}
+                      alternatives={lp?.alternatives}
+                      searching={runActive && lp?.phase !== "done"}
+                      colSpan={phase === "ordered" ? 10 : 9}
+                      all={Boolean(altsOpen[line.id])}
+                      onToggle={() => setAltsOpen((prev) => ({ ...prev, [line.id]: !prev[line.id] }))}
+                      onEnter={() => setHover(line.id)}
+                      onLeave={() => setHover(null)}
+                    />
+                  );
                   const part = (
                     <td>
                       {line.val}
@@ -1073,7 +1091,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
                             .filter(Boolean)
                             .join(" · ")}
                           {identity.lifecycle && (
-                            <span className={`lc lc-${identity.lifecycle.toLowerCase()}`}>{identity.lifecycle}</span>
+                            <span className={`lc lc-${identity.lifecycle.toLowerCase()}`}>{identity.lifecycle.replace(/_/g, " ")}</span>
                           )}
                           {identity.datasheetUrl && (
                             <a href={identity.datasheetUrl} target="_blank" rel="noreferrer">
@@ -1093,9 +1111,9 @@ export default function Demo({ live = false }: { live?: boolean }) {
                   );
                   if (!offer) {
                     return (
+                      <Fragment key={`${line.id}:${lp?.phase}:${identity ? 1 : 0}:${lp?.nAlternatives}`}>
                       <tr
-                        key={`${line.id}:${lp?.phase}:${identity ? 1 : 0}`}
-                        className="pending"
+                        className={["pending", obsolete && "obsolete"].filter(Boolean).join(" ")}
                         onMouseEnter={() => setHover(line.id)}
                         onMouseLeave={() => setHover(null)}
                       >
@@ -1113,13 +1131,15 @@ export default function Demo({ live = false }: { live?: boolean }) {
                         ))}
                         {phase === "ordered" && <td className="dim">Not ordered</td>}
                       </tr>
+                      {altRow}
+                      </Fragment>
                     );
                   }
                   const prelim = live && item?.provisional && phase !== "ordered";
                   return (
+                    <Fragment key={live ? `${line.id}:${lp?.phase}:${lp?.nOffers}:${item?.provisional ? 1 : 0}:${identity ? 1 : 0}:${lp?.nAlternatives}` : line.id}>
                     <tr
-                      key={live ? `${line.id}:${lp?.phase}:${lp?.nOffers}:${item?.provisional ? 1 : 0}:${identity ? 1 : 0}` : line.id}
-                      className={[late && "late", prelim && "prelim"].filter(Boolean).join(" ") || undefined}
+                      className={[late && "late", prelim && "prelim", obsolete && "obsolete"].filter(Boolean).join(" ") || undefined}
                       onMouseEnter={() => setHover(line.id)}
                       onMouseLeave={() => setHover(null)}
                     >
@@ -1177,6 +1197,8 @@ export default function Demo({ live = false }: { live?: boolean }) {
                         </td>
                       )}
                     </tr>
+                    {altRow}
+                    </Fragment>
                   );
                 })}
               </tbody>

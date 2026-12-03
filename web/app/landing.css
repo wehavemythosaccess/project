@@ -2168,7 +2168,8 @@
   letter-spacing: 0.03em;
 }
 
-.pro .demo .lc-nrnd {
+.pro .demo .lc-nrnd,
+.pro .demo .lc-last_time_buy {
   background: #fff4d6;
   color: #8a6200;
 }
