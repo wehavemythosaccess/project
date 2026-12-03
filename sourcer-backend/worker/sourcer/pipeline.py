@@ -1,16 +1,17 @@
 """Chain of SQL stages for one shard of a run, and the fan-out of a run into shards (one thread each)."""
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 import time
 from typing import NamedTuple
 
 from .config import Config
-from .keenable import KeenableError
+from .keenable import KeenableError, side_sets_from_notes
 from .mappers import map_rows
 from .pool import KeyPool
-from .stages import STAGES, render, seed_values
+from .stages import STAGES, render, seed_values, template_exists
 from .stdb import RunWriter, Stdb
 
 log = logging.getLogger("sourcer.pipeline")
@@ -20,7 +21,6 @@ RETRY_PAUSE_S = 5.0             # pause before retrying after a rate-limit refus
 SECOND_PASS_BATCH = 1000        # batch number offset of the second S4 (keeps its query key unique)
 STOPPED = "worker stopped"
 BROKER_VERDICTS = {"UNAVAILABLE", "NO_PRICE", "NO_DATA"}
-OFFER_NORM_STAGES = {"S3", "S3B", "S6"}      # s3_offers_norm.sql, takes {{param:build_qty}}
 
 
 class StageFailed(Exception):
@@ -32,6 +32,7 @@ class Outcome(NamedTuple):
     total_rows: int | None
     rows: list[dict] | None     # only filled for collect queries
     degraded: bool
+    side_sets: tuple[str, ...] = ()   # result sets the server stored besides this one (S5P: the search pages)
 
 
 # ---------------------------------------------------------------- shards
@@ -46,9 +47,10 @@ def shard_label(i: int) -> str:
     return out
 
 
-def make_shards(lines: list[dict], labels: list[str]) -> list[dict]:
-    """Round-robin split into one shard per key label (fewer shards when there are fewer lines than keys)."""
-    n = min(len(labels), len(lines))
+def make_shards(lines: list[dict], labels: list[str], max_shards: int = 0) -> list[dict]:
+    """Round-robin split into one shard per key label (fewer shards when there are fewer lines than keys,
+    at most `max_shards` when that is set)."""
+    n = min(len(labels), len(lines), max_shards or len(labels))
     return [{"label": shard_label(i), "key_label": labels[i], "line_ids": [x["line_id"] for x in lines[i::n]]}
             for i in range(n)]
 
@@ -81,7 +83,7 @@ def run(run_id: str, lines: list[dict], pool: KeyPool, stdb: Stdb, cfg: Config,
         stop: threading.Event | None = None) -> list[str]:
     """Run all shards in threads and wait. Returns the labels of the shards that failed."""
     stop = stop or threading.Event()
-    shards = make_shards(lines, pool.labels)
+    shards = make_shards(lines, pool.labels, cfg.max_shards)
     by_id = {x["line_id"]: x for x in lines}
     failed: list[str] = []
 
@@ -135,10 +137,12 @@ class _Shard:
         self.line_ids = [x["line_id"] for x in lines]
         self.ids: dict[str, str] = {"anchor": cfg.anchor_result_set}    # logical name -> result set id
         self._writers: dict[str, RunWriter] = {}
+        self._prior: list[dict] = []          # query rows of an earlier attempt at this shard (resume)
 
     # -- the chain
     def chain(self) -> None:
         ids = self.ids
+        self.load_prior()
         self.stage("S0", "seed", batch=0)
         self.stage("T0", "transit", batch=0)
         seed_all = ids["seed"]
@@ -165,8 +169,7 @@ class _Shard:
             # broker branch: lines with no usable standard answer
             rows = self.query("XV", "verdict_rows", f"SELECT line_id, verdict FROM {ids['verdict']}",
                               collect=True, **kw)
-            if any(r.get("verdict") in BROKER_VERDICTS for r in rows):
-                self.stage("S3BR", "broker_raw", **kw)
+            if any(r.get("verdict") in BROKER_VERDICTS for r in rows) and self.stage("S3BR", "broker_raw", **kw):
                 self.stage("S3B", "offers_b", over={"offers_raw": ids["broker_raw"]}, **kw)
                 ids["offers_s3"], ids["offers_s3b"] = ids["offers"], ids["offers_b"]
                 ids["offers"] = batch_offers = self.merge([ids["offers_s3"], ids["offers_s3b"]], "XM",
@@ -182,7 +185,10 @@ class _Shard:
                            collect=True, **kw)
             if not n or not int(n[0].get("n") or 0):
                 continue
-            self.stage("S5P", "alt_pages", **kw)
+            pages = self.stage("S5P", "alt_pages_found", **kw)
+            if not pages.side_sets:
+                raise StageFailed("S5P: the server named no result set with the stored search pages in its notes")
+            ids["alt_pages"] = pages.side_sets[0]       # S5X reads the stored pages, not S5P's own rows
             self.stage("S5X", "alt_extract", **kw)
             alts = self.stage("S5", "alternatives", **kw)
             if alts.total_rows == 0:
@@ -200,20 +206,22 @@ class _Shard:
         ids["verdict"] = self.merge(verdict_sets, "XMV", "verdict_all", batch=0, line_ids=self.line_ids)
         picks = self.query("XP", "picks", PICKS_SQL.format(offers=ids["offers"], verdict=ids["verdict"]),
                            batch=0, line_ids=self.line_ids, rows_out=True)
-        if picks.total_rows != 0:
+        if picks.total_rows != 0 and self.stage("S8R", "refresh_raw", batch=0):
             self.stage("S8", "checks", batch=0)
 
     # -- stage helpers
     def stage(self, name: str, out: str, *, batch: int, line_ids: list[int] | None = None,
-              over: dict[str, str] | None = None) -> Outcome:
-        """Render a stage from the ids so far (plus overrides), execute it, store its result set id as `out`."""
+              over: dict[str, str] | None = None) -> Outcome | None:
+        """Render a stage from the ids so far (plus overrides), execute it, store its result set id as `out`.
+        Returns None, with a warning, when the stage's template file does not exist (the stage is skipped)."""
         st = STAGES[name]
+        if not template_exists(name):
+            log.warning("run=%s shard=%s stage=%s skipped: template %s does not exist", self.run_id, self.label,
+                        name, st.template)
+            return None
+        params = {"build_qty": self.cfg.build_qty}
         if name == "S0":
-            params = {"values": seed_values(self.lines)}
-        elif name in OFFER_NORM_STAGES:
-            params = {"build_qty": self.cfg.build_qty}
-        else:
-            params = None
+            params["values"] = seed_values(self.lines)
         sql = render(name, {**self.ids, **(over or {})}, params)
         res = self.execute(name, sql, batch=batch, line_ids=line_ids or self.line_ids, tag=out,
                            mode="ingest" if st.ingest else "done", order_by=st.order_by)
@@ -239,6 +247,30 @@ class _Shard:
         sql = " UNION ALL BY NAME ".join(f"SELECT * FROM {i}" for i in unique)
         return self.query(name, out, sql, batch=batch, line_ids=line_ids)
 
+    # -- resume: a query that finished earlier in this run with the same SQL is not run (and paid) again
+    def load_prior(self) -> None:
+        try:
+            self._prior = self.stdb.sql("SELECT * FROM query WHERE run_id = '%s' AND shard_label = '%s'"
+                                        % (self.run_id.replace("'", "''"), self.label.replace("'", "''")))
+        except Exception as e:                    # noqa: BLE001 - resuming is an optimisation
+            log.warning("run=%s shard=%s could not read earlier queries: %s", self.run_id, self.label, e)
+        if self._prior:
+            log.info("run=%s shard=%s resuming: %d earlier queries found", self.run_id, self.label,
+                     len(self._prior))
+
+    def _reusable(self, stage: str, batch: int, sql: str) -> dict | None:
+        sha = hashlib.sha256(sql.encode()).hexdigest()[:16]
+        for q in self._prior:
+            if (q["stage"] == stage and q["batch"] == batch and q["sql_sha"] == sha and q["status"] == "done"
+                    and q.get("result_set_id")):
+                return q
+        return None
+
+    def _first_attempt(self, stage: str, batch: int) -> int:
+        """Attempt numbers continue after those of an earlier attempt, so that a query key is never reused."""
+        used = [q["attempt"] for q in self._prior if q["stage"] == stage and q["batch"] == batch]
+        return max(used, default=0) + 1
+
     # -- execution of one query with retries
     def _writer(self, label: str) -> RunWriter:
         if label not in self._writers:
@@ -254,7 +286,15 @@ class _Shard:
         """mode: 'ingest' (rows go to the database), 'done' (intermediate), 'collect' (rows read back)."""
         label = self.key_label
         timeouts = 0
-        for attempt in range(1, self.cfg.max_attempts + 1):
+        if mode != "collect":
+            old = self._reusable(stage, batch, sql)
+            if old:
+                log.info("run=%s shard=%s stage=%s reused result_set=%s of %s", self.run_id, self.label, stage,
+                         old["result_set_id"], old["query_key"])
+                return Outcome(old["result_set_id"], old.get("total_rows"), None, False,
+                               tuple(side_sets_from_notes(old.get("notes") or [], old["result_set_id"])))
+        first = self._first_attempt(stage, batch)
+        for attempt in range(first, first + self.cfg.max_attempts):
             if self.stop.is_set():
                 raise StageFailed(STOPPED)
             writer = self._writer(label)
@@ -270,7 +310,7 @@ class _Shard:
                 timed_out = e.status is None
                 if timed_out:
                     timeouts += 1           # the abandoned query may have been charged: retry only once
-                if not e.retryable or attempt >= self.cfg.max_attempts or (timed_out and timeouts > 1):
+                if not e.retryable or attempt >= first + self.cfg.max_attempts - 1 or (timed_out and timeouts > 1):
                     raise StageFailed(f"{stage} failed: {message}") from e
                 if rate_limited:
                     other = self._next_label(label)
@@ -312,15 +352,17 @@ class _Shard:
                 total = res.total_rows if res.total_rows is not None else (len(res.rows) if complete else None)
                 writer.done(qk, res.result_set_id, total, res.duration_ms, res.notes, COST_USD)
         total = res.total_rows if res.total_rows is not None else (len(rows) if rows is not None else None)
-        return Outcome(res.result_set_id, total, rows, res.degraded)
+        return Outcome(res.result_set_id, total, rows, res.degraded, tuple(res.side_result_sets))
 
     def _ingest(self, writer, qk, client, stage, res, order_by) -> None:
+        complete = res.rows is not None and not res.preview_only    # else the stage query and every page cost
+
         def send(page_no, offset, rows, page_rs, is_last):
             writer.page(qk, stage, map_rows(stage, rows), page_no=page_no, offset=offset, is_last=is_last,
                         total_rows=res.total_rows, result_set_id=res.result_set_id,
                         page_result_set_id=page_rs, preview_only=res.preview_only,
                         notes=res.notes if page_no == 0 else [], duration_ms=res.duration_ms if page_no == 0 else None,
-                        cost_usd=COST_USD if page_no == 0 else 0.0)
+                        cost_usd=COST_USD * (2 if page_no == 0 and not complete else 1))
 
         if res.rows is not None and not res.preview_only:
             send(0, 0, res.rows, "", True)

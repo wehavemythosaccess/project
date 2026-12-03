@@ -75,6 +75,16 @@ def is_rate_limited(msg: Any) -> bool:
     return bool(result.get("isError")) and "reached the rate limit" in _error_text(msg).lower()
 
 
+def side_sets_from_notes(notes: list[str], own: str = "") -> list[str]:
+    """Result set ids named in server notes ("... saved as result set rXXXX"), other than `own`."""
+    out: list[str] = []
+    for t in notes:
+        for m in _RS_ID.findall(t):
+            if m != own and m not in out:
+                out.append(m)
+    return out
+
+
 def parse_response(msg: dict, duration_ms: int = 0) -> SelectResult:
     """Turn a tools/call JSON-RPC response into a SelectResult; raise KeenableError on failure."""
     if not isinstance(msg, dict) or "raw" in msg and "result" not in msg and "error" not in msg:
@@ -87,11 +97,7 @@ def parse_response(msg: dict, duration_ms: int = 0) -> SelectResult:
         raise KeenableError("Keenable response has no result set", retryable=False)
     rsid = meta["result_set_id"]
     notes = [n.get("text", "") if isinstance(n, dict) else str(n) for n in meta.get("notes") or []]
-    side: list[str] = []
-    for t in notes:
-        for m in _RS_ID.findall(t):
-            if m != rsid and m not in side:
-                side.append(m)
+    side = side_sets_from_notes(notes, rsid)
     skipped, degraded = 0, False
     for t in notes:
         for m in _DEGRADED.finditer(t):

@@ -46,6 +46,7 @@ class Config:
     poll_interval: float = 3.0      # seconds between polls of the run queue
     worker_id: str = ""
     max_concurrent_runs: int = 1
+    max_shards: int = 0             # 0: one shard per key; otherwise at most this many shards
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -61,4 +62,5 @@ class Config:
             poll_interval=_float("SOURCER_POLL_INTERVAL_S", 3.0),
             worker_id=os.environ.get("SOURCER_WORKER_ID", "").strip() or f"{socket.gethostname()}-{os.getpid()}",
             max_concurrent_runs=_int("SOURCER_MAX_CONCURRENT_RUNS", 1),
+            max_shards=_int("SOURCER_MAX_SHARDS", 0, minimum=0),
         )

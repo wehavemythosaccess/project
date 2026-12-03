@@ -62,7 +62,7 @@ def _try_start(queue: RunQueue, item: dict, pool: KeyPool, stdb: Stdb, cfg: Conf
         if not lines:
             log.warning("run %s is queued but has no lines, skipped", run_id)
             return
-        shards = pipeline.make_shards(lines, pool.labels)
+        shards = pipeline.make_shards(lines, pool.labels, cfg.max_shards)
         if not queue.claim(run_id, cfg.worker_id, shards):
             return                                       # another worker was faster
     except Exception as e:                               # noqa: BLE001

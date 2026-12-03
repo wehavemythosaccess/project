@@ -49,7 +49,8 @@ STAGES: dict[str, Stage] = {
         _s("S6R", "s3_offers_raw.sql", ["candidates"]),
         _s("S6", "s3_offers_norm.sql", ["offers_raw", "candidates", "transit"], "offer", _OFFER_ORDER),
         _s("S6V", "s4_verdict.sql", ["offers", "seed"], "verdict", _VERDICT_ORDER),
-        _s("S8", "s8_refresh.sql", ["picks"], "offer_check", "line_id, search_mpn, url"),
+        _s("S8R", "s8r_refresh_raw.sql", ["picks"]),
+        _s("S8", "s8_refresh.sql", ["picks", "refresh_raw"], "offer_check", "line_id, search_mpn, url"),
         _s("T0", "t0_transit.sql", ["anchor"]),
     )
 }
@@ -61,6 +62,11 @@ def _load(template: str) -> str:
         return path.read_text(encoding="utf-8")
     except FileNotFoundError:
         raise FileNotFoundError(f"SQL template {template} not found at {path}") from None
+
+
+def template_exists(stage: str) -> bool:
+    """True when the stage's template file is present (a stage whose file has not arrived is skipped)."""
+    return (SQL_DIR / STAGES[stage].template).is_file()
 
 
 def _sql_param(value: object) -> str:
