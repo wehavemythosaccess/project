@@ -181,8 +181,17 @@ class RunQueue:
         self.s = stdb
 
     def queued_runs(self):
+        """Queued runs, newest first (a stale queue must not keep a fresh upload waiting)."""
         rows = self.s.sql("SELECT * FROM run WHERE status = 'queued'")
-        return sorted(rows, key=lambda r: str(r.get("created_at", "")))
+        return sorted(rows, key=lambda r: int(r.get("created_at") or 0), reverse=True)
+
+    def status_of(self, run_id):
+        rows = self.s.sql(f"SELECT status FROM run WHERE run_id = {_lit(run_id)}")
+        return rows[0].get("status") if rows else None
+
+    def close(self, run_id, note):
+        """Cancel a queued or running run (module close_run): status cancelled, unfinished shards failed."""
+        self.s.call("close_run", {"run_id": run_id, "note": note})
 
     def running_runs(self):
         """Runs left in status running (by a worker process that has stopped; call at start-up only)."""
