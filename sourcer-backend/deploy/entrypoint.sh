@@ -43,21 +43,23 @@ PY
 fi
 
 # 3. Publish the bundled module. The CLI's owner identity is in $ROOT/config/cli.toml, so it is the
-# same on every start. A publish never deletes data: there is no --delete-data, and "break-clients"
-# is not confirmed, so a change that needs a manual migration (a column type, say) or that drops a
-# table is refused. The database then keeps serving the previously published module with all its
-# rows, the worker stays off (it was built for the new schema) and the container never becomes
-# healthy, so the deploy fails instead of wiping anything.
+# same on every start. SpacetimeDB migrates the schema itself (docs: databases/automatic-migrations):
+# new tables, new columns at the end of a table with a default, changed or removed reducers and
+# removed empty tables all go through. "break-clients" is confirmed because those changes only
+# disconnect clients; it never removes rows (the server refuses to drop a table that has rows).
+# There is no --delete-data, so a change SpacetimeDB cannot migrate (a column changed, removed or
+# added without a default, a non-empty table removed) is refused: the database keeps serving the
+# previous module with all its rows, the worker stays off and the container never becomes healthy.
 if INGEST_IDENTITIES=$(cat "$STATE/worker-identity") st publish "$DB" \
   --server "$STDB_URL" --js-path /app/module/bundle.js \
-  --yes=skip-login,remote,migrate < /dev/null; then
+  --yes=skip-login,remote,migrate,break-clients < /dev/null; then
   log "module published to $DB"
   touch /tmp/ready
   published=1
 else
   published=0
   log "PUBLISH FAILED, DATA KEPT: $DB still runs the previous module and the worker is not started."
-  log "Make the schema change additive, or migrate the database by hand: sourcer-backend/deploy/README.md."
+  log "Change the schema in a form SpacetimeDB can migrate: sourcer-backend/deploy/README.md, \"Schema changes\"."
 fi
 
 # 4. Worker. Without Keenable keys or an anchor result set the database still runs, but runs stay queued.
@@ -69,6 +71,17 @@ elif [ -n "${KEENABLE_API_KEYS:-}${KEENABLE_KEYS_FILE:-}" ] && [ -n "${SOURCER_A
   log "worker started"
 else
   log "WORKER NOT STARTED: set KEENABLE_API_KEYS (or KEENABLE_KEYS_FILE) and SOURCER_ANCHOR_RESULT_SET"
+fi
+
+# 5. Risk worker (dashboard): needs a Verda inference key. Without it analyses stay queued.
+if [ "$published" = 0 ]; then
+  :
+elif [ -n "${VERDA_INFERENCE_API_KEY:-}" ]; then
+  (cd /app/worker && STDB_TOKEN=$(cat "$STATE/worker-token") exec python3 -m sourcer risk) &
+  pids+=($!)
+  log "risk worker started"
+else
+  log "RISK WORKER NOT STARTED: set VERDA_INFERENCE_API_KEY"
 fi
 
 wait -n "${pids[@]}" || true

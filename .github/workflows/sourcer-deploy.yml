@@ -22,9 +22,12 @@ jobs:
       - name: Write runtime env file
         env:
           KEENABLE_API_KEYS: ${{ secrets.KEENABLE_API_KEYS }}
+          VERDA_INFERENCE_API_KEY: ${{ secrets.VERDA_INFERENCE_API_KEY }}
+          VERDA_INFERENCE_MODEL: ${{ vars.VERDA_INFERENCE_MODEL }}
         run: |
           umask 077
-          printf 'KEENABLE_API_KEYS=%s\n' "$KEENABLE_API_KEYS" > /opt/sourcer/sourcer.env.new
+          printf 'KEENABLE_API_KEYS=%s\nVERDA_INFERENCE_API_KEY=%s\nVERDA_INFERENCE_MODEL=%s\n' \
+            "$KEENABLE_API_KEYS" "$VERDA_INFERENCE_API_KEY" "$VERDA_INFERENCE_MODEL" > /opt/sourcer/sourcer.env.new
           mv /opt/sourcer/sourcer.env.new /opt/sourcer/sourcer.env
       - name: Build and start
         working-directory: sourcer-backend/deploy

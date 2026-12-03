@@ -1,5 +1,5 @@
-import { fetchDoc, fetchRates, sourcerConfigured, startRun } from "./sourcer/client";
-import { bomCsv, docLineFor, isFinished, pickLiveLines, plansFor, type Rates, type RunDoc } from "./sourcer/doc";
+import { fetchRates, sourcerConfigured, watchRun } from "./sourcer/client";
+import { bomCsv, docLineFor, isFinished, pickLiveLines, plansFor, type Rates } from "./sourcer/doc";
 import type { BomLine, Mode, Offer, SourcedItem } from "./types";
 
 // The sourcing stream behind the demo. Real offers come from the sourcing backend
@@ -73,17 +73,17 @@ function mockOffers(line: BomLine): Record<Mode, Offer> {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const POLL_MS = 3000;
-const MAX_LIVE_LINES = Number(process.env.NEXT_PUBLIC_SOURCER_MAX_LINES) || 8;
 // A run takes minutes. Past this, lines without a result keep simulated offers.
-const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 600) * 1000;
+// A whole board takes far longer than a few lines; a run that stops changing ends after the idle limit.
+const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 3600) * 1000;
 
 /**
  * Streams sourced items, one per BOM line, in the order they become available.
  *
- * With `NEXT_PUBLIC_SOURCER_URL` set, up to MAX_LIVE_LINES lines go through the real
- * sourcing run and come back with `source: "live"`; every other line, and any line the
- * run cannot price in time, gets simulated offers. Without it everything is simulated.
+ * With `NEXT_PUBLIC_SOURCER_URL` set, every line with a value goes into one real sourcing run,
+ * whose rows arrive over a SpacetimeDB subscription; those lines come back with
+ * `source: "live"`, and again when later offers change their plans. Lines without a value, and
+ * any line the run cannot price in time, get simulated offers. Without it everything is simulated.
  */
 export async function* sourceBom(
   lines: BomLine[],
@@ -91,56 +91,39 @@ export async function* sourceBom(
 ): AsyncGenerator<SourcedItem> {
   const mock = (line: BomLine): SourcedItem => ({ lineId: line.id, offers: mockOffers(line) });
 
-  let live: BomLine[] = [];
-  let runId = "";
-  let rates: Rates = {};
-  if (sourcerConfigured) {
-    try {
-      live = pickLiveLines(lines, MAX_LIVE_LINES);
-      rates = await fetchRates(signal);
-      runId = await startRun("board", bomCsv(live), signal);
-    } catch (error) {
-      if (signal?.aborted) return;
-      console.warn("Sourcing backend unavailable, using simulated offers:", error);
-      live = [];
-    }
-  }
-
+  const live = sourcerConfigured ? pickLiveLines(lines) : [];
   for (const line of lines) {
     if (live.includes(line)) continue;
     await sleep(MOCK_DELAY_MS);
     if (signal?.aborted) return;
     yield mock(line);
   }
+  if (live.length === 0) return;
 
   const pending = new Set(live);
-  const deadline = Date.now() + TIMEOUT_MS;
-  let doc: RunDoc | null = null;
-  while (pending.size > 0 && Date.now() < deadline) {
-    try {
-      doc = await fetchDoc(runId, signal);
-    } catch (error) {
-      if (signal?.aborted) return;
-      console.warn("Sourcing run could not be read, retrying:", error);
-    }
-    if (signal?.aborted) return;
-    if (doc) {
+  const sent = new Map<string, string>(); // line id -> offers last yielded, as JSON
+  try {
+    const rates: Rates = await fetchRates(signal);
+    for await (const { runId, doc } of watchRun("board", bomCsv(live), Date.now() + TIMEOUT_MS, signal)) {
       const finished = isFinished(doc);
-      for (const line of [...pending]) {
+      for (const line of live) {
         const found = docLineFor(doc, line);
         // A verdict other than OK is not final: broker offers and alternatives arrive after it.
         if (!found || !(finished || found.verdict?.verdict === "OK")) continue;
         const offers = plansFor(found, Date.now(), rates);
-        if (!offers) continue;
+        const key = JSON.stringify(offers);
+        if (!offers || sent.get(line.id) === key) continue;
+        sent.set(line.id, key);
         pending.delete(line);
-        yield { lineId: line.id, source: "live", offers };
+        yield { lineId: line.id, source: "live", runId, offers };
       }
-      if (finished) break;
+      if (pending.size === 0) break;
     }
-    await sleep(POLL_MS);
+  } catch (error) {
     if (signal?.aborted) return;
+    console.warn("Sourcing backend unavailable, using simulated offers:", error);
   }
-
+  if (signal?.aborted) return;
   for (const line of pending) yield mock(line);
 }
 

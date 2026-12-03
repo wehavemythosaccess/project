@@ -50,5 +50,7 @@ export interface SourcedItem {
   lineId: string;
   /** "live" when the offers come from a real sourcing run. Absent means simulated. */
   source?: "live" | "simulated";
+  /** Sourcing run the live offers came from. Live items only. */
+  runId?: string;
   offers: Record<Mode, Offer>;
 }

@@ -3,6 +3,8 @@
 import { schema, table, t, SenderError, Router, SyncResponse } from 'spacetimedb/server';
 import { assembleRunDoc } from './assemble';
 import { parseBomCsv, CsvError } from './csv';
+import { opsTables, DEFAULT_SETTINGS, RISK_SCOPES, RISK_SEVERITIES, RISK_CATEGORIES } from './ops_tables';
+import { orderTables, creemEvent, ORDER_MODES, ORDER_FLOW, ORDER_FINAL, ORDER_STATUSES, LINE_STATUSES } from './order_tables';
 
 // ---------------------------------------------------------------- nested types
 const Evidence = t.object('Evidence', { url: t.string(), raw: t.option(t.string()), quote: t.option(t.string()) });
@@ -314,7 +316,7 @@ const runDoc = table(
 );
 
 const spacetimedb = schema(
-  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc },
+  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables },
   { env: { INGEST_IDENTITIES: t.string() } }
 );
 export default spacetimedb;
@@ -447,13 +449,19 @@ function stableHash(s: string): string {
   return h.toString(16).padStart(8, '0');
 }
 
-function requireWriter(ctx: any) {
+function isWriter(ctx: any): boolean {
   const allowed = String(ctx.env.INGEST_IDENTITIES || '')
     .split(',')
     .map((s: string) => s.trim().toLowerCase().replace(/^0x/, ''))
     .filter((s: string) => s.length > 0);
-  const me = ctx.sender.toHexString().toLowerCase().replace(/^0x/, '');
-  if (!allowed.includes(me)) throw new SenderError(`identity ${me.slice(0, 12)}.. may not write`);
+  return allowed.includes(ctx.sender.toHexString().toLowerCase().replace(/^0x/, ''));
+}
+
+function requireWriter(ctx: any) {
+  if (!isWriter(ctx)) {
+    const me = ctx.sender.toHexString().toLowerCase().replace(/^0x/, '');
+    throw new SenderError(`identity ${me.slice(0, 12)}.. may not write`);
+  }
 }
 
 // Labels only: refuse anything that looks like a credential.
@@ -932,4 +940,471 @@ export const getDocLive = spacetimedb.httpHandler((ctx, req) => {
   return body ? json(body) : json('{"error":"unknown run"}', 404);
 });
 
-export const routes = spacetimedb.httpRouter(new Router().get('/doc', getDoc).get('/doc-live', getDocLive));
+// ---------------------------------------------------------------- dashboard (tables in ops_tables.ts)
+const MAX_INPUT_JSON = 60_000; // characters of caller input per analysis
+const MAX_QUEUED_ANALYSES = 20; // callers are anonymous: bound what they can make the worker spend
+const MAX_FINDINGS = 60;
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+const iso = (v: any): string | null => (v === undefined || v === null ? null : typeof v.toISOString === 'function' ? v.toISOString() : String(v));
+
+// The rules of the System page. Anyone may set them (the dashboard has no login in front of this
+// database); values are clamped to the ranges of the page.
+export const set_settings = spacetimedb.reducer(
+  { marginPct: t.f64(), onTimeTarget: t.f64(), minLines: t.u32(), autoRescueDays: t.u32() },
+  (ctx, a) => {
+    for (const v of [a.marginPct, a.onTimeTarget]) if (!Number.isFinite(v)) throw new SenderError('settings must be numbers');
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+    const row = {
+      id: 0,
+      marginPct: clamp(a.marginPct, 0, 50),
+      onTimeTarget: clamp(a.onTimeTarget, 50, 100),
+      minLines: clamp(a.minLines, 1, 100),
+      autoRescueDays: clamp(a.autoRescueDays, 1, 14),
+      updatedAt: ctx.timestamp,
+    };
+    if (ctx.db.opsSettings.id.find(0)) ctx.db.opsSettings.id.update(row);
+    else ctx.db.opsSettings.insert(row);
+  }
+);
+
+// Record that late order lines are reordered by express. Keys are `<orderId>:<lineIndex>`; a key
+// that is already rescued is left as it is.
+export const rescue_lines = spacetimedb.reducer({ keys: t.array(t.string()) }, (ctx, { keys }) => {
+  if (keys.length === 0 || keys.length > 200) throw new SenderError('keys must hold 1..200 entries');
+  const parsed = keys.map((key) => {
+    const m = /^(.{1,120}):(\d{1,6})$/.exec(key);
+    if (!m) throw new SenderError(`bad key ${clip(key, 40)}: expected <orderId>:<lineIndex>`);
+    return { key, orderId: m[1], lineIndex: Number(m[2]) };
+  });
+  for (const r of parsed) if (!ctx.db.rescue.key.find(r.key)) ctx.db.rescue.insert({ ...r, createdAt: ctx.timestamp });
+});
+
+export const unrescue_line = spacetimedb.reducer({ key: t.string() }, (ctx, { key }) => {
+  ctx.db.rescue.key.delete(key);
+});
+
+// Ask the risk worker for an analysis: callable by any identity. `id` is chosen by the caller and
+// identifies the result rows; asking again with an existing id does nothing.
+//   scope run:        subject = run id, inputJson = ''
+//   scope orders:     subject = '', inputJson = {"today": ISO date, "lines": [...]}        (see CONTRACT.md)
+//   scope suppliers:  subject = '', inputJson = {"settings": {...}, "suppliers": [...]}
+export const request_risk_analysis = spacetimedb.reducer(
+  { id: t.string(), scope: t.string(), subject: t.string(), inputJson: t.string() },
+  (ctx, { id, scope, subject, inputJson }) => {
+    if (!/^[\w.:-]{1,160}$/.test(id)) throw new SenderError('id must be 1..160 characters of letters, digits, _ . : -');
+    if (!RISK_SCOPES.includes(scope)) throw new SenderError(`scope must be one of ${RISK_SCOPES.join(', ')}`);
+    if (ctx.db.riskAnalysis.id.find(id)) return;
+    if (scope === 'run') {
+      mustRun(ctx, subject);
+      if (inputJson !== '') throw new SenderError('scope run takes no input_json: the worker reads the run');
+    } else {
+      if (subject !== '') throw new SenderError(`scope ${scope} takes an empty subject`);
+      if (inputJson.length > MAX_INPUT_JSON) throw new SenderError(`input_json is longer than ${MAX_INPUT_JSON} characters`);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(inputJson);
+      } catch {
+        throw new SenderError('input_json is not JSON');
+      }
+      const list = (parsed as any)?.[scope === 'orders' ? 'lines' : 'suppliers'];
+      if (!Array.isArray(list) || list.length === 0)
+        throw new SenderError(`input_json needs a non-empty "${scope === 'orders' ? 'lines' : 'suppliers'}" array`);
+    }
+    let waiting = 0;
+    for (const a of ctx.db.riskAnalysis.iter()) if (a.status === 'queued' || a.status === 'running') waiting++;
+    if (waiting >= MAX_QUEUED_ANALYSES) throw new SenderError('too many analyses are waiting, try again later');
+    ctx.db.riskAnalysis.insert({
+      id, scope, subject, status: 'queued', inputJson, requestedAt: ctx.timestamp, startedAt: undefined, finishedAt: undefined,
+      model: '', summary: '', error: '', nFindings: 0, inputTokens: 0, outputTokens: 0,
+    });
+  }
+);
+
+function mustAnalysis(ctx: any, id: string) {
+  const a = ctx.db.riskAnalysis.id.find(id);
+  if (!a) throw new SenderError(`unknown analysis ${id}`);
+  return a;
+}
+
+// Worker: take a queued analysis. Fails unless it is queued, so two workers cannot both take it.
+// A running analysis can be claimed again once it is older than ten minutes (the worker died).
+export const claim_analysis = spacetimedb.reducer({ id: t.string(), model: t.string() }, (ctx, { id, model }) => {
+  requireWriter(ctx);
+  const a = mustAnalysis(ctx, id);
+  const stale =
+    a.status === 'running' && a.startedAt &&
+    ctx.timestamp.microsSinceUnixEpoch - a.startedAt.microsSinceUnixEpoch > 600_000_000n;
+  if (a.status !== 'queued' && !stale) throw new SenderError(`analysis ${id} is ${a.status}, not queued`);
+  ctx.db.riskAnalysis.id.update({ ...a, status: 'running', model, startedAt: ctx.timestamp, error: '' });
+});
+
+const FindingIn = t.object('FindingIn', {
+  ref: t.string(),
+  title: t.string(),
+  category: t.string(),
+  severity: t.string(),
+  score: t.u32(),
+  headline: t.string(),
+  detail: t.string(),
+  action: t.string(),
+  needsAttention: t.bool(),
+  evidence: t.array(t.string()),
+});
+
+// Worker: store the findings of a running analysis and finish it. The findings of older analyses
+// of the same scope and subject are removed; findings the team dismissed stay dismissed when the
+// new analysis reports the same ref and category again.
+export const ingest_findings = spacetimedb.reducer(
+  { id: t.string(), summary: t.string(), findings: t.array(FindingIn), inputTokens: t.u32(), outputTokens: t.u32() },
+  (ctx, { id, summary, findings, inputTokens, outputTokens }) => {
+    requireWriter(ctx);
+    const a = mustAnalysis(ctx, id);
+    if (a.status !== 'running') throw new SenderError(`analysis ${id} is ${a.status}, not running`);
+    if (findings.length > MAX_FINDINGS) throw new SenderError(`more than ${MAX_FINDINGS} findings`);
+    for (const f of findings) {
+      if (!RISK_SEVERITIES.includes(f.severity)) throw new SenderError(`severity ${clip(f.severity, 20)} is not one of ${RISK_SEVERITIES.join(', ')}`);
+      if (!RISK_CATEGORIES.includes(f.category)) throw new SenderError(`unknown category ${clip(f.category, 40)}`);
+      if (f.score > 100) throw new SenderError('score must be 0..100');
+    }
+    const dismissed = new Set<string>();
+    const old = [...ctx.db.riskFinding.scope.filter(a.scope)].filter((f: any) => f.subject === a.subject);
+    for (const f of old) {
+      if (f.status === 'dismissed') dismissed.add(`${f.ref}|${f.category}`);
+      ctx.db.riskFinding.id.delete(f.id);
+    }
+    const sorted = [...findings].sort((x, y) => y.score - x.score);
+    let rank = 0;
+    sorted.forEach((f, n) => {
+      ctx.db.riskFinding.insert({
+        id: `${id}:${n}`, analysisId: id, scope: a.scope, subject: a.subject,
+        ref: clip(f.ref, 200), title: clip(f.title, 120), category: f.category, severity: f.severity, score: f.score,
+        headline: clip(f.headline, 160), detail: clip(f.detail, 1200), action: clip(f.action, 400),
+        needsAttention: f.needsAttention, rank: f.needsAttention ? ++rank : 0,
+        evidence: f.evidence.slice(0, 8).map((e) => clip(e, 400)),
+        status: dismissed.has(`${f.ref}|${f.category}`) ? 'dismissed' : 'open', createdAt: ctx.timestamp,
+      });
+    });
+    ctx.db.riskAnalysis.id.update({
+      ...a, status: 'done', finishedAt: ctx.timestamp, summary: clip(summary, 600), error: '',
+      nFindings: findings.length, inputTokens, outputTokens, inputJson: '',
+    });
+  }
+);
+
+export const fail_analysis = spacetimedb.reducer({ id: t.string(), error: t.string() }, (ctx, { id, error }) => {
+  requireWriter(ctx);
+  const a = mustAnalysis(ctx, id);
+  if (a.status === 'done') return;
+  ctx.db.riskAnalysis.id.update({ ...a, status: 'failed', finishedAt: ctx.timestamp, error: clip(error, 400), inputJson: '' });
+});
+
+// Take a finding out of the "Needs attention" queue, or put it back.
+export const set_finding_status = spacetimedb.reducer({ id: t.string(), status: t.string() }, (ctx, { id, status }) => {
+  if (status !== 'open' && status !== 'dismissed') throw new SenderError('status must be open or dismissed');
+  const f = ctx.db.riskFinding.id.find(id);
+  if (!f) throw new SenderError(`unknown finding ${clip(id, 60)}`);
+  ctx.db.riskFinding.id.update({ ...f, status });
+});
+
+// Worker: report the state of an integration for the System page.
+export const report_status = spacetimedb.reducer(
+  { name: t.string(), state: t.string(), detail: t.string() },
+  (ctx, { name, state, detail }) => {
+    requireWriter(ctx);
+    if (!/^[a-z0-9_]{1,40}$/.test(name)) throw new SenderError('name must be 1..40 characters of a-z, 0-9, _');
+    if (!['on', 'off', 'error'].includes(state)) throw new SenderError('state must be on, off or error');
+    const row = { name, state, detail: clip(detail, 300), checkedAt: ctx.timestamp };
+    if (ctx.db.integrationStatus.name.find(name)) ctx.db.integrationStatus.name.update(row);
+    else ctx.db.integrationStatus.insert(row);
+  }
+);
+
+// Everything the dashboard needs in one document, for consumers that poll instead of subscribing.
+// Optional `?run=<id>` limits the run findings to that run.
+export const getOps = spacetimedb.httpHandler((ctx, req) => {
+  const runId = runParam(req);
+  const body = ctx.withTx((tx) => {
+    const db: any = tx.db;
+    const s = db.opsSettings.id.find(0);
+    const analyses = [...db.riskAnalysis.iter()]
+      .sort((x: any, y: any) => (x.requestedAt.microsSinceUnixEpoch < y.requestedAt.microsSinceUnixEpoch ? 1 : -1))
+      .slice(0, 50)
+      .map((a: any) => ({
+        id: a.id, scope: a.scope, subject: a.subject, status: a.status, model: a.model, summary: a.summary, error: a.error,
+        n_findings: a.nFindings, input_tokens: a.inputTokens, output_tokens: a.outputTokens,
+        requested_at: iso(a.requestedAt), started_at: iso(a.startedAt), finished_at: iso(a.finishedAt),
+      }));
+    const findings = [...db.riskFinding.iter()]
+      .filter((f: any) => !runId || f.scope !== 'run' || f.subject === runId)
+      .sort((x: any, y: any) => y.score - x.score)
+      .map((f: any) => ({
+        id: f.id, analysis_id: f.analysisId, scope: f.scope, subject: f.subject, ref: f.ref, title: f.title,
+        category: f.category, severity: f.severity, score: f.score, headline: f.headline, detail: f.detail, action: f.action,
+        needs_attention: f.needsAttention, rank: f.rank, evidence: f.evidence, status: f.status, created_at: iso(f.createdAt),
+      }));
+    return JSON.stringify({
+      settings: {
+        margin_pct: s?.marginPct ?? DEFAULT_SETTINGS.marginPct,
+        on_time_target: s?.onTimeTarget ?? DEFAULT_SETTINGS.onTimeTarget,
+        min_lines: s?.minLines ?? DEFAULT_SETTINGS.minLines,
+        auto_rescue_days: s?.autoRescueDays ?? DEFAULT_SETTINGS.autoRescueDays,
+        updated_at: iso(s?.updatedAt),
+      },
+      rescues: [...db.rescue.iter()].map((r: any) => ({ key: r.key, order_id: r.orderId, line_index: r.lineIndex, created_at: iso(r.createdAt) })),
+      needs_attention: findings.filter((f: any) => f.needs_attention && f.status === 'open'),
+      findings,
+      analyses,
+      integrations: [...db.integrationStatus.iter()].map((i: any) => ({ name: i.name, state: i.state, detail: i.detail, checked_at: iso(i.checkedAt) })),
+    });
+  });
+  return json(body);
+});
+
+// ---------------------------------------------------------------- orders (tables in order_tables.ts)
+// place_order, set_order_status and set_order_lines_status are callable by any identity, like the
+// dashboard reducers: the database has no login in front of it. The payment and the supplier
+// order happen on the web server and in the worker; these rows only record them.
+const MAX_ORDER_LINES = 2000;
+const MAX_LINES_JSON = 1_000_000; // characters
+const MAX_CENTS = 100_000_000_000n; // one billion EUR: anything above is a bug in the caller
+const ORDER_ID_RE = /^[\w.:-]{1,80}$/;
+
+function parseJsonArray(text: string, what: string): any[] {
+  if (text.length > MAX_LINES_JSON) throw new SenderError(`${what} is longer than ${MAX_LINES_JSON} characters`);
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    throw new SenderError(`${what} is not JSON`);
+  }
+  if (!Array.isArray(v)) throw new SenderError(`${what} must be a JSON array`);
+  if (v.length > MAX_ORDER_LINES) throw new SenderError(`${what} holds more than ${MAX_ORDER_LINES} lines`);
+  return v;
+}
+
+// A string field of a JSON line: required ones must be non-empty; too long is an error.
+function strField(o: any, name: string, max: number, required: boolean, at: string): string {
+  const v = o?.[name];
+  if (v === undefined || v === null || v === '') {
+    if (required) throw new SenderError(`${at}: ${name} is required`);
+    return '';
+  }
+  if (typeof v !== 'string') throw new SenderError(`${at}: ${name} must be a string`);
+  if (v.length > max) throw new SenderError(`${at}: ${name} is longer than ${max} characters`);
+  return v;
+}
+
+function numField(o: any, name: string, lo: number, hi: number, integer: boolean, at: string): number {
+  const v = o?.[name];
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi || (integer && !Number.isInteger(v)))
+    throw new SenderError(`${at}: ${name} must be ${integer ? 'an integer' : 'a number'} in ${lo}..${hi}`);
+  return v;
+}
+
+function mustOrder(ctx: any, id: string) {
+  const o = ctx.db.purchaseOrder.id.find(id);
+  if (!o) throw new SenderError(`unknown order ${clip(id, 80)}`);
+  return o;
+}
+
+// 'same' for a repeat, true for an allowed move, false otherwise.
+function orderMove(from: string, to: string): boolean | 'same' {
+  if (from === to) return 'same';
+  if (ORDER_FINAL.includes(from)) return false;
+  if (to === 'failed' || to === 'cancelled') return true;
+  const a = ORDER_FLOW.indexOf(from);
+  const b = ORDER_FLOW.indexOf(to);
+  return a >= 0 && b > a;
+}
+
+// Record a new order. A second call with an existing id does nothing, whatever its arguments.
+// lines_json: [{part, mpn?, qty, supplier, supplier_pn?, unit_price_eur, lead_days, source_url?}];
+// the array index is the line index.
+export const place_order = spacetimedb.reducer(
+  { id: t.string(), runId: t.string(), board: t.string(), mode: t.string(), totalCents: t.u64(), linesJson: t.string() },
+  (ctx, { id, runId, board, mode, totalCents, linesJson }) => {
+    if (!ORDER_ID_RE.test(id)) throw new SenderError('id must be 1..80 characters of letters, digits, _ . : -');
+    if (ctx.db.purchaseOrder.id.find(id)) return;
+    if (runId.length > 128) throw new SenderError('run_id is longer than 128 characters');
+    if (!ORDER_MODES.includes(mode)) throw new SenderError(`mode must be one of ${ORDER_MODES.join(', ')}`);
+    if (totalCents > MAX_CENTS) throw new SenderError('total_cents is out of range');
+    const raw = parseJsonArray(linesJson, 'lines_json');
+    if (raw.length === 0) throw new SenderError('lines_json must hold at least one line');
+    const lines = raw.map((l, i) => {
+      const at = `line ${i}`;
+      if (typeof l !== 'object' || l === null || Array.isArray(l)) throw new SenderError(`${at} is not an object`);
+      return {
+        key: `${id}:${i}`, orderId: id, lineIndex: i,
+        part: strField(l, 'part', 200, true, at),
+        mpn: strField(l, 'mpn', 120, false, at),
+        qty: numField(l, 'qty', 1, 10_000_000, true, at),
+        supplier: strField(l, 'supplier', 120, true, at),
+        supplierPn: strField(l, 'supplier_pn', 120, false, at),
+        unitPriceEur: numField(l, 'unit_price_eur', 0, 1_000_000, false, at),
+        leadDays: numField(l, 'lead_days', 0, 3650, true, at),
+        sourceUrl: strField(l, 'source_url', 2000, false, at),
+        status: 'pending', supplierOrderId: '', detail: '',
+      };
+    });
+    ctx.db.purchaseOrder.insert({
+      id, runId, board: clip(board, 200), mode, status: 'placed', totalCents, currency: 'EUR', checkoutId: '', detail: '',
+      placedAt: ctx.timestamp, updatedAt: ctx.timestamp, cartKey: undefined, cartTotalCents: undefined, extraCents: 0n,
+    });
+    for (const l of lines) ctx.db.purchaseOrderLine.insert(l);
+  }
+);
+
+// Move an order forward: placed < priced < paid < ordering < ordered (skipping ahead is allowed),
+// or from any status that is not final to failed or cancelled. Repeating the current status does
+// nothing; any other move fails. Empty checkout_id / detail keep the stored value.
+export const set_order_status = spacetimedb.reducer(
+  { id: t.string(), status: t.string(), checkoutId: t.string(), detail: t.string() },
+  (ctx, { id, status, checkoutId, detail }) => {
+    if (!ORDER_STATUSES.includes(status)) throw new SenderError(`status must be one of ${ORDER_STATUSES.join(', ')}`);
+    if (checkoutId.length > 200) throw new SenderError('checkout_id is longer than 200 characters');
+    const o = mustOrder(ctx, id);
+    const move = orderMove(o.status, status);
+    if (!move) throw new SenderError(`order ${clip(id, 80)} is ${o.status}, cannot become ${status}`);
+    // The same status again changes no status but may add a checkout id or a newer detail.
+    if (move === 'same' && !checkoutId && !detail) return;
+    ctx.db.purchaseOrder.id.update({
+      ...o, status, checkoutId: checkoutId || o.checkoutId, detail: detail ? clip(detail, 1000) : o.detail,
+      updatedAt: ctx.timestamp,
+    });
+  }
+);
+
+// Set the status of order lines by key (`<orderId>:<lineIndex>`). Unknown keys are ignored.
+// Empty supplier_order_id / detail keep the stored value.
+export const set_order_lines_status = spacetimedb.reducer(
+  { keys: t.array(t.string()), status: t.string(), supplierOrderId: t.string(), detail: t.string() },
+  (ctx, { keys, status, supplierOrderId, detail }) => {
+    if (!LINE_STATUSES.includes(status)) throw new SenderError(`status must be one of ${LINE_STATUSES.join(', ')}`);
+    if (keys.length === 0 || keys.length > MAX_ORDER_LINES) throw new SenderError(`keys must hold 1..${MAX_ORDER_LINES} entries`);
+    if (supplierOrderId.length > 200) throw new SenderError('supplier_order_id is longer than 200 characters');
+    const touched = new Set<string>();
+    for (const key of keys) {
+      const l = ctx.db.purchaseOrderLine.key.find(key);
+      if (!l) continue;
+      ctx.db.purchaseOrderLine.key.update({
+        ...l, status, supplierOrderId: supplierOrderId || l.supplierOrderId, detail: detail ? clip(detail, 1000) : l.detail,
+      });
+      touched.add(l.orderId);
+    }
+    for (const oid of touched) {
+      const o = ctx.db.purchaseOrder.id.find(oid);
+      if (o) ctx.db.purchaseOrder.id.update({ ...o, updatedAt: ctx.timestamp });
+    }
+  }
+);
+
+// Worker: the order was priced in a supplier cart. Stores the cart, updates the given lines and
+// moves the order from placed to priced; on a priced order it only updates.
+// lines_json: [{key, supplier_pn, unit_price_eur, status}] with status pending or skipped. Keys of
+// other orders are an error, unknown keys of this order are ignored.
+export const set_order_priced = spacetimedb.reducer(
+  { id: t.string(), cartKey: t.option(t.string()), cartTotalCents: t.option(t.u64()), extraCents: t.u64(), linesJson: t.string() },
+  (ctx, { id, cartKey, cartTotalCents, extraCents, linesJson }) => {
+    requireWriter(ctx);
+    const o = mustOrder(ctx, id);
+    if (o.status !== 'placed' && o.status !== 'priced') throw new SenderError(`order ${clip(id, 80)} is ${o.status}, not placed or priced`);
+    if (cartKey !== undefined && cartKey.length > 200) throw new SenderError('cart_key is longer than 200 characters');
+    if ((cartTotalCents ?? 0n) > MAX_CENTS || extraCents > MAX_CENTS) throw new SenderError('cents are out of range');
+    const updates = parseJsonArray(linesJson, 'lines_json').map((l, i) => {
+      const at = `line ${i}`;
+      const key = strField(l, 'key', 200, true, at);
+      if (!key.startsWith(`${id}:`)) throw new SenderError(`${at}: key ${clip(key, 80)} is not a line of order ${clip(id, 80)}`);
+      const status = strField(l, 'status', 20, true, at);
+      if (status !== 'pending' && status !== 'skipped') throw new SenderError(`${at}: status must be pending or skipped`);
+      return {
+        key, status,
+        supplierPn: strField(l, 'supplier_pn', 120, false, at),
+        unitPriceEur: numField(l, 'unit_price_eur', 0, 1_000_000, false, at),
+      };
+    });
+    for (const u of updates) {
+      const l = ctx.db.purchaseOrderLine.key.find(u.key);
+      if (!l) continue;
+      ctx.db.purchaseOrderLine.key.update({ ...l, status: u.status, supplierPn: u.supplierPn || l.supplierPn, unitPriceEur: u.unitPriceEur });
+    }
+    ctx.db.purchaseOrder.id.update({ ...o, status: 'priced', cartKey, cartTotalCents, extraCents, updatedAt: ctx.timestamp });
+  }
+);
+
+// Worker: a Creem event was processed. A second call does nothing.
+export const mark_creem_event_handled = spacetimedb.reducer({ id: t.string() }, (ctx, { id }) => {
+  requireWriter(ctx);
+  const e = ctx.db.creemEvent.id.find(id);
+  if (!e) throw new SenderError(`unknown creem event ${clip(id, 80)}`);
+  if (!e.handled) ctx.db.creemEvent.id.update({ ...e, handled: true });
+});
+
+// Unhandled Creem events, for the worker identity only (every other identity sees no rows). The
+// worker reads it like a table: `SELECT * FROM creem_event_queue` over /sql, or a subscription.
+export const creem_event_queue = spacetimedb.view(
+  { name: 'creem_event_queue', public: true },
+  t.array(creemEvent.rowType),
+  (ctx) => (isWriter(ctx) ? [...ctx.db.creemEvent.iter()].filter((e) => !e.handled) : [])
+);
+
+// Creem webhook endpoint: stores the delivery as it came and answers 200. The signature is NOT
+// checked here (the secret is only on the worker), so the worker must verify `signature` against
+// `body` before acting on an event. A repeated event id is acknowledged and not stored again.
+const MAX_WEBHOOK_BODY = 65_536; // bytes
+export const creemWebhook = spacetimedb.httpHandler((ctx, req) => {
+  const bytes = req.bytes();
+  if (bytes.length > MAX_WEBHOOK_BODY) return json(`{"error":"body larger than ${MAX_WEBHOOK_BODY} bytes"}`, 413);
+  const body = req.text();
+  let id: unknown;
+  try {
+    id = JSON.parse(body)?.id;
+  } catch {
+    return json('{"error":"body is not JSON"}', 400);
+  }
+  if (typeof id !== 'string' || id.length === 0 || id.length > 200) return json('{"error":"body has no string id"}', 400);
+  const signature = clip(req.headers.get('creem-signature') ?? '', 512);
+  const stored = ctx.withTx((tx) => {
+    if (tx.db.creemEvent.id.find(id as string)) return false;
+    tx.db.creemEvent.insert({ id: id as string, body, signature, receivedAt: tx.timestamp, handled: false });
+    return true;
+  });
+  return json(JSON.stringify({ ok: true, duplicate: !stored }));
+});
+
+// All orders with their lines, newest first (at most 200), or one with `?id=<orderId>`.
+const num = (v: any) => (v === undefined || v === null ? null : Number(v));
+export const getOrders = spacetimedb.httpHandler((ctx, req) => {
+  const m = /[?&]id=([^&]+)/.exec(req.url || req.uri || '');
+  const only = m ? decodeURIComponent(m[1]) : null;
+  const body = ctx.withTx((tx) => {
+    const db: any = tx.db;
+    const picked = only ? [db.purchaseOrder.id.find(only)].filter(Boolean) : [...db.purchaseOrder.iter()];
+    const orders = picked
+      .sort((x: any, y: any) => (x.placedAt.microsSinceUnixEpoch < y.placedAt.microsSinceUnixEpoch ? 1 : -1))
+      .slice(0, 200)
+      .map((o: any) => ({
+        id: o.id, run_id: o.runId, board: o.board, mode: o.mode, status: o.status, total_cents: num(o.totalCents),
+        currency: o.currency, checkout_id: o.checkoutId, detail: o.detail, cart_key: o.cartKey ?? null,
+        cart_total_cents: num(o.cartTotalCents), extra_cents: num(o.extraCents),
+        placed_at: iso(o.placedAt), updated_at: iso(o.updatedAt),
+        lines: [...db.purchaseOrderLine.orderId.filter(o.id)]
+          .sort((a: any, b: any) => a.lineIndex - b.lineIndex)
+          .map((l: any) => ({
+            key: l.key, order_id: l.orderId, line_index: l.lineIndex, part: l.part, mpn: l.mpn, qty: l.qty,
+            supplier: l.supplier, supplier_pn: l.supplierPn, unit_price_eur: l.unitPriceEur, lead_days: l.leadDays,
+            source_url: l.sourceUrl, status: l.status, supplier_order_id: l.supplierOrderId, detail: l.detail,
+          })),
+      }));
+    return JSON.stringify({ orders });
+  });
+  return json(body);
+});
+
+export const routes = spacetimedb.httpRouter(
+  new Router()
+    .get('/doc', getDoc)
+    .get('/doc-live', getDocLive)
+    .get('/ops', getOps)
+    .get('/orders', getOrders)
+    .post('/creem-webhook', creemWebhook)
+);

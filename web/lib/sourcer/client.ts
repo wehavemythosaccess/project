@@ -1,8 +1,8 @@
-import type { Rates, RunDoc } from "./doc";
+import { isFinished, type Rates, type RunDoc } from "./doc";
 
-// HTTP calls to the sourcing backend (SpacetimeDB module `sourcer`). Both endpoints are
-// anonymous. Polling the document route needs no generated bindings; a WebSocket
-// subscription can replace `fetchDoc` later without touching the callers.
+// Connection to the sourcing backend (SpacetimeDB module `sourcer`). A run is started with the
+// `upload_bom_csv` reducer over a WebSocket, and its rows come back over a subscription on the
+// same connection. Bindings and the document assembler are copies, see ./assemble.ts.
 
 const BASE = process.env.NEXT_PUBLIC_SOURCER_URL?.replace(/\/$/, "");
 const DB = process.env.NEXT_PUBLIC_SOURCER_DB || "sourcer";
@@ -10,25 +10,151 @@ const DB = process.env.NEXT_PUBLIC_SOURCER_DB || "sourcer";
 /** False when no backend is configured: the demo then runs on simulated offers. */
 export const sourcerConfigured = Boolean(BASE);
 
-/** Queues a run for the CSV and returns its id. */
-export async function startRun(bomName: string, csv: string, signal?: AbortSignal): Promise<string> {
-  const runId = crypto.randomUUID();
-  const res = await fetch(`${BASE}/v1/database/${DB}/call/upload_bom_csv`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    // One board, and the backend's single EU delivery profile.
-    body: JSON.stringify({ run_id: runId, bom_name: bomName, csv, build_qty: 1, destination: "FI" }),
-    signal,
-  });
-  if (!res.ok) throw new Error(`Sourcing run was not accepted (${res.status})`);
-  return runId;
+// The tables `assembleRunDoc` reads, all filtered by run id.
+const TABLES = [
+  "run",
+  "run_request_line",
+  "shard",
+  "query",
+  "line_stage",
+  "bom_line",
+  "prelim",
+  "offer",
+  "offer_check",
+  "verdict",
+  "alternative",
+];
+// A run in flight during a backend deploy stays `running` forever.
+const IDLE_MS = 5 * 60_000;
+// Rows of one stage arrive in bursts; build the document at most this often.
+const THROTTLE_MS = 500;
+
+interface Watched {
+  onInsert(cb: () => void): void;
+  onUpdate(cb: () => void): void;
+  onDelete(cb: () => void): void;
 }
 
-/** The run document as it stands right now. */
-export async function fetchDoc(runId: string, signal?: AbortSignal): Promise<RunDoc> {
-  const res = await fetch(`${BASE}/v1/database/${DB}/route/doc-live?run=${encodeURIComponent(runId)}`, { signal });
-  if (!res.ok) throw new Error(`Sourcing run could not be read (${res.status})`);
-  return res.json();
+/**
+ * Starts a run for the CSV and yields its document each time its rows change. Ends after the
+ * finished document, after IDLE_MS without a row change, at `deadline` or on abort. Throws when
+ * the connection, the subscription or the run start fails. Always disconnects.
+ */
+export async function* watchRun(
+  bomName: string,
+  csv: string,
+  deadline: number,
+  signal?: AbortSignal,
+): AsyncGenerator<{ runId: string; doc: RunDoc }> {
+  const [{ DbConnection }, { assembleRunDoc }] = await Promise.all([
+    import("./module_bindings"),
+    import("./assemble"),
+  ]);
+  const runId = crypto.randomUUID();
+  let failure: Error | null = null;
+  let changed = false;
+  let lastChange = Date.now();
+  let wake = () => {};
+  const bump = () => {
+    changed = true;
+    lastChange = Date.now();
+    wake();
+  };
+  const fail = (error: Error) => {
+    failure ??= error;
+    wake();
+  };
+  const wait = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  const onAbort = () => wake();
+  signal?.addEventListener("abort", onAbort);
+
+  let connected = false;
+  const conn = DbConnection.builder()
+    .withUri(BASE!.replace(/^http/, "ws"))
+    .withDatabaseName(DB)
+    .onConnect(() => {
+      connected = true;
+      wake();
+    })
+    .onConnectError((_ctx, error) => fail(error))
+    .onDisconnect((_ctx, error) => fail(error ?? new Error("Sourcing connection closed")))
+    .build();
+  try {
+    const step = async (ready: () => boolean, what: string) => {
+      while (!ready() && !failure && !signal?.aborted) {
+        if (Date.now() > deadline) throw new Error(`Sourcing backend timed out (${what})`);
+        await wait(1000);
+      }
+      if (failure) throw failure;
+    };
+    await step(() => connected, "connect");
+    if (signal?.aborted) return;
+
+    const db = conn.db;
+    for (const table of [db.run, db.runRequestLine, db.shard, db.query, db.lineStage, db.bomLine, db.prelim, db.offer, db.offerCheck, db.verdict, db.alternative] as Watched[]) {
+      table.onInsert(bump);
+      table.onUpdate(bump);
+      table.onDelete(bump);
+    }
+    let applied = false;
+    conn
+      .subscriptionBuilder()
+      .onApplied(() => {
+        applied = true;
+        wake();
+      })
+      .onError((ctx) => fail(ctx.event ?? new Error("Sourcing subscription failed")))
+      .subscribe(TABLES.map((t) => `SELECT * FROM ${t} WHERE run_id = '${runId}'`));
+    await step(() => applied, "subscribe");
+    if (signal?.aborted) return;
+
+    // One board, and the backend's single EU delivery profile.
+    await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: 1, destination: "FI" });
+    lastChange = Date.now();
+
+    while (!signal?.aborted && Date.now() < deadline) {
+      if (failure) throw failure;
+      if (Date.now() - lastChange > IDLE_MS) {
+        console.warn(`Sourcing run ${runId} has not changed for ${IDLE_MS / 60_000} minutes, giving up on it`);
+        return;
+      }
+      if (changed) {
+        changed = false;
+        const run = db.run.runId.find(runId);
+        if (run) {
+          const doc: RunDoc = assembleRunDoc({
+            run,
+            requestLines: [...db.runRequestLine.iter()],
+            shards: [...db.shard.iter()],
+            queries: [...db.query.iter()],
+            lineStages: [...db.lineStage.iter()],
+            lines: [...db.bomLine.iter()],
+            prelims: [...db.prelim.iter()],
+            offers: [...db.offer.iter()],
+            checks: [...db.offerCheck.iter()],
+            verdicts: [...db.verdict.iter()],
+            alternatives: [...db.alternative.iter()],
+          });
+          yield { runId, doc };
+          if (isFinished(doc)) return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, THROTTLE_MS));
+        continue;
+      }
+      await wait(Math.min(IDLE_MS, Math.max(0, deadline - Date.now())) + 10);
+    }
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+    failure ??= new Error("closed by us"); // the disconnect callback must not count as a failure
+    conn.disconnect();
+  }
 }
 
 /** Today's ECB reference rates as EUR per unit of currency, via our own /api/fx. */
