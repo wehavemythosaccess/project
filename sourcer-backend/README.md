@@ -42,10 +42,12 @@ cp .env.example .env                 # fill in KEENABLE_API_KEYS at least
 scripts/dev-db.sh                    # 1. local SpacetimeDB on port 3000 (leave it running)
 scripts/worker-identity.sh           # 2. create the worker identity (new terminal)
 scripts/publish.sh                   # 3. publish the module, allow that identity to write
-scripts/generate-bindings.sh ../web/lib/sourcer   # 4. optional: TypeScript bindings for the web app
+scripts/generate-bindings.sh           # 4. optional: regenerate the TypeScript bindings in module_bindings/
 scripts/worker.sh                    # 5. start the worker (leave it running, new terminal)
 scripts/upload-bom.sh sample-bom.csv # 6. queue a run without a frontend; prints the run id
 ```
+
+The TypeScript client bindings are committed in `module_bindings/` (the web app copies them). Regenerate them after every module change with `SPACETIME_BIN=... scripts/generate-bindings.sh` (output directory: `module_bindings/`, or the first argument) and commit the result.
 
 `upload-bom.sh` calls the same `upload_bom_csv` reducer the frontend will call, anonymously (no token; SpacetimeDB gives the call a fresh identity). With the locally installed CLI set `SPACETIME_BIN` to a wrapper that passes `--root-dir`; `dev-db.sh` takes `STDB_PORT` and `STDB_DATA_DIR`, and `SOURCER_STATE_DIR` moves the identity files.
 
