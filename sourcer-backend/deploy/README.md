@@ -1,0 +1,25 @@
+# sourcer deploy
+
+Runs the sourcer service at `https://sourcer.strau.org` on a Verda VM (`CPU.4V.16G`, FIN-01, `135.181.8.215`).
+
+- `Dockerfile`: one image with SpacetimeDB 2.17 (release binaries), the bundled module and the worker. `entrypoint.sh` starts SpacetimeDB, creates the worker identity once, publishes the module with `INGEST_IDENTITIES` set to it, then starts the worker.
+- `compose.yml`: that image plus Caddy (TLS from Let's Encrypt). State is in `/opt/sourcer/data` on the VM.
+- `Caddyfile`: the only public paths. Everything else returns 404.
+
+| Path | Use |
+|---|---|
+| `GET /v1/database/sourcer/subscribe` (WebSocket) | live table subscriptions |
+| `POST /v1/identity`, `POST /v1/identity/websocket-token` | anonymous browser identity |
+| `POST /v1/database/sourcer/call/upload_bom_csv` | queue a run |
+| `GET /v1/database/sourcer/route/doc`, `/route/doc-live` | run document |
+| `GET /v1/ping` | health |
+
+Client: `DbConnection.builder().withUri('wss://sourcer.strau.org').withDatabaseName('sourcer')`.
+
+## Deploys
+
+`.github/workflows/sourcer-deploy.yml` runs on every push to `main` that touches `sourcer-backend/**`, on the self-hosted runner `verda-sourcer` (label `sourcer`) on the VM itself. It writes `/opt/sourcer/sourcer.env` (mode 0600) from the repo secret `KEENABLE_API_KEYS`, then runs `docker compose up -d --build --wait`. A code-only change rebuilds in seconds; a cold build takes about 40 s.
+
+- Breaking schema changes are published with `--delete-data=on-conflict`, so they wipe the database instead of failing the deploy (`SOURCER_DELETE_DATA` in `compose.yml`).
+- The worker starts only when `KEENABLE_API_KEYS` and `SOURCER_ANCHOR_RESULT_SET` are set; otherwise the database runs and runs stay queued.
+- By hand on the VM: `docker compose -f sourcer-backend/deploy/compose.yml up -d --build --wait` from a checkout, and `docker compose -p sourcer logs -f` for logs.

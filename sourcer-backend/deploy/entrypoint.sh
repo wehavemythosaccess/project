@@ -1,0 +1,67 @@
+#!/bin/bash
+# Container entrypoint: start SpacetimeDB, publish the module, then start the worker.
+# All state (server JWT keys, CLI owner token, database, worker identity) lives under
+# SOURCER_DATA_DIR, a host volume. If SpacetimeDB or the worker exits, the container exits and
+# docker restarts it.
+set -euo pipefail
+
+DATA=${SOURCER_DATA_DIR:-/data/sourcer}
+ROOT=$DATA/stdb
+STATE=$DATA/state
+DB=${STDB_DB:-sourcer}
+LISTEN=${STDB_LISTEN:-0.0.0.0:3000}
+export STDB_URL=http://127.0.0.1:${LISTEN##*:} STDB_DB=$DB
+mkdir -p "$ROOT" "$STATE"
+chmod 700 "$DATA"
+st() { spacetime --root-dir "$ROOT" "$@"; }
+log() { echo "[entrypoint] $*"; }
+ping_ok() { python3 -c "import urllib.request; urllib.request.urlopen('$STDB_URL/v1/ping', timeout=2)" 2>/dev/null; }
+log "sourcer ${SOURCER_GIT_SHA:-unknown}, data in $DATA"
+
+pids=()
+shutdown() { log "stopping"; kill -TERM "${pids[@]}" 2>/dev/null || true; wait || true; exit 0; }
+trap shutdown TERM INT
+
+# 1. SpacetimeDB. Only the docker network reaches it; Caddy is the public side.
+st start --listen-addr "$LISTEN" --non-interactive &
+pids+=($!)
+for _ in $(seq 120); do ping_ok && break; sleep 1; done
+ping_ok || { log "spacetimedb did not come up"; exit 1; }
+log "spacetimedb is up"
+
+# 2. Worker identity, created once and kept on the volume.
+if [ ! -s "$STATE/worker-identity" ] || [ ! -s "$STATE/worker-token" ]; then
+  (umask 077; python3 - "$STDB_URL" "$STATE" <<'PY'
+import json, sys, urllib.request
+url, state = sys.argv[1:3]
+reply = json.load(urllib.request.urlopen(urllib.request.Request(url + "/v1/identity", method="POST")))
+open(state + "/worker-identity", "w").write(reply["identity"])
+open(state + "/worker-token", "w").write(reply["token"])
+PY
+  )
+  log "created worker identity $(cat "$STATE/worker-identity")"
+fi
+
+# 3. Publish the bundled module. The CLI's owner identity is in $ROOT/config/cli.toml, so it is the
+# same on every start. SOURCER_DELETE_DATA=on-conflict lets a breaking schema change through by
+# wiping the database; with "never" such a publish fails and the container keeps restarting.
+INGEST_IDENTITIES=$(cat "$STATE/worker-identity") st publish "$DB" \
+  --server "$STDB_URL" --js-path /app/module/bundle.js \
+  --delete-data="${SOURCER_DELETE_DATA:-never}" --yes=skip-login,remote,migrate,break-clients,delete-data
+log "module published to $DB"
+touch /tmp/ready
+
+# 4. Worker. Without Keenable keys or an anchor result set the database still runs, but runs stay queued.
+if [ -n "${KEENABLE_API_KEYS:-}${KEENABLE_KEYS_FILE:-}" ] && [ -n "${SOURCER_ANCHOR_RESULT_SET:-}" ]; then
+  (cd /app/worker && STDB_TOKEN=$(cat "$STATE/worker-token") exec python3 -m sourcer serve) &
+  pids+=($!)
+  log "worker started"
+else
+  log "WORKER NOT STARTED: set KEENABLE_API_KEYS (or KEENABLE_KEYS_FILE) and SOURCER_ANCHOR_RESULT_SET"
+fi
+
+wait -n "${pids[@]}" || true
+log "a process exited, stopping the container"
+kill -TERM "${pids[@]}" 2>/dev/null || true
+wait || true
+exit 1

@@ -1,0 +1,52 @@
+# sourcer stack on the Verda VM (sourcer.strau.org). Run by .github/workflows/sourcer-deploy.yml on
+# the self-hosted runner; by hand: docker compose -p sourcer -f sourcer-backend/deploy/compose.yml up -d --build --wait
+# Host prerequisites: /opt/sourcer/data, and /opt/sourcer/sourcer.env (mode 0600) holding
+# KEENABLE_API_KEYS; the workflow writes it from the repo secret on every deploy.
+name: sourcer
+services:
+  sourcer:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
+    image: sourcer:latest
+    restart: unless-stopped
+    env_file:
+      - path: /opt/sourcer/sourcer.env
+        required: false
+    environment:
+      SOURCER_ANCHOR_RESULT_SET: r16db52b0718
+      # Breaking schema changes wipe the database instead of failing the deploy.
+      SOURCER_DELETE_DATA: on-conflict
+    volumes:
+      - /opt/sourcer/data:/data
+    stop_grace_period: 30s
+    healthcheck:
+      # /tmp/ready is written by the entrypoint after the module is published.
+      test: ["CMD", "sh", "-c", "test -f /tmp/ready"]
+      interval: 3s
+      start_period: 180s
+      start_interval: 1s
+  caddy:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM caddy:2
+        COPY Caddyfile /etc/caddy/Caddyfile
+    image: sourcer-caddy:latest
+    restart: unless-stopped
+    environment:
+      SOURCER_HOST: ${SOURCER_HOST:-sourcer.strau.org}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - sourcer
+volumes:
+  caddy_data:
+  caddy_config:
