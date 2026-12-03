@@ -14,7 +14,7 @@ SELECT
     WHEN r.fresh_stock_n IS NOT DISTINCT FROM p.prev_stock_n
      AND (
        p.prev_unit_price IS NULL
-       OR abs(coalesce(r.fresh_unit_price, -1) - p.prev_unit_price) <= 0.01 * abs(p.prev_unit_price)
+       OR abs(coalesce(TRY_CAST(r.fresh_unit_price AS DOUBLE), -1) - TRY_CAST(p.prev_unit_price AS DOUBLE)) <= 0.01 * abs(TRY_CAST(p.prev_unit_price AS DOUBLE))
      ) THEN 'confirmed'
     ELSE 'changed'
   END AS check_status,

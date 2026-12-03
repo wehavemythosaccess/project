@@ -128,12 +128,15 @@ def run_shard(run_id: str, shard_label: str, lines: list[dict], key_label: str,
     shard = _Shard(run_id, shard_label, lines, key_label, pool, stdb, cfg, stop or threading.Event())
     try:
         failures = shard.chain()
-        if failures:        # the shard ran everything that could run; the run is partial
+        if failures:        # the shard ran everything that could run: its lines without a verdict get NO_DATA
             msg = f"{len(failures)} failed: " + "; ".join(failures)
             log.error("run=%s shard=%s key=%s finished with failures: %s", run_id, shard_label, key_label, msg[:600])
+            if stop is not None and stop.is_set():
+                _finish_once(writer, run_id, shard_label, "failed", STOPPED)
+                return False
             shard.fill_verdicts(msg)
-            _finish_once(writer, run_id, shard_label, "failed", msg[:1000])
-            return False
+            _finish_once(writer, run_id, shard_label, "done", msg[:1000])
+            return True
     except StageFailed as e:
         log.error("run=%s shard=%s key=%s failed: %s", run_id, shard_label, key_label, e)
         shard.fill_verdicts(str(e))
@@ -176,14 +179,21 @@ class _Shard:
         self.offer_sets: list[str] = []         # final offers of each batch (and of its alternatives)
         self.verdict_sets: list[str] = []
         self.final_verdicts: list[dict] = []    # rows of the verdicts that stand at the end (for the refresh picks)
+        # The chain runs in phases over all batches, so that every line has its preliminary data (identification)
+        # before any supplier offer is looked up, and offers arrive batch by batch: 1. S1A, S1, S2 / S1G, S2G of every
+        # batch, 2. offers and verdicts (S3R, S3, S4, broker branch) per batch, 3. alternatives per batch. The result
+        # set ids of a batch are kept between the phases (ids is shared by name).
+        states: list[dict | None] = []
         for b, chunk in enumerate(batches, start=1):
             ids["seed"] = seed_all
-            try:
-                self.batch(b, chunk, seed_all, many=len(batches) > 1)
-            except StageFailed as e:
-                if self.stop.is_set():
-                    raise
-                self.note_failure(b, "batch", str(e))
+            states.append(self._phase(self.batch_prelim, b, chunk, seed_all, len(batches) > 1))
+        for phase in (self.batch_offers, self.batch_alternatives):
+            for b, st in enumerate(states, start=1):
+                if st is None:
+                    continue
+                ids.update(st["ids"])
+                st = self._phase(phase, b, st)
+                states[b - 1] = st
 
         # refresh the offers behind the best answers of every line. The picks are not a query of their own: S8R and
         # S8 take them as a subquery over the merged offer and verdict sets (unions written into the SQL).
@@ -194,12 +204,27 @@ class _Shard:
                 self.soft("S8", "checks", batch=0)
         return self.failures
 
+    def _phase(self, fn, b: int, *args) -> dict | None:
+        """Run one phase of one batch; returns its state (with a snapshot of the ids) or None when the batch has
+        nothing more to run. A failed stage fails only this batch's later phases."""
+        try:
+            st = fn(b, *args)
+        except StageFailed as e:
+            if self.stop.is_set():
+                raise
+            self.note_failure(b, "batch", str(e))
+            return None
+        if st is not None:
+            st["ids"] = dict(self.ids)
+        return st
+
     def note_failure(self, batch: int, stage: str, message: str) -> None:
         text = f"{stage} b{batch}: {message}"[:300]
         self.failures.append(text)
         log.error("run=%s shard=%s %s (the shard goes on with what exists)", self.run_id, self.label, text)
 
-    def batch(self, b: int, chunk: list[dict], seed_all: str, many: bool) -> None:
+    def batch_prelim(self, b: int, chunk: list[dict], seed_all: str, many: bool) -> dict | None:
+        """Phase 1 of a batch: identification (prelim) and candidate part numbers."""
         ids = self.ids
         chunk_ids = [x["line_id"] for x in chunk]
         gen_ids = [x["line_id"] for x in chunk if x.get("kind") == "generic"]
@@ -209,7 +234,7 @@ class _Shard:
             seed = self.soft_query("XS", "seed", f"SELECT * FROM {seed_all} WHERE line_id IN "
                                    f"({', '.join(str(i) for i in chunk_ids)})", **kw)
             if not seed:
-                return                          # no seed for this batch: nothing can run
+                return None                     # no seed for this batch: nothing can run
             ids["seed"] = seed
         batch_seed = ids["seed"]
 
@@ -238,15 +263,20 @@ class _Shard:
                     log.warning("run=%s shard=%s batch=%d: no part number chosen for the generic lines",
                                 self.run_id, self.label, b)
         if not cands:
-            return
+            return None
         if len(cands) == 2:
             merged = self.soft_query("XC", "candidates", CANDIDATES_SQL.format(a=cands[0], b=cands[1]), **kw)
             if not merged:
-                return
+                return None
         else:
             ids["candidates"] = cands[0]
+        return {"chunk_ids": chunk_ids, "prelim_ok": prelim_ok}
 
-        # first pricing round
+    def batch_offers(self, b: int, st: dict) -> dict | None:
+        """Phase 2 of a batch: offers and verdicts, broker branch."""
+        ids = self.ids
+        chunk_ids = st["chunk_ids"]
+        kw = {"batch": b, "line_ids": chunk_ids}
         if "transit" not in ids:
             self.note_failure(b, "S3", "no transit table (T0 failed), offers cannot be normalised")
             return
@@ -279,10 +309,15 @@ class _Shard:
         self.final_verdicts.extend(verdict_rows)
         ids["offers"], ids["verdict"] = batch_offers, batch_verdict
 
-        # alternatives branch (not for generic lines: S5S selects roles 'original' and joins the prelim):
-        # S5S decides in SQL (verdict and lifecycle) which lines get one
-        if not prelim_ok:
-            return
+        return st
+
+    def batch_alternatives(self, b: int, st: dict) -> None:
+        """Phase 3 of a batch: alternatives (not for generic lines: S5S selects roles 'original' and joins the
+        prelim). S5S decides in SQL (verdict and lifecycle) which lines get one."""
+        ids = self.ids
+        kw = {"batch": b, "line_ids": st["chunk_ids"]}
+        if not st["prelim_ok"]:
+            return None
         seed_out = self.soft("S5S", "alt_seed", **kw)
         if not seed_out or not seed_out.total_rows:    # no line needs an alternative (a 0-row set cannot be queried)
             return

@@ -11,7 +11,7 @@ WITH n AS (
   SELECT
     *,
     seller_class IN ('standard', 'standard_via_aggregator') AS authorised,
-    order_qty * unit_price_at_need AS ext_cost,
+    TRY_CAST(order_qty AS DOUBLE) * TRY_CAST(unit_price_at_need AS DOUBLE) AS ext_cost,
     list_filter(
       price_breaks_evidence,
       e -> contains(replace(e, ',', ''), CAST(unit_price_at_need AS VARCHAR))
@@ -99,7 +99,7 @@ SELECT
     WHEN a.n_usable = 0 THEN 'NO_DATA'
     WHEN coalesce(s.max_single_auth_stock, 0) < a.need_qty THEN 'UNAVAILABLE'
     WHEN a.best_auth.unit IS NULL THEN 'NO_PRICE'
-    WHEN a.best_auth.unit > 3 * coalesce(r.ref_price_usd, a.median_auth_list_usd, a.median_all_usd) THEN 'PRICE_CRAZY'
+    WHEN TRY_CAST(a.best_auth.unit AS DOUBLE) > 3 * coalesce(TRY_CAST(r.ref_price_usd AS DOUBLE), TRY_CAST(a.median_auth_list_usd AS DOUBLE), TRY_CAST(a.median_all_usd AS DOUBLE)) THEN 'PRICE_CRAZY'
     ELSE 'OK'
   END AS verdict,
   a.need_qty,
@@ -110,7 +110,7 @@ SELECT
   coalesce(a.best_auth.mpn, a.best_auth_any.mpn) AS best_auth_mpn,
   a.best_auth.unit AS best_auth_unit_usd,
   a.best_auth.order_qty AS best_auth_order_qty,
-  round(a.best_auth.unit * a.best_auth.order_qty, 2) AS best_auth_ext_usd,
+  round(TRY_CAST(a.best_auth.unit AS DOUBLE) * TRY_CAST(a.best_auth.order_qty AS DOUBLE), 2) AS best_auth_ext_usd,
   coalesce(a.best_auth.url, a.best_auth_any.url) AS best_auth_url,
   a.best_auth.ev AS best_auth_price_ev,
   r.ref_price_usd AS bom_ref_price,
