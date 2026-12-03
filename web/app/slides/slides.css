@@ -1,0 +1,542 @@
+/* Pitch deck at /slides. Slides are a fixed 1920x1080 stage scaled to fit the window.
+   Slide 1 is the landing hero (shader, wordmark, grain) rendered behind the stage. */
+
+html:has(.deck),
+html:has(.deck) body {
+  height: 100%;
+  overflow: hidden;
+}
+
+.deck {
+  --black: #070707;
+  --ink: #14161b;
+  --muted: #5d6470;
+  --line: #e4e7ec;
+  --blue: #0162ff;
+  --late: #e0421b;
+  --good: #1a8f5a;
+  --warn: #d99a00;
+  --display: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+  --body: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  --mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--body);
+  font-weight: 400;
+  line-height: normal;
+  color: #fff;
+}
+
+/* The hero: same markup and sizing as the landing page */
+.deck .hero .wordmark {
+  font-size: clamp(3rem, 15.4vw, 30rem);
+}
+
+/* Grain belongs to the hero */
+.deck:not([data-slide="0"]) .grain {
+  display: none;
+}
+
+/* Stage */
+.deck .viewport {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.deck .stage {
+  width: 1920px;
+  height: 1080px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-origin: center center;
+}
+.deck .slide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+  overflow: hidden;
+}
+.deck .slide.active {
+  opacity: 1;
+}
+/* Slide 1 lets the hero underneath show through */
+.deck .stage > #s0 .thumb-title {
+  display: none;
+}
+
+/* Top bar like the site nav */
+.deck .topbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  padding: 0 64px;
+  gap: 56px;
+  z-index: 5;
+  pointer-events: none;
+}
+.deck .brand {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 30px;
+  letter-spacing: -0.01em;
+}
+.deck .track {
+  display: flex;
+  gap: 40px;
+  font-size: 24px;
+  font-weight: 500;
+}
+.deck .track span {
+  opacity: 0.45;
+  transition: opacity 0.3s;
+}
+.deck .track span.on {
+  opacity: 1;
+}
+.deck .dark .topbar {
+  color: #fff;
+}
+.deck .light .topbar {
+  color: var(--ink);
+}
+
+/* Type */
+.deck .kicker {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 24px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.deck .slide h1 {
+  font-family: var(--display);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 0.95;
+}
+.deck .lede {
+  font-size: 40px;
+  line-height: 1.25;
+  font-weight: 400;
+}
+
+/* Builds */
+.deck .b {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.5s ease,
+    transform 0.5s ease;
+}
+.deck .b.in {
+  opacity: 1;
+  transform: none;
+}
+
+/* Overview thumbnail of slide 1 */
+.deck #s0 .thumb-title {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(1300px 760px at 22% -12%, rgba(255, 255, 255, 0.11), transparent 62%), #070707;
+}
+.deck #s0 .hero-top-t {
+  position: absolute;
+  left: 36px;
+  top: 34px;
+  font: 500 26px/1.25 var(--display);
+  text-transform: uppercase;
+}
+.deck #s0 .wm {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-52%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.16em;
+  font: 700 290px/0.9 var(--display);
+  letter-spacing: -0.045em;
+  text-transform: uppercase;
+  color: #f1f1f1;
+}
+.deck #s0 .wm svg {
+  width: 0.86em;
+  height: 0.66em;
+  flex: none;
+  overflow: visible;
+}
+
+/* Team */
+.deck #s1 {
+  background: var(--black);
+}
+.deck #s1 .copy {
+  position: absolute;
+  left: 64px;
+  top: 0;
+  bottom: 0;
+  width: 700px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-bottom: 96px;
+}
+.deck #s1 h1 {
+  font-size: 150px;
+  margin: 28px 0 40px;
+}
+.deck #s1 .lede {
+  color: rgba(255, 255, 255, 0.72);
+  max-width: 620px;
+}
+.deck #s1 .photo {
+  position: absolute;
+  right: 48px;
+  top: 120px;
+  bottom: 48px;
+  width: 1080px;
+  border-radius: 28px;
+  overflow: hidden;
+}
+.deck #s1 .photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 45%;
+  display: block;
+  transform: scale(1.04);
+  transition: transform 1.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.deck #s1.active .photo img {
+  transform: scale(1);
+}
+
+/* White sheet slides */
+.deck .sheet {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  color: var(--ink);
+}
+.deck .sheet h1 {
+  font-size: 104px;
+}
+
+/* Problem */
+.deck #s2 .head {
+  position: absolute;
+  left: 64px;
+  top: 150px;
+  width: 720px;
+}
+.deck #s2 h1 {
+  margin: 24px 0 36px;
+}
+.deck #s2 > .sheet > svg {
+  position: absolute;
+  right: 24px;
+  top: 96px;
+  width: 1180px;
+  height: 960px;
+  overflow: visible;
+}
+.deck svg text {
+  font-family: var(--body);
+}
+.deck .sup {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 34px;
+  fill: var(--ink);
+}
+.deck .tag {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 30px;
+}
+.deck .edge {
+  fill: none;
+  stroke: #c9ced6;
+  stroke-width: 4;
+}
+.deck .draw {
+  stroke-dasharray: var(--len);
+  stroke-dashoffset: var(--len);
+  transition: stroke-dashoffset 1s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.deck .draw.in {
+  stroke-dashoffset: 0;
+}
+.deck .node {
+  fill: #fff;
+  stroke: var(--line);
+  stroke-width: 3;
+}
+
+/* Market size */
+.deck #s2 .market {
+  position: absolute;
+  left: 64px;
+  top: 600px;
+  width: 640px;
+}
+.deck #s2 .market .kicker {
+  color: var(--muted);
+}
+.deck .mrow {
+  display: flex;
+  align-items: flex-end;
+  gap: 36px;
+  margin-top: 14px;
+}
+.deck .mrow .big {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 96px;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.deck .mrow .yr {
+  font-size: 28px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.deck .mrow .arr {
+  font-family: var(--display);
+  font-size: 56px;
+  color: var(--muted);
+  padding-bottom: 44px;
+}
+.deck .mbar {
+  height: 28px;
+  border-radius: 8px;
+  background: #e9ecf0;
+  margin-top: 30px;
+  position: relative;
+  overflow: hidden;
+}
+.deck .mbar i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 5%;
+  background: var(--blue);
+  border-radius: 8px 0 0 8px;
+}
+.deck .mshare {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 36px;
+  color: var(--blue);
+  margin-top: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Highlight old and obsolete parts */
+.deck #s2 svg > g,
+.deck #s2 svg .edge {
+  transition:
+    opacity 0.5s ease,
+    stroke 0.5s ease,
+    stroke-width 0.5s ease;
+}
+.deck #s2 svg:has(.focus-step.in) .edge:not(.hot) {
+  opacity: 0.25;
+}
+.deck #s2 svg:has(.focus-step.in) .edge.hot {
+  stroke: var(--late);
+  stroke-width: 6;
+}
+.deck #s2 svg:has(.focus-step.in) g.b[data-step]:not(.hot):not([data-step="1"]):not(.focus-step) {
+  opacity: 0.2;
+}
+.deck .thumb .edge.hot {
+  stroke: var(--late);
+}
+
+/* Solution */
+.deck #s3 .head {
+  position: absolute;
+  left: 64px;
+  top: 140px;
+  right: 64px;
+}
+.deck #s3 h1 {
+  font-size: 96px;
+}
+.deck #s3 .flow {
+  position: absolute;
+  left: 64px;
+  right: 64px;
+  top: 330px;
+  height: 400px;
+}
+.deck #s3 .flow svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.deck #s3 .bottom {
+  position: absolute;
+  left: 64px;
+  right: 64px;
+  top: 770px;
+  bottom: 56px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+}
+.deck .card {
+  background: #f4f5f7;
+  border-radius: 28px;
+  padding: 36px 44px;
+  position: relative;
+  overflow: hidden;
+}
+.deck .card h2 {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 40px;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  max-width: 400px;
+}
+.deck .card svg {
+  position: absolute;
+  right: 40px;
+  top: 28px;
+  bottom: 28px;
+  height: calc(100% - 56px);
+  overflow: visible;
+}
+.deck .step-lbl {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 32px;
+  fill: var(--ink);
+}
+.deck .mono {
+  font-family: var(--mono);
+}
+
+/* Lane and bar animations (one-shot) */
+.deck .lane {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.deck .b.in .lane {
+  animation: deck-fill 1.1s cubic-bezier(0.4, 0, 0.2, 1) var(--d) forwards;
+}
+@keyframes deck-fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+.deck .grow {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 0.9s cubic-bezier(0.4, 0, 0.2, 1) 0.25s;
+}
+.deck .b.in .grow {
+  transform: scaleX(1);
+}
+
+/* HUD: timer, overview, fullscreen */
+.deck .hud {
+  position: fixed;
+  right: 20px;
+  bottom: 16px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  font: 500 14px var(--body);
+  color: #fff;
+  mix-blend-mode: difference;
+  opacity: 0;
+  transition: opacity 0.3s;
+  z-index: 100;
+  user-select: none;
+}
+.deck:hover .hud {
+  opacity: 0.7;
+}
+.deck .hud button {
+  all: unset;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.deck .overview {
+  position: fixed;
+  inset: 0;
+  background: rgba(7, 7, 7, 0.96);
+  display: none;
+  z-index: 110;
+  padding: 6vh 5vw;
+  overflow: auto;
+}
+.deck .overview.open {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 28px;
+  align-content: start;
+}
+.deck .thumb {
+  aspect-ratio: 16/9;
+  border-radius: 14px;
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+  outline: 2px solid transparent;
+  transition: outline-color 0.2s;
+}
+.deck .thumb:hover,
+.deck .thumb.cur {
+  outline-color: var(--blue);
+}
+.deck .thumb .inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.deck .thumb .inner .b {
+  opacity: 1;
+  transform: none;
+}
+.deck .thumb .inner .draw {
+  stroke-dashoffset: 0;
+}
+.deck .thumb .inner .slide {
+  opacity: 1;
+}
+.deck .thumb .lane,
+.deck .thumb .grow {
+  transform: none;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deck .b,
+  .deck .draw,
+  .deck .slide,
+  .deck #s1 .photo img {
+    transition: none !important;
+  }
+}
