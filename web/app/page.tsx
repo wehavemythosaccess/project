@@ -106,6 +106,32 @@ export default function Page() {
             </ul>
           </section>
 
+          <section id="agents" className="pro-section agents">
+            <div>
+              <p className="eyebrow">For agents</p>
+              <h2>Let your agent order the board.</h2>
+              <p className="body">
+                Sourcery is an MCP server. Codex, Claude Code or Cursor sign in once with your
+                account, send the bill of materials, compare the plans and place the order. You
+                confirm the plan and pay the checkout yourself.
+              </p>
+              <Link className="pro-btn" href="/dashboard/mcp">
+                Connect your agent
+              </Link>
+            </div>
+            <div className="agents-term" aria-label="An agent ordering a board through Sourcery">
+              <p className="agents-cmd">
+                <span>$</span> codex mcp add sourcery --url …/route/mcp
+              </p>
+              <p className="agents-you">Source the parts for my motor driver and order the cheapest plan.</p>
+              <p className="agents-tool">source_bom · 67 lines</p>
+              <p className="agents-tool">get_quote · ready</p>
+              <p className="agents-bot">Cheapest €412, best €438, fastest €471. 2 lines unavailable. Order the cheapest?</p>
+              <p className="agents-you">Yes.</p>
+              <p className="agents-tool">place_order · checkout link sent</p>
+            </div>
+          </section>
+
           <section id="suppliers" className="pro-section">
             <p className="eyebrow">For suppliers</p>
             <h2>
