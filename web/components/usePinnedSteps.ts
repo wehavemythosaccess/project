@@ -5,12 +5,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /**
  * Drives a pinned section: the track is taller than the screen, its content sticks,
  * and scrolling through the track walks through `count` steps.
- * Returns the active step and how far through that step the scroll is (0..1).
+ * Returns the active step. Progress within the step is written to the track as the
+ * CSS variable `--sub` (0..1) without re-rendering.
  */
 export function usePinnedSteps(count: number) {
   const track = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
-  const [sub, setSub] = useState(0);
 
   useEffect(() => {
     let frame = 0;
@@ -22,8 +22,8 @@ export function usePinnedSteps(count: number) {
       if (total <= 0) return; // not pinned (narrow screens): steps change on tap only
       const progress = Math.min(0.9999, Math.max(0, -el.getBoundingClientRect().top / total));
       const step = Math.floor(progress * count);
-      setActive(step);
-      setSub(progress * count - step);
+      setActive(step); // React skips the render when the step is unchanged
+      el.style.setProperty("--sub", (progress * count - step).toFixed(3));
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(measure);
@@ -54,5 +54,5 @@ export function usePinnedSteps(count: number) {
     [count],
   );
 
-  return { track, active, sub, go };
+  return { track, active, go };
 }

@@ -82,7 +82,7 @@
   border-radius: 32px 32px 0 0;
   overflow: clip; /* clip, not hidden: hidden would break the sticky example screen */
   background: #fff;
-  box-shadow: 0 -24px 80px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.3);
   color: var(--ink);
   font-family: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
   font-size: 17px;
@@ -155,7 +155,7 @@
   overflow: hidden;
   background:
     linear-gradient(rgba(10, 15, 28, 0.78), rgba(10, 15, 28, 0.78)),
-    url("/sample/board-top.svg") center / 150% no-repeat,
+    url("/sample/board-backdrop.webp") center / 150% no-repeat,
     var(--night);
 }
 
@@ -315,7 +315,7 @@
 .band {
   background:
     linear-gradient(rgba(10, 15, 28, 0.9), rgba(10, 15, 28, 0.9)),
-    url("/sample/board-top.svg") center / 90% no-repeat,
+    url("/sample/board-backdrop.webp") center / 90% no-repeat,
     var(--night);
   color: #fff;
 }
@@ -1066,4 +1066,16 @@
   .demo-empty {
     min-height: 160px;
   }
+}
+
+/* The hero stays put and the light page slides over it; only the header stays on top */
+
+.hero {
+  position: sticky;
+  top: 0;
+}
+
+/* Grain belongs to the hero: keep it under the light page */
+.grain {
+  z-index: 1;
 }

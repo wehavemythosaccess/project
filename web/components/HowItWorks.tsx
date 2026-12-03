@@ -93,7 +93,7 @@ const STEPS: Step[] = [
 
 /** Pinned while scrolling: the steps advance and the example screen on the left follows. */
 export default function HowItWorks() {
-  const { track, active, sub, go } = usePinnedSteps(STEPS.length);
+  const { track, active, go } = usePinnedSteps(STEPS.length);
   const { card } = STEPS[active];
 
   return (
@@ -128,7 +128,6 @@ export default function HowItWorks() {
               <li
                 key={step.title}
                 className={i === active ? "on" : i < active ? "done" : undefined}
-                style={i === active ? ({ "--sub": sub } as React.CSSProperties) : undefined}
               >
                 <button onClick={() => go(i)} aria-current={i === active ? "step" : undefined}>
                   <span className="step-no">{String(i + 1).padStart(2, "0")}</span>

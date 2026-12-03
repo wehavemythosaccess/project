@@ -136,7 +136,12 @@ export default function ShaderBackground() {
 
     // Paints the `ink` elements where they currently sit; uploads only on change.
     const drawText = () => {
-      const key = `${window.scrollY}|${text.width}|${text.height}|${document.fonts.status}`;
+      // Keyed on where the text sits, so scrolling under a pinned hero costs nothing.
+      const boxes = inks.map((el) => {
+        const b = el.getBoundingClientRect();
+        return `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)}`;
+      });
+      const key = `${boxes.join(";")}|${text.width}|${text.height}|${document.fonts.status}`;
       if (key === textKey) return;
       textKey = key;
       const scale = renderer.dpr;
@@ -169,7 +174,16 @@ export default function ShaderBackground() {
       return Math.min(1, Math.max(DIM, fromTop, fromBottom));
     };
 
+    // The light page covers the hero after one screen; nothing of the shader is visible then.
+    const covered = () => window.scrollY >= window.innerHeight;
+    let running = true;
+
     const draw = (now: number) => {
+      if (covered()) {
+        running = false;
+        return;
+      }
+      running = true;
       if (!readyAt && "ready" in document.documentElement.dataset) readyAt = now;
       drawText();
 
@@ -203,7 +217,11 @@ export default function ShaderBackground() {
       lastMoveAt = now;
     };
     const redraw = () => {
-      if (still) frame = requestAnimationFrame(draw);
+      if (still || (!running && !covered())) {
+        running = true;
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(draw);
+      }
     };
 
     resize();

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { usePinnedSteps } from "./usePinnedSteps";
 
 const VIEWS = [
@@ -12,8 +13,36 @@ const VIEWS = [
 
 /** Pinned while scrolling: walks through the real control center pages in a frame. */
 export default function ControlPreview() {
-  const { track, active, sub, go } = usePinnedSteps(VIEWS.length);
+  const { track, active, go } = usePinnedSteps(VIEWS.length);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [near, setNear] = useState(false);
   const [, href] = VIEWS[active];
+
+  // Load the control center only when the section is about to come into view.
+  useEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "800px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [track]);
+
+  // Switch pages by clicking the menu inside the frame: an in-app navigation, not a reload.
+  useEffect(() => {
+    const doc = frame.current?.contentDocument;
+    if (!doc || doc.location.pathname === href) return;
+    const link = doc.querySelector<HTMLAnchorElement>(`.side a[href="${href}"]`);
+    if (link) link.click();
+    else if (frame.current) frame.current.src = href;
+  }, [href]);
 
   return (
     <div className="pin-track" ref={track} style={{ "--steps": VIEWS.length } as React.CSSProperties}>
@@ -29,21 +58,14 @@ export default function ControlPreview() {
         </div>
         <div className="preview-tabs" role="tablist" aria-label="Control center pages">
           {VIEWS.map(([name, , text], i) => (
-            <button
-              key={name}
-              role="tab"
-              aria-selected={i === active}
-              className={i === active ? "on" : undefined}
-              style={i === active ? ({ "--sub": sub } as React.CSSProperties) : undefined}
-              onClick={() => go(i)}
-            >
+            <button key={name} role="tab" aria-selected={i === active} className={i === active ? "on" : undefined} onClick={() => go(i)}>
               <strong>{name}</strong>
               <span>{text}</span>
             </button>
           ))}
         </div>
         <div className="frame">
-          <iframe src={href} title="Control center preview" loading="lazy" tabIndex={-1} />
+          {near && <iframe ref={frame} src="/dashboard" title="Control center preview" tabIndex={-1} />}
           <span className="frame-note">Live preview · sample data</span>
         </div>
       </div>
