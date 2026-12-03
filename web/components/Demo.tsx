@@ -8,10 +8,18 @@ import { placeOrder, setOrderStatus } from "@/lib/sourcer/orders";
 import { useAccountSync } from "./useAccountSync";
 import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
 import type { BomLine, Mode, Offer, Placement, SourcedItem } from "@/lib/types";
+import BoardLoader from "./BoardLoader";
 import type { BoardArt, PartState } from "./BoardView";
 import CreemPanel, { PromoField, type Receipt } from "./CreemPanel";
 
-const BoardView = dynamic(() => import("./BoardView"), { ssr: false });
+const BoardView = dynamic(() => import("./BoardView"), {
+  ssr: false,
+  loading: () => (
+    <div className="dropzone">
+      <BoardLoader label="Loading 3D view" />
+    </div>
+  ),
+});
 
 const SAMPLE_URL = "/sample/omodri_laas-all-pos.csv";
 const SAMPLE_NAME = "ODRI uDriver v3";
@@ -243,6 +251,16 @@ export default function Demo({ live = false }: { live?: boolean }) {
   };
   const autoloaded = useRef(false);
 
+  // While the pointer is over the 3D view, the wheel zooms the board and the page stays put.
+  // The canvas zooms on its own; this stops the page scrolling over the labels and buttons too.
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+    const hold = (e: WheelEvent) => e.preventDefault();
+    viewer.addEventListener("wheel", hold, { passive: false });
+    return () => viewer.removeEventListener("wheel", hold);
+  }, []);
+
   // The 3D view only renders while it is on screen.
   useEffect(() => {
     if (!viewerRef.current) return;
@@ -393,6 +411,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
       <div
         ref={viewerRef}
         className="viewer"
+        data-lenis-prevent
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
@@ -401,7 +420,10 @@ export default function Demo({ live = false }: { live?: boolean }) {
       >
         {model === "exporting" ? (
           <div className="dropzone">
-            <div className="spinner" role="status" aria-label="Exporting the 3D model" />
+            <BoardLoader
+              label="Building 3D model"
+              aspect={uploadArt ? uploadArt.width / uploadArt.height : 1}
+            />
           </div>
         ) : placements.length > 0 ? (
           <BoardView

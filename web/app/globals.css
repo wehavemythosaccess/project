@@ -754,17 +754,71 @@ tr.late td {
   }
 }
 
-.spinner {
-  width: 32px;
-  height: 32px;
-  border: 2px solid var(--line);
-  border-top-color: #3fb8ad;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+/* Loading the 3D board: its outline, with a light running around the edge. */
+.board-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  pointer-events: none;
+  animation: board-loader-in 0.5s ease-out both;
 }
 
-@keyframes spin {
+.board-loader svg {
+  width: clamp(120px, 18vw, 200px);
+  overflow: visible;
+}
+
+.board-loader rect {
+  fill: none;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.board-loader-edge {
+  stroke: rgba(63, 184, 173, 0.25);
+}
+
+.board-loader-run {
+  stroke: #7fe3d6;
+  stroke-width: 2 !important;
+  stroke-linecap: round;
+  stroke-dasharray: 22 78;
+  filter: drop-shadow(0 0 4px rgba(127, 227, 214, 0.8));
+  animation: board-loader-run 1.6s linear infinite;
+}
+
+.board-loader .board-loader-fill {
+  fill: rgba(63, 184, 173, 0.12);
+  stroke: none;
+  transition:
+    y 0.3s ease-out,
+    height 0.3s ease-out;
+}
+
+.board-loader .label {
+  white-space: nowrap;
+  color: #7fe3d6;
+}
+
+@keyframes board-loader-run {
+  from {
+    stroke-dashoffset: 100;
+  }
   to {
-    transform: rotate(360deg);
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes board-loader-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-loader-run {
+    animation-duration: 6s;
   }
 }

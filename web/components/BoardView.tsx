@@ -1,6 +1,6 @@
 "use client";
 
-import { Edges, Html, OrbitControls, useGLTF, useTexture } from "@react-three/drei";
+import { Edges, Html, OrbitControls, useGLTF, useProgress, useTexture } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import {
@@ -20,6 +20,7 @@ import {
   Vector3,
 } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import BoardLoader from "./BoardLoader";
 import { lineIdOf, sizeOf } from "@/lib/board";
 import type { Placement } from "@/lib/types";
 
@@ -343,6 +344,12 @@ function RoomLight() {
   return null;
 }
 
+/** Shown while the part models download, with how much has arrived. */
+function ModelLoading({ aspect }: { aspect: number }) {
+  const { progress } = useProgress();
+  return <BoardLoader label="Loading 3D model" progress={progress} aspect={aspect} />;
+}
+
 export default function BoardView({
   placements,
   states,
@@ -437,7 +444,7 @@ export default function BoardView({
         <Suspense
           fallback={
             <Html center>
-              <div className="spinner" role="status" aria-label="Loading the 3D model" />
+              <ModelLoading aspect={layout.w / layout.d} />
             </Html>
           }
         >
