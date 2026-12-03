@@ -1,10 +1,13 @@
 import Link from "next/link";
 import Chrome from "@/components/Chrome";
+import Compare from "@/components/Compare";
 import ControlPreview from "@/components/ControlPreview";
 import Demo from "@/components/Demo";
 import HowItWorks from "@/components/HowItWorks";
+import NetworkFlow from "@/components/NetworkFlow";
 import ShaderBackground from "@/components/ShaderBackground";
 import SiteHeader from "@/components/SiteHeader";
+import SupplierInsights from "@/components/SupplierInsights";
 import "./landing.css";
 
 // What the demo below does with the sample board.
@@ -13,16 +16,6 @@ const FACTS = [
   ["67", "lines", "on the sample board, sourced in about ten seconds"],
   ["3", "priorities", "cheapest, best or fastest, switched with one click"],
   ["1", "checkout", "for every supplier, through Creem"],
-] as const;
-
-// [topic, buying yourself, with Sourcery, state of the feature today]
-const COMPARE = [
-  ["Ordering", "A cart per distributor, filled part by part", "The whole board in one order", "In demo"],
-  ["Price or speed", "Compare tabs and shipping tables by hand", "Cheapest, best or fastest, per order", "In demo"],
-  ["Supply risk", "You find out when a part is out of stock", "A reliability index per component, built on Keenable", "Simulated"],
-  ["Tracking", "One tracking page per parcel", "One list, each line on track or late", "In demo"],
-  ["Late parts", "The build waits", "Rescue order by express before it stalls", "In demo"],
-  ["Guarantee", "None", "Money back when a part misses its date", "Planned"],
 ] as const;
 
 export default function Page() {
@@ -57,6 +50,10 @@ export default function Page() {
               Software ships in minutes. Hardware waits for the one part that went out of stock or
               arrived two weeks late. Sourcery turns a board file into one complete order, with one
               price, one checkout and one place to track it.
+            </p>
+            <p className="lead lead-second reveal">
+              Every order teaches us what really arrives on time. Suppliers get that picture back,
+              with advice on where to improve.
             </p>
           </section>
 
@@ -104,43 +101,54 @@ export default function Page() {
             </ul>
           </section>
 
+          <section id="network" className="band network">
+            <div className="pro-section">
+              <p className="eyebrow">The network</p>
+              <h2>Every order makes the next one safer.</h2>
+              <p className="band-note">
+                Order lines go out to suppliers, and what happened to them comes back: what arrived
+                on time, what slipped, what had to be rescued. That record steers the next order
+                and tells each supplier where they lose business.
+              </p>
+              <NetworkFlow />
+            </div>
+          </section>
+
+          <section id="suppliers" className="pro-section">
+            <p className="eyebrow">For suppliers</p>
+            <h2>
+              We see the whole order.
+              <br />
+              You get the part you were missing.
+            </h2>
+            <p className="body">
+              A distributor sees its own sales. We see every line of the board, who delivered it and
+              when. Suppliers who work with us get that view of their own performance, and our
+              advice on what to change.
+            </p>
+            <SupplierInsights />
+          </section>
+
           <section className="pro-section pinned">
             <ControlPreview />
           </section>
 
           <section id="why" className="pro-section">
-            <p className="eyebrow center">Why teams switch</p>
-            <h2 className="center">One order for everything on the board.</h2>
-            <div className="compare" role="table">
-              <div className="compare-row compare-head" role="row">
-                <span role="columnheader" />
-                <span role="columnheader">Buying parts yourself</span>
-                <span role="columnheader" className="with">
-                  With Sourcery
-                </span>
-              </div>
-              {COMPARE.map(([topic, alone, withUs, state]) => (
-                <div key={topic} className="compare-row" role="row">
-                  <strong role="rowheader">{topic}</strong>
-                  <span role="cell" className="alone">
-                    {alone}
-                  </span>
-                  <span role="cell" className="ours">
-                    {withUs}
-                    <em>{state}</em>
-                  </span>
-                </div>
-              ))}
-            </div>
+            <Compare />
           </section>
 
           <section id="contact" className="band closing">
             <div className="pro-section">
               <h2>Send us your next board.</h2>
               <p className="band-note">Upload it in the demo and see the whole order in a minute.</p>
-              <a className="pro-btn" href="#demo">
-                Try the demo
-              </a>
+              <div className="closing-actions">
+                <a className="pro-btn" href="#demo">
+                  Try the demo
+                </a>
+                <Link className="pro-btn ghost" href="/dashboard/suppliers">
+                  I supply parts: see a report
+                </Link>
+              </div>
             </div>
             <footer className="pro-footer">
               <span>© Sourcery 2026</span>
