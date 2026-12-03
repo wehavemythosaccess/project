@@ -903,10 +903,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
         {/* The landing demo plays the sample board on its own: no loading or ordering there. */}
         {live && (
         <div className="viewer-actions">
-          <button className="btn" onClick={loadSample}>
-            Use sample board
-          </button>
-          <button className="btn ghost" onClick={() => fileRef.current?.click()}>
+          <button className="btn" onClick={() => fileRef.current?.click()}>
             Upload file
           </button>
           <input
