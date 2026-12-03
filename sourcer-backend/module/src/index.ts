@@ -781,6 +781,8 @@ export const fail_query = spacetimedb.reducer(
       // keep an earlier attempt's rows as current if there are any
       if (ls && ls.queryKey !== a.queryKey)
         ctx.db.lineStage.lsId.update({ ...ls, status: ls.queryKey ? 'done' : 'failed', updatedAt: ctx.timestamp });
+      // pages of this very query were already ingested: the line stage is incomplete, not "paging"
+      else if (ls) ctx.db.lineStage.lsId.update({ ...ls, status: 'failed', updatedAt: ctx.timestamp });
     }
     const s = ctx.db.shard.shardId.find(`${q.runId}:${q.shardLabel}`)!;
     ctx.db.shard.shardId.update({ ...s, queriesFailed: s.queriesFailed + 1, updatedAt: ctx.timestamp });
