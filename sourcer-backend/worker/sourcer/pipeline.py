@@ -174,7 +174,7 @@ class _Shard:
             # broker branch: lines with no usable standard answer (decided from the S4 rows already in hand)
             if any(r.get("verdict") in BROKER_VERDICTS for r in verdict_rows) and self.stage_or_empty(
                     "S3BR", "broker_raw", "no broker pages for the lines without a standard answer, S3B skipped",
-                    b, **kw):
+                    **kw):
                 self.stage("S3B", "offers_b", over={"offers_raw": ids["broker_raw"]}, **kw)
                 ids["offers_s3"], ids["offers_s3b"] = ids["offers"], ids["offers_b"]
                 ids["offers"] = batch_offers = union_ids([ids["offers_s3"], ids["offers_s3b"]])
@@ -199,7 +199,7 @@ class _Shard:
                 continue
             self.stage("S6C", "alt_candidates", **kw)
             if not self.stage_or_empty("S6R", "alt_offers_raw", "no offers for the alternatives, S6 and S6V skipped",
-                                       b, over={"candidates": ids["alt_candidates"]}, **kw):
+                                       over={"candidates": ids["alt_candidates"]}, **kw):
                 continue
             self.stage("S6", "alt_offers", over={"offers_raw": ids["alt_offers_raw"],
                                                  "candidates": ids["alt_candidates"]}, **kw)
@@ -212,11 +212,11 @@ class _Shard:
         # S8 take them as a subquery over the merged offer and verdict sets (unions written into the SQL).
         if any(r.get(c) for r in final_verdicts for c in PICK_URLS):
             ids["picks"] = "(" + PICKS_SQL.format(offers=union_ids(offer_sets), verdict=union_ids(verdict_sets)) + ")"
-            if self.stage_or_empty("S8R", "refresh_raw", "nothing to refresh", 0, line_ids=self.line_ids):
+            if self.stage_or_empty("S8R", "refresh_raw", "nothing to refresh", batch=0, line_ids=self.line_ids):
                 self.stage("S8", "checks", batch=0)
 
     # -- stage helpers
-    def stage_or_empty(self, name: str, out: str, message: str, batch: int, **kw) -> bool:
+    def stage_or_empty(self, name: str, out: str, message: str, *, batch: int, **kw) -> bool:
         """Run an intermediate stage that fills `out`. False, with a warning, when the server says its input was
         empty ("produced 0 rows") or when its result set has no rows: the stages reading it cannot run."""
         try:
@@ -430,8 +430,15 @@ def union_ids(set_ids: list[str]) -> str:
 
 
 # Offers behind the best answers of each line: eta_standard_url, eta_overall_url and best_auth_url.
-PICKS_SQL = """SELECT DISTINCT o.line_id AS line_id, o.search_mpn AS search_mpn, o.role AS role, o.url AS url,
-  o.distributor AS distributor, o.stock_n AS prev_stock_n, o.unit_price_at_need AS prev_unit_price
-FROM {offers} o
-JOIN {verdict} v ON o.line_id = v.line_id AND o.role = v.role AND o.search_mpn = v.mpn
-WHERE o.url IS NOT NULL AND o.url IN (v.eta_standard_url, v.eta_overall_url, v.best_auth_url)"""
+PICKS_SQL = """SELECT
+  o.line_id AS line_id,
+  o.search_mpn AS search_mpn,
+  o.role AS role,
+  o.url AS url,
+  any_value(o.distributor) AS distributor,
+  max(o.stock_n) AS prev_stock_n,
+  min(o.unit_price_at_need) AS prev_unit_price
+FROM {offers} AS o
+JOIN {verdict} AS v ON o.line_id = v.line_id AND o.role = v.role AND o.search_mpn = v.mpn
+WHERE o.url IS NOT NULL AND o.url IN (v.eta_standard_url, v.eta_overall_url, v.best_auth_url)
+GROUP BY o.line_id, o.search_mpn, o.role, o.url"""

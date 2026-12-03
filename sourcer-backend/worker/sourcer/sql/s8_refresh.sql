@@ -1,4 +1,4 @@
--- S8 refresh status per offer in {{picks}}: LEFT JOIN to the re-read {{refresh_raw}} (s8r_refresh_raw.sql)
+-- S8 refresh status per offer in picks: LEFT JOIN to the re-read refresh_raw (s8r_refresh_raw.sql)
 -- on line_id and url, so offers whose fetch failed still appear. Pure SQL.
 --   unreadable: no fetched row, or both fresh values NULL
 --   confirmed : same stock and unit price within 1 percent (a NULL previous price counts as matching)
