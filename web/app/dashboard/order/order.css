@@ -11,10 +11,12 @@
   z-index: auto;
 }
 
-/* One column that fits one screen: the board on top, the parts list below it, the buying
-   options and the order at the bottom. 162px is the dashboard chrome around the demo: 146px
-   of top bar, crumb and page head above it, 16px of padding below it. */
+/* One column that fits one screen and spans its whole width (other dashboard pages cap .content
+   at 1400px): the board on top, the pricing under it, the parts list below. 162px is the
+   dashboard chrome around the demo: 146px of top bar, crumb and page head above it, 16px of
+   padding below it. */
 .app .content:has(.order-demo) {
+  max-width: none;
   padding-bottom: 16px;
 }
 
