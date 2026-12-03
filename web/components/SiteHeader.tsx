@@ -9,11 +9,18 @@ const NAV = [
   ["For suppliers", "#suppliers"],
   ["Why Sourcery", "#why"],
   ["Control center", "/dashboard"],
+  ["About", "/about"],
 ] as const;
 
-/** Transparent over the hero, then a solid light bar once the light page has slid in. */
-export default function SiteHeader() {
-  const [solid, setSolid] = useState(false);
+/**
+ * Transparent over the hero, then a solid light bar once the light page has slid in.
+ * On a page without the hero (`standalone`) the bar is solid from the start and the
+ * section links lead back to the landing page.
+ */
+export default function SiteHeader({ standalone = false }: { standalone?: boolean }) {
+  const [scrolled, setSolid] = useState(false);
+  const solid = standalone || scrolled;
+  const to = (href: string) => (standalone && href.startsWith("#") ? `/${href}` : href);
   const { isSignedIn, user } = useUser();
 
   useEffect(() => {
@@ -29,12 +36,12 @@ export default function SiteHeader() {
 
   return (
     <header className={`site-header${solid ? " solid" : ""}`}>
-      <a href="#intro" className="site-brand">
+      <a href={standalone ? "/" : "#intro"} className="site-brand">
         Sourcery
       </a>
       <nav>
         {NAV.map(([text, href]) => (
-          <a key={href} href={href}>
+          <a key={href} href={to(href)}>
             {text}
           </a>
         ))}
@@ -55,7 +62,7 @@ export default function SiteHeader() {
         )}
         Dashboard
       </a>
-      <a href="#demo" className="site-cta">
+      <a href={to("#demo")} className="site-cta">
         Try the demo
       </a>
     </header>
