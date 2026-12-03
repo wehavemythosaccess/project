@@ -1,0 +1,42 @@
+# Builds and (re)starts the sourcer stack (sourcer-backend/deploy/compose.yml) on the Verda VM behind
+# sourcer.strau.org. The job runs on the self-hosted runner on that VM, so the image is built there
+# and never leaves the machine. Only pushes to main (and manual runs) deploy.
+name: sourcer-deploy
+on:
+  push:
+    branches: [main]
+    paths: ['sourcer-backend/**', '.github/workflows/sourcer-deploy.yml']
+  workflow_dispatch:
+concurrency:
+  group: sourcer-deploy
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.repository == 'wehavemythosaccess/project' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, sourcer]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write runtime env file
+        env:
+          KEENABLE_API_KEYS: ${{ secrets.KEENABLE_API_KEYS }}
+        run: |
+          umask 077
+          printf 'KEENABLE_API_KEYS=%s\n' "$KEENABLE_API_KEYS" > /opt/sourcer/sourcer.env.new
+          mv /opt/sourcer/sourcer.env.new /opt/sourcer/sourcer.env
+      - name: Build and start
+        working-directory: sourcer-backend/deploy
+        env:
+          GIT_SHA: ${{ github.sha }}
+        run: docker compose up -d --build --remove-orphans --wait --wait-timeout 300
+      - name: Smoke test
+        run: curl -fsS --retry 10 --retry-delay 3 --retry-all-errors https://sourcer.strau.org/v1/ping
+      - name: Logs
+        if: failure()
+        working-directory: sourcer-backend/deploy
+        run: docker compose logs --tail 200
+      - name: Prune old images
+        if: always()
+        run: docker image prune -f > /dev/null
