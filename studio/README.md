@@ -10,7 +10,7 @@ studio/export-glb.sh                    # writes studio/board.glb (~14 MB, gitig
 python3 -m http.server -d studio 8000   # open http://localhost:8000
 ```
 
-You can also open another export with `?glb=<url>`, or drop a `.glb` file onto the viewport.
+You can also open another export with `?glb=<url>`, or drop a `.glb` file onto the viewport. To embed it in a website (`?embed` plus postMessage) and call the export API from a frontend, see [API.md](API.md).
 
 ## Export options (`export-glb.sh`)
 

@@ -189,6 +189,7 @@ function setupModel(root) {
   fitTo(model, false);
   $('count').textContent = `${parts.size} parts`;
   status.hidden = true;
+  notifyParent({ type: 'pcb-studio:loaded', parts: parts.size });
 }
 
 // ---------- appearance ----------
@@ -487,26 +488,46 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------- loading ----------
+// Embedding: ?embed=1 hides the side panels. ?glb=<url> loads a GLB; without it an
+// embedded studio waits for a postMessage { type: 'pcb-studio:load', glb: ArrayBuffer } or
+// { type: 'pcb-studio:load', url }. It answers 'pcb-studio:ready', ':loaded' and ':error'.
+const params = new URLSearchParams(location.search);
+const embedded = params.has('embed');
+if (embedded) document.body.classList.add('embed');
 const loader = new GLTFLoader();
+function notifyParent(msg) { if (window.parent !== window) window.parent.postMessage(msg, '*'); }
+function fail(text, html) {
+  status.hidden = false;
+  if (html) status.innerHTML = html; else status.textContent = text;
+  notifyParent({ type: 'pcb-studio:error', error: text });
+}
 function load(url) {
   status.hidden = false;
   status.textContent = `Loading ${url}…`;
   loader.load(url, (gltf) => setupModel(gltf.scene),
     (p) => { if (p.total) status.textContent = `Loading ${url}… ${Math.round((p.loaded / p.total) * 100)}%`; },
-    () => {
-      status.innerHTML = `Could not load <code>${url}</code>.<br><br>Generate it with <code>studio/export-glb.sh</code>,
-        serve the folder with <code>python3 -m http.server -d studio 8000</code>,<br>or drop a KiCad <code>.glb</code> file here.`;
-    });
+    () => fail(`Could not load ${url}`, embedded ? null : `Could not load <code>${url}</code>.<br><br>Generate it with <code>studio/export-glb.sh</code>,
+        serve the folder with <code>python3 -m http.server -d studio 8000</code>,<br>or drop a KiCad <code>.glb</code> file here.`));
+}
+function loadBuffer(buffer, name = 'board') {
+  status.hidden = false; status.textContent = `Loading ${name}…`;
+  loader.parse(buffer, '', (gltf) => setupModel(gltf.scene), (err) => fail(String(err)));
 }
 viewport.addEventListener('dragover', (e) => e.preventDefault());
 viewport.addEventListener('drop', async (e) => {
   e.preventDefault();
   const file = e.dataTransfer.files[0];
-  if (!file) return;
-  status.hidden = false; status.textContent = `Loading ${file.name}…`;
-  loader.parse(await file.arrayBuffer(), '', (gltf) => setupModel(gltf.scene), (err) => { status.textContent = String(err); });
+  if (file) loadBuffer(await file.arrayBuffer(), file.name);
 });
-load(new URLSearchParams(location.search).get('glb') || 'board.glb');
+window.addEventListener('message', (e) => {
+  const d = e.data;
+  if (!d || d.type !== 'pcb-studio:load') return;
+  if (d.glb instanceof ArrayBuffer) loadBuffer(d.glb);
+  else if (typeof d.url === 'string') load(d.url);
+});
+if (params.get('glb') || !embedded) load(params.get('glb') || 'board.glb');
+else { status.hidden = false; status.textContent = 'Waiting for a board…'; }
+notifyParent({ type: 'pcb-studio:ready' });
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
@@ -524,4 +545,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // Handle for debugging and scripted checks.
-window.studio = { THREE, scene, camera, orbit, gizmo, parts, groups, layers, select, setVisible, showAll, isolate, resetAll, fitTo, get selected() { return selected; } };
+window.studio = { THREE, load, loadBuffer, scene, camera, orbit, gizmo, parts, groups, layers, select, setVisible, showAll, isolate, resetAll, fitTo, get selected() { return selected; } };

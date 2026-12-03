@@ -74,9 +74,14 @@ input[type=color] { width: 40px; height: 24px; border: 1px solid var(--line); ba
 #help { position: absolute; left: 12px; bottom: 10px; font-size: 11px; pointer-events: none; }
 kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; margin: 0 1px; font: 10px ui-monospace, monospace; }
 
+body.embed { grid-template-columns: 1fr; }
+body.embed #sidebar, body.embed #inspector, body.embed #help { display: none; }
+
 @media (max-width: 900px) {
   body { grid-template-columns: 1fr; grid-template-rows: 40vh 1fr auto; overflow: auto; }
   #viewport { grid-row: 1; height: 40vh; }
   #sidebar { grid-row: 2; }
   #inspector { grid-row: 3; }
 }
+body.embed { grid-template-rows: 100%; overflow: hidden; }
+body.embed #viewport { grid-row: auto; height: 100%; }
