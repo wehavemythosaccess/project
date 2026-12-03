@@ -22,6 +22,8 @@ MIN_PAGE = 10
 log = logging.getLogger("sourcer.keenable")
 
 _RS_ID = re.compile(r"\br[0-9a-f]{11}\b")
+_DEGRADED = re.compile(r"(\d+) of \d+ .*?(?:failed and were skipped|semantic extraction failed)", re.I)
+RATE_LIMIT_WAITS = (30, 60, 120)
 
 
 @dataclass
@@ -34,6 +36,8 @@ class SelectResult:
     notes: list[str]
     duration_ms: int
     side_result_sets: list[str] = field(default_factory=list)
+    degraded: bool = False
+    skipped: int = 0
 
 
 class KeenableError(Exception):
@@ -63,6 +67,14 @@ def _error_text(msg: dict) -> str:
     return ("\n".join(p for p in parts if p) or "query failed")[:3000]
 
 
+def is_rate_limited(msg: Any) -> bool:
+    """True when the server refused with an isError result saying the rate limit was reached."""
+    if not isinstance(msg, dict) or "error" in msg:
+        return False
+    result = msg.get("result") or {}
+    return bool(result.get("isError")) and "reached the rate limit" in _error_text(msg).lower()
+
+
 def parse_response(msg: dict, duration_ms: int = 0) -> SelectResult:
     """Turn a tools/call JSON-RPC response into a SelectResult; raise KeenableError on failure."""
     if not isinstance(msg, dict) or "raw" in msg and "result" not in msg and "error" not in msg:
@@ -80,17 +92,22 @@ def parse_response(msg: dict, duration_ms: int = 0) -> SelectResult:
         for m in _RS_ID.findall(t):
             if m != rsid and m not in side:
                 side.append(m)
+    skipped, degraded = 0, False
+    for t in notes:
+        for m in _DEGRADED.finditer(t):
+            degraded = True
+            skipped += int(m.group(1))
     full = "rows" in meta
     columns = meta.get("columns") or []
     columns = [c.get("name", c) if isinstance(c, dict) else c for c in columns]
     return SelectResult(
         result_set_id=rsid, total_rows=meta.get("total_rows"), columns=columns,
         rows=meta["rows"] if full else None, preview_only=not full, notes=notes,
-        duration_ms=duration_ms, side_result_sets=side)
+        duration_ms=duration_ms, side_result_sets=side, degraded=degraded, skipped=skipped)
 
 
 class KeenableClient:
-    def __init__(self, key: KeyRef, timeout_s: int = 400):
+    def __init__(self, key: KeyRef, timeout_s: int = 600):
         self._key = key
         self.label = key.label
         self.timeout_s = timeout_s
@@ -144,10 +161,19 @@ class KeenableClient:
     def select(self, sql: str) -> SelectResult:
         t0 = time.monotonic()
         retries = 0
-        timeouts = 0
+        rl_retries = 0
         while True:
             try:
                 msg = self._attempt(sql)
+                if is_rate_limited(msg):
+                    if rl_retries >= len(RATE_LIMIT_WAITS):
+                        raise KeenableError("Keenable rate limit still reached after "
+                                            f"{len(RATE_LIMIT_WAITS)} retries", retryable=True)
+                    wait = RATE_LIMIT_WAITS[rl_retries]
+                    rl_retries += 1
+                    log.warning("key=%s rate limit, retry %d in %ds", self.label, rl_retries, wait)
+                    time.sleep(wait)
+                    continue
                 break
             except urllib.error.HTTPError as e:
                 code = e.code
@@ -181,12 +207,10 @@ class KeenableClient:
                 raise
             except (OSError, urllib.error.URLError) as e:
                 if _is_timeout(e):
-                    timeouts += 1
-                    log.warning("key=%s timeout after %ss (%d)", self.label, self.timeout_s, timeouts)
-                    if timeouts >= 2:
-                        raise KeenableError(f"Keenable query timed out twice (timeout {self.timeout_s}s)",
-                                            retryable=True) from None
-                    continue
+                    log.warning("key=%s timeout after %ss", self.label, self.timeout_s)
+                    raise KeenableError(
+                        f"Keenable query timed out client-side after {self.timeout_s}s "
+                        "and may still have been charged", retryable=True) from None
                 raise KeenableError(f"Keenable connection error: {type(e).__name__}",
                                     retryable=True) from None
         ms = int((time.monotonic() - t0) * 1000)
@@ -195,8 +219,8 @@ class KeenableClient:
         except KeenableError as e:
             log.warning("key=%s query failed after %dms: %s", self.label, ms, e.message[:200])
             raise
-        log.info("key=%s duration_ms=%d result_set=%s rows=%s", self.label, ms,
-                 res.result_set_id, res.total_rows)
+        log.info("key=%s duration_ms=%d result_set=%s rows=%s degraded=%s skipped=%d", self.label, ms,
+                 res.result_set_id, res.total_rows, res.degraded, res.skipped)
         return res
 
     def fetch_all(self, result_set_id: str, order_by: str, page: int = 200
