@@ -388,6 +388,73 @@
   letter-spacing: -0.01em;
 }
 
+/* Agents: the MCP server */
+
+.agents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 64px;
+  align-items: center;
+  padding-top: 0;
+}
+
+.agents-term {
+  display: grid;
+  gap: 12px;
+  padding: 24px;
+  border-radius: 12px;
+  background: var(--night);
+  color: #dfe4ec;
+  font-size: 15px;
+  line-height: 1.45;
+  box-shadow: 0 20px 50px rgba(10, 15, 28, 0.18);
+}
+
+.agents-cmd,
+.agents-tool {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}
+
+.agents-cmd {
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  color: #aab3c2;
+  overflow-wrap: anywhere;
+}
+
+.agents-cmd span {
+  color: #6f9bff;
+}
+
+.agents-tool {
+  color: #6f9bff;
+}
+
+.agents-tool::before {
+  content: "→ ";
+}
+
+.agents-you {
+  justify-self: end;
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--blue);
+  color: #fff;
+}
+
+.agents-bot {
+  max-width: 85%;
+}
+
+@media (max-width: 900px) {
+  .agents {
+    grid-template-columns: 1fr;
+    gap: 40px;
+  }
+}
+
 /* Control center preview: the real page in a frame */
 
 .visibility {
