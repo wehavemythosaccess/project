@@ -3,12 +3,15 @@
 # SERVICE_IDENTITIES), so only these paths are exposed. Everything else is 404. The read routes
 # (/route/doc, doc-live, ops, orders) are not here: an HTTP handler cannot see its caller, so they
 # stay inside the docker network; clients read the same rows over an authenticated subscription.
+# The ordering MCP routes (/route/mcp, /route/agent/*) are public because they check the caller
+# themselves: an agent API key on /route/mcp, the shared SOURCER_MCP_SECRET on /route/agent/*.
 {$SOURCER_HOST} {
 	@public expression `
 		(method('GET') && path('/v1/database/sourcer/subscribe')) ||
 		(method('POST', 'OPTIONS') && (path('/v1/database/sourcer/call/upload_bom_csv') || path('/v1/identity') || path('/v1/identity/websocket-token'))) ||
 		(method('POST', 'OPTIONS') && path('/v1/database/sourcer/call/set_settings', '/v1/database/sourcer/call/rescue_lines', '/v1/database/sourcer/call/unrescue_line', '/v1/database/sourcer/call/request_risk_analysis', '/v1/database/sourcer/call/set_finding_status', '/v1/database/sourcer/call/cancel_run')) ||
 		(method('POST', 'OPTIONS') && path('/v1/database/sourcer/call/place_order', '/v1/database/sourcer/call/set_order_status', '/v1/database/sourcer/call/set_order_lines_status', '/v1/database/sourcer/route/creem-webhook')) ||
+		(method('GET', 'POST') && (path('/v1/database/sourcer/route/mcp') || path('/v1/database/sourcer/route/agent/*'))) ||
 		(method('GET', 'OPTIONS') && path('/v1/ping'))
 	`
 	handle @public {
