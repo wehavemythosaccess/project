@@ -5,7 +5,9 @@ takes one row dict and returns the snake_case wire object of the reducer's row t
 
 Rules:
   * optional fields are wrapped with opt(); plain fields are the identity/discriminator ones
-    (line_id, role, candidate_mpn, verdict, drop_in, orig_mpn, alt_mpn, seller_class, check_status);
+    (line_id, role, candidate_mpn, verdict, drop_in, orig_mpn, alt_mpn, check_status, and the url of a
+    check). The module's input types (module/src/index.ts) are the source of truth: a field it declares
+    optional is sent as opt(), one it does not know is rejected;
   * conversions never raise: a bad number/date/bool becomes None (and the original column is kept
     in extra_json); a row is never dropped;
   * columns without a typed field stay verbatim in extra_json (a JSON object string).
@@ -296,7 +298,8 @@ def map_prelim(row):
     out = {"line_id": r.u("line_id") or 0, "orderable_mpn": opt(r.s("orderable_mpn")),
            "manufacturer": opt(r.s("manufacturer")), "pkg": opt(r.s("package")), "func": opt(r.s("function")),
            "lifecycle": opt(r.s("lifecycle")), "n_pages": opt(r.u("n_pages")),
-           "median_usd": opt(r.n("median_usd_unit_price")), "datasheet_url": opt(r.s("datasheet_url")),
+           "median_usd": opt(r.n("median_usd_unit_price")), "lead_time": opt(r.s("auth_lead_time", "lead_time")),
+           "datasheet_url": opt(r.s("datasheet_url")),
            "product_url": opt(r.s("product_url"))}
     src = r.raw("lifecycle_sources")
     out["sources"] = _sources(src)
@@ -321,11 +324,12 @@ def map_offer(row):
         "src": opt(r.s("src")),
         "distributor": opt(r.s("distributor")),
         "dist_key": opt(r.s("dist_key")),
-        "seller_class": r.s("seller_class") or "unknown",
+        "seller_class": opt(r.s("seller_class") or "unknown"),
         "offered_mpn": opt(r.s("offered_mpn")),
         "url": opt(url),
         "domain": opt(domain),
         "stock": opt(r.n("stock_n")),
+        "stock_n": opt(r.n("stock_n")),
         "stock_raw": opt(_str(stock_raw)),
         "moq": opt(r.n("moq")),
         "currency": opt(r.s("currency")),
@@ -399,7 +403,7 @@ def map_check(row):
     """S8 -> CheckIn"""
     r = _Row(row)
     out = {"line_id": r.u("line_id") or 0, "role": r.s("role") or "original",
-           "candidate_mpn": r.s("search_mpn") or "", "url": opt(r.s("url")),
+           "candidate_mpn": r.s("search_mpn") or "", "url": r.s("url") or "",
            "distributor": opt(r.s("distributor")), "check_status": r.s("check_status") or "unreadable",
            "prev_stock_n": opt(r.n("prev_stock_n")), "fresh_stock_n": opt(r.n("fresh_stock_n")),
            "prev_unit_price": opt(r.n("prev_unit_price")), "fresh_unit_price": opt(r.n("fresh_unit_price")),
