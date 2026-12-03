@@ -24,7 +24,8 @@ const eur = (value: number) =>
 
 /**
  * The row under an obsolete part: what the run suggests instead, best fit first.
- * `searching` while the run still looks for alternatives.
+ * `searching` while the run still looks for alternatives. A suggestion with an offer can be chosen:
+ * it then replaces the part on the order, at its price.
  */
 export default function AlternativesRow({
   part,
@@ -32,6 +33,9 @@ export default function AlternativesRow({
   searching,
   colSpan,
   all,
+  chosen,
+  canChoose,
+  onChoose,
   onToggle,
   onEnter,
   onLeave,
@@ -42,11 +46,18 @@ export default function AlternativesRow({
   colSpan: number;
   /** Show every suggestion, not only the first few. */
   all: boolean;
+  /** Part number of the suggestion that replaces the part on the order. */
+  chosen?: string;
+  /** False once the order is placed. */
+  canChoose: boolean;
+  /** Choose a suggestion, or `undefined` to go back to the original part. */
+  onChoose: (alt: Alternative | undefined) => void;
   onToggle: () => void;
   onEnter: () => void;
   onLeave: () => void;
 }) {
-  const shown = all ? alternatives : alternatives.slice(0, SHOWN);
+  // A chosen suggestion stays in view, also when it ranks below the first few.
+  const shown = all ? alternatives : alternatives.filter((alt, i) => i < SHOWN || alt.mpn === chosen);
   return (
     <tr className="alts" onMouseEnter={onEnter} onMouseLeave={onLeave} aria-label={`Replacements for ${part}`}>
       {/* The first cell is the Qty column, so the cards start where the Part column does. */}
@@ -55,10 +66,11 @@ export default function AlternativesRow({
         {alternatives.length > 0 ? (
           <ul className="alts-list">
             {shown.map((alt) => {
+              const picked = alt.mpn === chosen;
               const fit = FIT[alt.dropIn] ?? { label: alt.dropIn.replace(/_/g, " "), hint: "" };
               const note = alt.differences ?? alt.compatibility;
               return (
-                <li key={alt.mpn} className={`alt alt-${alt.dropIn}`}>
+                <li key={alt.mpn} className={`alt alt-${alt.dropIn}${picked ? " picked" : ""}`}>
                   <div className="alt-top">
                     <strong>{alt.mpn}</strong>
                     <span className={`alt-fit alt-fit-${alt.dropIn}`} title={fit.hint}>
@@ -68,17 +80,17 @@ export default function AlternativesRow({
                   <span className="alt-meta">{[alt.manufacturer, alt.package].filter(Boolean).join(" · ") || "Maker unknown"}</span>
                   {note && <span className="alt-note">{note}</span>}
                   <span className="alt-price">
-                    {alt.price ? (
+                    {alt.offer ? (
                       <>
-                        <b>{eur(alt.price.unitPrice)}</b>
+                        <b>{eur(alt.offer.unitPrice)}</b>
                         <span>
                           each at{" "}
-                          {alt.price.url ? (
-                            <a href={alt.price.url} target="_blank" rel="noreferrer">
-                              {alt.price.supplier} ↗
+                          {alt.offer.url ? (
+                            <a href={alt.offer.url} target="_blank" rel="noreferrer">
+                              {alt.offer.supplier} ↗
                             </a>
                           ) : (
-                            alt.price.supplier
+                            alt.offer.supplier
                           )}
                         </span>
                       </>
@@ -86,6 +98,22 @@ export default function AlternativesRow({
                       <span className="alt-none">No price for this quantity yet</span>
                     )}
                   </span>
+                  <button
+                    type="button"
+                    className="alt-choose"
+                    aria-pressed={picked}
+                    disabled={!alt.offer || !canChoose}
+                    title={
+                      !alt.offer
+                        ? "It needs a price before it can go on the order"
+                        : picked
+                          ? "Go back to the original part"
+                          : "Order this part instead of the original"
+                    }
+                    onClick={() => onChoose(picked ? undefined : alt)}
+                  >
+                    {picked ? "Selected · use the original" : "Use this part"}
+                  </button>
                 </li>
               );
             })}

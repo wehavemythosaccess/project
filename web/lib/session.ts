@@ -1,4 +1,4 @@
-import type { BomLine, Mode, Placement, RunProgress, SourcedItem } from "./types";
+import type { BomLine, ChosenAlternatives, Mode, Placement, RunProgress, SourcedItem } from "./types";
 
 // Order sessions of the real flow (/dashboard/order): one per sourcing run, kept in this
 // browser's IndexedDB with the uploaded file, so a reload shows the same board and re-attaches
@@ -28,6 +28,8 @@ export interface OrderSession {
     mode: Mode;
     today: number;
     rescued: string[];
+    /** Alternatives that replaced a part on the order. Absent in sessions stored before they could be chosen. */
+    chosen?: ChosenAlternatives;
     paid: boolean;
   };
 }

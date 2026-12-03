@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { PHASES, phaseOf } from "@/lib/sourcer/doc";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readUpload, parsePlacements, toBom } from "@/lib/board";
 import { saveOrder } from "@/lib/orders";
 import { cancelRun, placeOrder, setOrderStatus } from "@/lib/sourcer/orders";
@@ -19,7 +19,17 @@ import {
 } from "@/lib/session";
 import { useAccountSync } from "./useAccountSync";
 import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
-import type { BomLine, LineProgress, Mode, Offer, Placement, RunProgress, SourcedItem } from "@/lib/types";
+import type {
+  Alternative,
+  BomLine,
+  ChosenAlternatives,
+  LineProgress,
+  Mode,
+  Offer,
+  Placement,
+  RunProgress,
+  SourcedItem,
+} from "@/lib/types";
 import AlternativesRow, { isObsolete } from "./Alternatives";
 import BoardLoader from "./BoardLoader";
 import type { BoardArt, PartState } from "./BoardView";
@@ -128,7 +138,18 @@ const dateIn = (today: number, days: number) =>
 export default function Demo({ live = false }: { live?: boolean }) {
   const [name, setName] = useState("");
   const [placements, setPlacements] = useState<Placement[]>([]);
-  const [sourced, setSourced] = useState<Record<string, SourcedItem>>({});
+  // What the sourcing run delivered, and the alternatives the customer chose over a part. A chosen
+  // alternative replaces its line's offer in all three plans, so `sourced` (what the table, the
+  // totals, the checkout and the saved order read) is the run's items with the choices applied.
+  const [rawSourced, setSourced] = useState<Record<string, SourcedItem>>({});
+  const [chosen, setChosen] = useState<ChosenAlternatives>({});
+  const sourced = useMemo(() => {
+    const out = { ...rawSourced };
+    for (const [id, { offer }] of Object.entries(chosen)) {
+      out[id] = { lineId: id, source: "live", runId: rawSourced[id]?.runId, offers: { cheapest: offer, best: offer, fastest: offer } };
+    }
+    return out;
+  }, [rawSourced, chosen]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [mode, setMode] = useState<Mode>("best");
   const [rescued, setRescued] = useState<string[]>([]);
@@ -238,6 +259,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
     setLines(bom);
     setBomFile(bomLines?.length ? file : "");
     setSourced({});
+    setChosen({});
     setRescued([]);
     setPayment("none");
     setToday(Date.now());
@@ -275,6 +297,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
     setLines(toBom(parts));
     setBomFile("");
     setSourced({});
+    setChosen({});
     setProgress(null);
     setFeed([]);
     setPhase("loaded");
@@ -345,6 +368,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
       setLines(s.lines);
       setBomFile(s.bomFile);
       setSourced(s.ordered.sourced);
+      setChosen(s.ordered.chosen ?? {});
       setToday(s.ordered.today);
       setRescued(s.ordered.rescued);
       setPayment(s.ordered.paid ? "paid" : "demo");
@@ -456,6 +480,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
       setLines(order.lines ?? toBom(order.placements));
       setBomFile(order.bomFile ?? "");
       setSourced(order.sourced);
+      setChosen(order.chosen ?? {});
       setMode(order.mode);
       setToday(order.today);
       setRescued(order.rescued ?? []);
@@ -505,8 +530,8 @@ export default function Demo({ live = false }: { live?: boolean }) {
   }, [live, sessionId, runStatus, priced, timing, phase]);
   useEffect(() => {
     if (!live || !sessionId || phase !== "ordered") return;
-    updateSession(sessionId, { status: "ordered", ordered: { sourced, mode, today, rescued, paid: payment === "paid" } });
-  }, [live, sessionId, phase, sourced, mode, today, rescued, payment]);
+    updateSession(sessionId, { status: "ordered", ordered: { sourced, mode, today, rescued, chosen, paid: payment === "paid" } });
+  }, [live, sessionId, phase, sourced, mode, today, rescued, chosen, payment]);
 
   // A placed order (and later rescues) is kept for the team dashboard.
   useEffect(() => {
@@ -585,6 +610,13 @@ export default function Demo({ live = false }: { live?: boolean }) {
     if (!item) return undefined;
     return rescued.includes(line.id) ? item.offers.fastest : item.offers[m];
   };
+  const choose = (lineId: string, alt: Alternative | undefined) =>
+    setChosen((prev) => {
+      const next = { ...prev };
+      if (alt?.offer) next[lineId] = { mpn: alt.mpn, offer: alt.offer };
+      else delete next[lineId];
+      return next;
+    });
   const isLate = (line: BomLine) =>
     phase === "ordered" &&
     !rescued.includes(line.id) &&
@@ -659,7 +691,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
   const keepOrder = () =>
     sessionStorage.setItem(
       STORE_KEY,
-      JSON.stringify({ name, placements, lines, bomFile, sourced, mode, today, rescued, sessionId: sessionRef.current }),
+      JSON.stringify({ name, placements, lines, bomFile, sourced, chosen, mode, today, rescued, sessionId: sessionRef.current }),
     );
 
   // The footnote of the real flow: what the table shows right now, and where it comes from.
@@ -805,6 +837,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
     setLines([]);
     setBomFile("");
     setSourced({});
+    setChosen({});
     setRescued([]);
     setPayment("none");
     setReceipt(null);
@@ -1074,6 +1107,9 @@ export default function Demo({ live = false }: { live?: boolean }) {
                       searching={runActive && lp?.phase !== "done"}
                       colSpan={phase === "ordered" ? 10 : 9}
                       all={Boolean(altsOpen[line.id])}
+                      chosen={chosen[line.id]?.mpn}
+                      canChoose={phase === "sourcing" || phase === "ready"}
+                      onChoose={(alt) => choose(line.id, alt)}
                       onToggle={() => setAltsOpen((prev) => ({ ...prev, [line.id]: !prev[line.id] }))}
                       onEnter={() => setHover(line.id)}
                       onLeave={() => setHover(null)}
@@ -1100,6 +1136,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
                       <span className="sub">
                         {identity ? [identity.package, identity.function].filter(Boolean).join(" · ") || line.category : line.category}
                       </span>
+                      {chosen[line.id] && <span className="sub swapped">Ordering {chosen[line.id].mpn} instead</span>}
                       {live && waiting && !identity && <span className="skel" aria-hidden />}
                       {live && lp && (item?.provisional || !item || !FINAL_PHASES.has(lp.phase)) && phase !== "ordered" && (
                         <span className="sub state">{lineStatus(lp, runActive)}</span>
