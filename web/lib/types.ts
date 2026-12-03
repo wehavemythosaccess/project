@@ -41,6 +41,8 @@ export interface Offer {
   url?: string;
   /** The seller's own order number, e.g. Mouser "595-DRV8353SRTAT". Live offers only, unvalidated. */
   orderCode?: string;
+  /** Manufacturer part number of the offered part. Live offers only. */
+  mpn?: string;
 }
 
 /** What the sourcing stream emits: one BOM line with an offer per mode. */

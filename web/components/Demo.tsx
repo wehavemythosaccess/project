@@ -302,13 +302,19 @@ export default function Demo() {
     setError("");
     // Lines with a live Mouser offer and its order number are ordered at Mouser after
     // payment (priced by Mouser on the server); every other line stays demo-priced.
-    const items: { mouserPartNumber: string; quantity: number }[] = [];
+    // Other live lines with a manufacturer part number go as `mpn`: the server looks them up
+    // at Mouser and charges `unitPrice` for those it cannot find. On Mouser items, `unitPrice`
+    // only prices the server's mock cart (no Mouser key).
+    const items: ({ mouserPartNumber: string } | { mpn: string })[] = [];
     let extra = 0;
     for (const line of lines) {
       const offer = offerFor(line);
       if (!offer) continue;
+      const base = { quantity: line.qty, unitPrice: offer.unitPrice };
       if (offer.supplier === "Mouser" && offer.orderCode && MOUSER_PN.test(offer.orderCode)) {
-        items.push({ mouserPartNumber: offer.orderCode, quantity: line.qty });
+        items.push({ mouserPartNumber: offer.orderCode, ...base });
+      } else if (offer.mpn) {
+        items.push({ mpn: offer.mpn, ...base });
       } else {
         extra += offer.unitPrice * line.qty;
       }

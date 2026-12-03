@@ -3,6 +3,8 @@ import { strFromU8, strToU8, unzlibSync, zlibSync } from "fflate";
 // Mouser API client (https://api.mouser.com/api/docs/ui/index), server-side only.
 //
 // Env:
+//   MOUSER_SEARCH_API_KEY  Search API key. Only used to look up Mouser order numbers for
+//                          exact manufacturer part numbers (findByMpn). Without it, no lookup.
 //   MOUSER_ORDER_API_KEY   Cart and Order API key. Without it, carts are mocks priced
 //                          with the unit prices the caller sends, and nothing is sent to Mouser.
 //   MOUSER_COUNTRY_CODE    Shipping country for prices, default "CH".
@@ -75,6 +77,59 @@ async function call<T extends { Errors?: MouserErrorEntity[] }>(
   }
   return data;
 }
+
+// ---- Lookup ----------------------------------------------------------------
+
+export interface MouserMatch {
+  mouserPartNumber: string;
+  manufacturerPartNumber: string;
+  inStock: number;
+}
+
+const normalize = (mpn: string) => mpn.toUpperCase().replace(/[\s-]/g, "");
+
+/** What the search accepts per part number: 3-40 characters, no pipe (the separator). */
+export const searchableMpn = (mpn: string) => /^[^|]{3,40}$/.test(mpn.trim());
+
+/**
+ * Finds Mouser order numbers for exact manufacturer part numbers, each with at least the
+ * wanted quantity in stock. No guessing: a different or similar part is never returned.
+ * Asks Mouser for 10 part numbers per request (its maximum), to stay under its rate limit.
+ * Returns a map keyed by the normalized MPN; empty without MOUSER_SEARCH_API_KEY.
+ */
+export async function findByMpns(wanted: { mpn: string; quantity: number }[]): Promise<Map<string, MouserMatch>> {
+  const found = new Map<string, MouserMatch>();
+  const key = process.env.MOUSER_SEARCH_API_KEY;
+  const list = wanted.filter((w) => searchableMpn(w.mpn));
+  if (!key || !list.length) return found;
+
+  const need = new Map(list.map((w) => [normalize(w.mpn), w.quantity]));
+  for (let i = 0; i < list.length; i += 10) {
+    const batch = list.slice(i, i + 10).map((w) => w.mpn.trim());
+    const data = await call<{
+      Errors?: MouserErrorEntity[];
+      SearchResults?: {
+        Parts?: { MouserPartNumber: string; ManufacturerPartNumber: string; AvailabilityInStock?: string | null }[];
+      };
+    }>("/search/partnumber", key, {
+      method: "POST",
+      body: { SearchByPartRequest: { mouserPartNumber: batch.join("|"), partSearchOptions: "Exact" } },
+    });
+    for (const p of data.SearchResults?.Parts ?? []) {
+      const id = normalize(p.ManufacturerPartNumber ?? "");
+      const quantity = need.get(id);
+      const inStock = Number.parseInt((p.AvailabilityInStock ?? "").replace(/\D/g, ""), 10) || 0;
+      if (!p.MouserPartNumber || quantity === undefined || inStock < quantity) continue;
+      const best = found.get(id);
+      if (!best || inStock > best.inStock) {
+        found.set(id, { mouserPartNumber: p.MouserPartNumber, manufacturerPartNumber: p.ManufacturerPartNumber, inStock });
+      }
+    }
+  }
+  return found;
+}
+
+export const mpnKey = normalize;
 
 // ---- Cart ------------------------------------------------------------------
 

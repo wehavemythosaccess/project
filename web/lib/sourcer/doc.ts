@@ -28,6 +28,8 @@ export interface RunOffer {
   links?: { source_url?: string | null } | null;
   /** Seller order code as printed on the offer page; may be null or hold several codes. */
   supplier_pn?: string | null;
+  /** Manufacturer part number of the part this offer sells. */
+  offered_mpn?: string | null;
 }
 
 /** EUR value of one unit of each currency, e.g. { USD: 0.92 }. EUR itself is implied. */
@@ -104,6 +106,7 @@ function toOffer(offer: RunOffer, today: number, rates: Rates): Offer | null {
     quoted: offer.currency === "EUR" ? undefined : { price, currency: offer.currency },
     url: offer.links?.source_url ?? undefined,
     orderCode: offer.supplier_pn?.trim() || undefined,
+    mpn: offer.offered_mpn?.trim() || undefined,
   };
 }
 
