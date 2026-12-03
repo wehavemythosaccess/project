@@ -45,3 +45,66 @@
 .app .order-demo .demo .order-actions .btn.ghost:hover:not(:disabled) {
   background: #eef3ff;
 }
+
+/* Run controls in the status strip: Cancel, Start again, New board */
+.pro .demo .runstrip-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.pro .demo .runstrip-count + .runstrip-actions {
+  margin-left: 0;
+}
+
+.pro .demo .runstrip-actions:first-child,
+.pro .demo .runstrip-state + .runstrip-actions {
+  margin-left: auto;
+}
+
+.pro .demo .runstrip-actions .btn.small {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12px;
+}
+
+.app .order-demo .demo .runstrip-actions .btn {
+  color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+.app .order-demo .demo .runstrip-actions .btn:hover:not(:disabled) {
+  background: #eef3ff;
+}
+
+/* Recent boards in the empty state: stored order sessions of this browser */
+.pro .demo .recent-boards {
+  margin-top: 20px;
+  text-align: left;
+}
+
+.pro .demo .recent-boards ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.pro .demo .recent-boards button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink, inherit);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pro .demo .recent-boards button:hover {
+  border-color: var(--blue);
+}

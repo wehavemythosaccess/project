@@ -1,4 +1,4 @@
-import { fetchRates, sourcerConfigured, watchRun } from "./sourcer/client";
+import { fetchRates, RunNotFoundError, sourcerConfigured, watchRun } from "./sourcer/client";
 import { bomCsv, docLineFor, isFinished, pickLiveLines, plansFor, runProgressOf, type Rates } from "./sourcer/doc";
 import type { BomLine, Mode, Offer, RunProgress, SourcedItem } from "./types";
 
@@ -91,11 +91,15 @@ const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 3600) *
  *
  * Unless `options.live` is true, the sourcing backend is never contacted and every line gets
  * simulated offers, as when it is not configured.
+ *
+ * `options.runId` names the run; with `options.resume` the stream re-attaches to that existing
+ * run instead of starting a new (paid) one, and reports `missing` when the backend has no such run.
+ * A run that ended cancelled or missing gets no simulated offers for its unpriced lines.
  */
 export async function* sourceBom(
   lines: BomLine[],
   signal?: AbortSignal,
-  options?: { live?: boolean; onProgress?: (p: RunProgress) => void },
+  options?: { live?: boolean; onProgress?: (p: RunProgress) => void; runId?: string; resume?: boolean },
 ): AsyncGenerator<SourcedItem> {
   const isLive = Boolean(options?.live && sourcerConfigured);
   const mock = (line: BomLine): SourcedItem =>
@@ -110,16 +114,21 @@ export async function* sourceBom(
   }
   if (live.length === 0) return;
 
-  const startedAt = Date.now();
+  let startedAt = Date.now();
   const report = (p: RunProgress) => {
     if (!signal?.aborted) options?.onProgress?.(p);
   };
-  report(runProgressOf(null, live, { startedAt, status: "connecting" }));
+  report(runProgressOf(null, live, { runId: options?.runId, startedAt, status: "connecting" }));
   const sent = new Map<string, string>(); // line id -> offers last yielded, as JSON
   let last: RunProgress | null = null;
   try {
     const rates: Rates = await fetchRates(signal);
-    for await (const { runId, doc, queueAhead } of watchRun("board", bomCsv(live), Date.now() + TIMEOUT_MS, signal)) {
+    const watch = watchRun("board", bomCsv(live), Date.now() + TIMEOUT_MS, signal, {
+      runId: options?.runId,
+      resume: options?.resume,
+    });
+    for await (const { runId, doc, queueAhead, createdAt } of watch) {
+      if (options?.resume) startedAt = createdAt;
       last = runProgressOf(doc, live, { runId, startedAt, queueAhead });
       report(last);
       const finished = isFinished(doc);
@@ -138,10 +147,14 @@ export async function* sourceBom(
     }
   } catch (error) {
     if (signal?.aborted) return;
+    if (error instanceof RunNotFoundError) {
+      report(runProgressOf(null, live, { runId: options?.runId, startedAt, status: "missing" }));
+      return;
+    }
     console.warn("Sourcing backend unavailable, using simulated offers:", error);
     report(last ? { ...last, status: "unreachable" } : runProgressOf(null, live, { startedAt, status: "unreachable" }));
   }
-  if (signal?.aborted) return;
+  if (signal?.aborted || last?.status === "cancelled") return;
   for (const line of live) {
     if (!sent.has(line.id)) yield mock(line);
   }
