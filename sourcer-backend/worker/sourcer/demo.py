@@ -119,6 +119,8 @@ def plan(ds: dict, today: date) -> list[tuple[str, int, list[int], int]]:
             lines = [i for i in chunk if stage in has[i]]
             if lines:
                 steps.append((stage, b, lines, len(rows_of(ds, stage, lines, today))))
+            if stage == "S3B" and lines:             # the verdicts are made again over the broker offers
+                steps.append(("S4", b + 1000, lines, len(rows_of(ds, "S4", lines, today))))
     return steps
 
 
@@ -143,7 +145,7 @@ def upload(ds: dict, stdb: Stdb, run_id: str, *, replace: bool = False, today: d
     written = {"queries": 0, "rows": 0}
     try:
         for stage, batch, line_ids, _ in plan(ds, today):
-            rows = seed_rows(ds) if stage == "S0" else rows_of(ds, stage, line_ids, today)
+            rows = seed_rows(ds) if stage == "S0" else rows_of(ds, "S4" if stage == "S4" else stage, line_ids, today)
             qk = writer.begin(stage, batch, 1, line_ids, TAG, f"demo {stage} batch {batch}")
             writer.page(qk, stage, map_rows(stage, rows), total_rows=len(rows), duration_ms=0, cost_usd=0.0,
                         n_queries=0)
@@ -282,3 +284,142 @@ def start_autoload(stdb: Stdb, ttl_s: int) -> threading.Thread | None:
     t = threading.Thread(target=loop, name="demo-autoload", daemon=True)
     t.start()
     return t
+
+
+# ---------------------------------------------------------------- a demo board uploaded: performed like a real run
+
+# Relative length of each stage query on a real run: `perform` shares the run time out in these proportions.
+# Search, read and extract queries carry no rows of their own, the others (INGEST) write rows.
+DEFAULT_SECONDS = 10.0
+HEAD_SHARE = 0.2                # share of the run time until the first batch of every shard is identified
+SECONDS = {"S0": 0.3, "T0": 2.0, "S1A": 3.5, "S1": 1.2, "S2": 1.0, "XG": 0.6, "S1G": 4.0, "S2G": 1.6, "S3R": 5.0, "S3": 1.4,
+           "S4": 1.0, "S3BR": 4.0, "S3B": 1.4, "S5S": 1.0, "S5P": 5.0, "S5X": 4.0, "S5": 1.6, "S6C": 1.0, "S6R": 4.0,
+           "S6": 1.4, "S6V": 1.0, "S8R": 3.0, "S8": 1.2}
+TAGS = {"S0": "seed", "T0": "transit", "S1A": "s1a", "S1": "prelim", "S2": "candidates", "XG": "generic", "S1G": "generic_raw",
+        "S2G": "generic_cands", "S3R": "offers_raw", "S3": "offers", "S4": "verdict", "S3BR": "broker_raw", "S3B": "broker",
+        "S5S": "alt_seed", "S5P": "alt_pages", "S5X": "alt_extract", "S5": "alternatives", "S6C": "alt_candidates",
+        "S6R": "alt_offers_raw", "S6": "alt_offers", "S6V": "alt_verdict", "S8R": "refresh_raw", "S8": "checks"}
+INGEST = ("S0", "S1", "S3", "S4", "S3B", "S5", "S6", "S6V", "S8")
+
+
+def batch_steps(ids: list[int], kind: dict[int, str], has: dict[int, set[str]], batch: int) -> list[tuple[str, list[int], int]]:
+    """Stage queries of one batch of lines in the order the pipeline runs them: (stage, line ids, batch number)."""
+    gen = [i for i in ids if kind[i] == "generic"]
+    mpn = [i for i in ids if kind[i] != "generic"]
+    out: list[tuple[str, list[int], int]] = []
+    if mpn:
+        out.append(("S1A", mpn, batch))
+    if gen:
+        out += [("XG", gen, batch), ("S1G", gen, batch)]
+    out.append(("S1", ids, batch))
+    if mpn:
+        out.append(("S2", mpn, batch))
+    if gen:
+        out.append(("S2G", gen, batch))
+    out += [("S3R", ids, batch), ("S3", ids, batch), ("S4", ids, batch)]
+    brokers = [i for i in ids if "S3B" in has[i]]
+    if brokers:
+        out += [("S3BR", brokers, batch), ("S3B", brokers, batch), ("S4", brokers, batch + 1000)]
+    alts = [i for i in ids if "S5" in has[i]]
+    if alts:
+        out += [("S5S", alts, batch), ("S5P", alts, batch), ("S5X", alts, batch), ("S5", alts, batch),
+                ("S6C", alts, batch), ("S6R", alts, batch), ("S6", alts, batch), ("S6V", alts, batch)]
+    return out
+
+
+def board(queue: RunQueue, run_id: str, lines: list[dict], cached_ids: list[int]) -> dict | None:
+    """The demo dataset a queued run is an upload of, with its line ids and rows renumbered to the run's lines; None
+    unless every line of the run is cached from one demo run (cache.whole_demo_only) and the lines match one to one."""
+    rows = queue.s.sql(f"SELECT * FROM cached_line WHERE run_id = {_lit(run_id)}")
+    sources = {str(r["source_run_id"]) for r in rows}
+    if len(sources) != 1 or not next(iter(sources)).startswith(PREFIX) or {int(r["line_id"]) for r in rows} != {int(x["line_id"]) for x in lines}:
+        return None
+    src = next(iter(sources))
+    directory = default_dir()
+    path = next((p for p in sorted(directory.glob("*.json")) if run_id_of(p) == src), None) if directory.is_dir() else None
+    if path is None:
+        return None
+    ds = read(str(path))
+    want = {(l["kind"], l["mpn"].strip().lower()): l for l in lines}
+    if len(want) != len(ds["lines"]):
+        return None
+    out = dict(ds, lines=[])
+    for dl in ds["lines"]:
+        req = want.get((dl["kind"], dl["mpn"].strip().lower()))
+        if req is None:
+            return None
+        new = int(req["line_id"])
+        out["lines"].append({**dl, "line_id": new, "mpn": req["mpn"], "qty_per_board": req["qty_per_board"],
+                             "description": req.get("description"), "ref_price_usd": req.get("ref_price_usd"),
+                             "stages": {st: [{**r, "line_id": new} for r in rows_] for st, rows_ in (dl.get("stages") or {}).items()}})
+    return out
+
+
+def perform(run_id: str, ds: dict, shards: list[dict], stdb: Stdb, batch_lines: int, stop: threading.Event) -> list[str]:
+    """Play the dataset into a claimed run the way the pipeline would write it: one thread per shard, every stage query
+    announced (`begin_query`), held for a share of the run time, then closed with its rows. Nothing is queried.
+    Every shard takes SOURCER_DEMO_SECONDS (default 10), the first HEAD_SHARE of it for reading the BOM and identifying
+    the first batch (lines with alternatives are put first, so the obsolete parts show up then). Returns the labels of
+    shards that failed."""
+    total = float(os.environ.get("SOURCER_DEMO_SECONDS", "").strip() or DEFAULT_SECONDS)
+    today = datetime.now(timezone.utc).date()
+    by_id = {l["line_id"]: l for l in ds["lines"]}
+    failed: list[str] = []
+
+    def play(spec: dict) -> None:
+        label, key = spec["label"], spec["key_label"]
+        ids = [int(i) for i in spec["line_ids"]]
+        ids.sort(key=lambda i: "S5" not in (by_id[i].get("stages") or {}))        # stable: lines with alternatives first
+        r = rng(run_id, label)
+        writer = RunWriter(stdb, run_id, label, key)
+        kind = {i: by_id[i]["kind"] for i in ids}
+        has = {i: {s for s, rows in (by_id[i].get("stages") or {}).items() if rows} for i in ids}
+
+        steps: list[tuple[str, list[int], int]] = [("S0", ids, 0), ("T0", ids, 0)]
+        for b in range(0, len(ids), batch_lines):
+            steps += batch_steps(ids[b:b + batch_lines], kind, has, b // batch_lines + 1)
+        checked = [i for i in ids if "S8" in has[i]]
+        if checked:
+            steps += [("S8R", checked, 0), ("S8", checked, 0)]
+        weights = [SECONDS[st] * r.uniform(0.8, 1.2) for st, _, _ in steps]
+        head = next(i for i, (st, _, _) in enumerate(steps) if st == "S1") + 1      # up to the first identification
+        head_t = total * HEAD_SHARE * r.uniform(0.85, 1.25)
+        scale = [head_t / sum(weights[:head]) if i < head else (total - head_t) / sum(weights[head:]) for i in range(len(steps))]
+        t0 = time.monotonic()
+        due = 0.0
+        try:
+            for (stage, line_ids, batch), w, k in zip(steps, weights, scale):
+                if stop.is_set():
+                    raise RuntimeError("stopped")
+                qk = writer.begin(stage, batch, 1, line_ids, TAGS[stage], f"{run_id} {label} {stage} {batch}")
+                due += w * k
+                stop.wait(max(0.0, t0 + due - time.monotonic()))
+                rid = f"r{r.randint(1000, 9999)}{r.randint(10, 99)}"
+                sub = {"lines": [by_id[i] for i in line_ids]}
+                rows = seed_rows(sub) if stage == "S0" else rows_of(sub, stage, line_ids, today)
+                ms = int(w * k * 1000)
+                if stage in INGEST:
+                    writer.page(qk, stage, map_rows(stage, rows), total_rows=len(rows), result_set_id=rid, duration_ms=ms)
+                else:
+                    writer.done(qk, rid, total_rows=max(len(line_ids) * r.randint(2, 9), 1), duration_ms=ms)
+            writer.finish("done")
+            log.info("demo run=%s shard=%s key=%s: %d queries in %.1f s", run_id, label, key, len(steps), time.monotonic() - t0)
+        except Exception as e:                           # noqa: BLE001 - other shards go on
+            log.error("demo run=%s shard=%s failed: %s", run_id, label, e)
+            failed.append(label)
+            try:
+                writer.finish("failed", str(e)[:300])
+            except Exception:                            # noqa: BLE001
+                pass
+
+    threads = [threading.Thread(target=play, args=(sp,), name=f"demo-{run_id}-{sp['label']}", daemon=True) for sp in shards]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return failed
+
+
+def rng(*key):
+    import random
+    return random.Random(" ".join(str(k) for k in key))

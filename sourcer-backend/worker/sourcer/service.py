@@ -145,6 +145,10 @@ def _try_resume(queue: RunQueue, item: dict, pool: KeyPool, stdb: Stdb, cfg: Con
         except Exception as e:                           # noqa: BLE001
             log.error("run %s: could not finish it: %s", run_id, e)
         return
+    board = demo.board(queue, run_id, lines, [x["line_id"] for x in lines])
+    if board:                                            # a demo board is played again, not sourced
+        _launch_demo(run_id, board, todo, stdb, run_cfg, active, "resumed")
+        return
     _launch(run_id, lines, todo, pool, stdb, run_cfg, active, "resumed")
 
 
@@ -157,6 +161,13 @@ def _try_start(queue: RunQueue, item: dict, pool: KeyPool, stdb: Stdb, cfg: Conf
             log.warning("run %s is queued but has no lines, skipped", run_id)
             return
         cached = cache.plan(queue, run_id, cfg)         # lines sourced before: replayed, not sent to Keenable
+        board = demo.board(queue, run_id, lines, cached) if cached else None
+        if board:                                        # the demo board: played like a real run, key by key
+            shards = pipeline.make_shards(lines, pool.labels, cfg.max_shards)
+            if not queue.claim(run_id, cfg.worker_id, shards):
+                return
+            _launch_demo(run_id, board, shards, stdb, cfg, active, "claimed")
+            return
         shards = pipeline.make_shards([x for x in lines if x["line_id"] not in cached], pool.labels, cfg.max_shards)
         if cached:
             shards.append(cache.shard_of(cached))
@@ -168,6 +179,30 @@ def _try_start(queue: RunQueue, item: dict, pool: KeyPool, stdb: Stdb, cfg: Conf
     run_cfg = dataclasses.replace(cfg, build_qty=int(item.get("build_qty") or cfg.build_qty),
                                   destination=item.get("destination") or cfg.destination)
     _launch(run_id, lines, shards, pool, stdb, run_cfg, active, "claimed")
+
+
+def _launch_demo(run_id: str, board: dict, shards: list[dict], stdb: Stdb, cfg: Config, active: dict[str, _Active],
+                 what: str) -> None:
+    entry = _Active(run_id, shards)
+
+    def target() -> None:
+        try:
+            try:                                         # the risk findings of the demo board come with it
+                n = demo.copy_findings(stdb, run_id)
+                if n:
+                    log.info("run %s took %d risk findings from the demo run", run_id, n)
+            except Exception as e:                       # noqa: BLE001
+                log.warning("run %s: demo risk findings not copied: %s", run_id, e)
+            failed = demo.perform(run_id, board, shards, stdb, cfg.batch_lines, entry.stop)
+            log.info("run %s (demo board) finished, failed shards: %s", run_id, ", ".join(failed) or "none")
+        except Exception:                                # noqa: BLE001
+            log.exception("run %s crashed", run_id)
+            pipeline.abort_shards(run_id, shards, stdb, "worker crashed")
+
+    entry.thread = threading.Thread(target=target, name=f"run-{run_id}", daemon=True)
+    active[run_id] = entry
+    log.info("%s run %s (%d lines, demo board, %d shards)", what, run_id, len(board["lines"]), len(shards))
+    entry.thread.start()
 
 
 def _launch(run_id: str, lines: list[dict], shards: list[dict], pool: KeyPool, stdb: Stdb, run_cfg: Config,
