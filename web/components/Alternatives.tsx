@@ -48,23 +48,10 @@ export default function AlternativesRow({
 }) {
   const shown = all ? alternatives : alternatives.slice(0, SHOWN);
   return (
-    <tr className="alts" onMouseEnter={onEnter} onMouseLeave={onLeave}>
-      <td colSpan={colSpan}>
-        <div className="alts-head">
-          <strong>{part} is obsolete</strong>
-          <span>
-            {alternatives.length > 0
-              ? `${alternatives.length} ${alternatives.length === 1 ? "replacement" : "replacements"} suggested, best fit first`
-              : searching
-                ? "Looking for replacements…"
-                : "No replacement found. Check the maker's page or redesign around it."}
-          </span>
-          {alternatives.length > SHOWN && (
-            <button className="alts-more" onClick={onToggle}>
-              {all ? "Show fewer" : `Show all ${alternatives.length}`}
-            </button>
-          )}
-        </div>
+    <tr className="alts" onMouseEnter={onEnter} onMouseLeave={onLeave} aria-label={`Replacements for ${part}`}>
+      {/* The first cell is the Qty column, so the cards start where the Part column does. */}
+      <td aria-hidden />
+      <td colSpan={colSpan - 1}>
         {alternatives.length > 0 ? (
           <ul className="alts-list">
             {shown.map((alt) => {
@@ -83,14 +70,17 @@ export default function AlternativesRow({
                   <span className="alt-price">
                     {alt.price ? (
                       <>
-                        <b>{eur(alt.price.unitPrice)}</b> each at{" "}
-                        {alt.price.url ? (
-                          <a href={alt.price.url} target="_blank" rel="noreferrer">
-                            {alt.price.supplier} ↗
-                          </a>
-                        ) : (
-                          alt.price.supplier
-                        )}
+                        <b>{eur(alt.price.unitPrice)}</b>
+                        <span>
+                          each at{" "}
+                          {alt.price.url ? (
+                            <a href={alt.price.url} target="_blank" rel="noreferrer">
+                              {alt.price.supplier} ↗
+                            </a>
+                          ) : (
+                            alt.price.supplier
+                          )}
+                        </span>
                       </>
                     ) : (
                       <span className="alt-none">No price for this quantity yet</span>
@@ -99,9 +89,16 @@ export default function AlternativesRow({
                 </li>
               );
             })}
+            {alternatives.length > SHOWN && (
+              <li className="alts-more">
+                <button onClick={onToggle}>{all ? "Show fewer" : `+${alternatives.length - SHOWN} more`}</button>
+              </li>
+            )}
           </ul>
+        ) : searching ? (
+          <span className="skel" aria-hidden />
         ) : (
-          searching && <span className="skel" aria-hidden />
+          <p className="alts-state">No replacement found.</p>
         )}
       </td>
     </tr>

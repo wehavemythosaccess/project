@@ -289,72 +289,65 @@
 }
 
 .app .order-demo .demo tr.alts td {
-  padding: 10px 14px 14px;
+  padding: 0 14px 12px 10px;
   background: #fff6f5;
   border-bottom: 1px solid #f3c9c5;
+}
+
+.app .order-demo .demo tr.alts td:first-child {
+  padding: 0;
   box-shadow: inset 4px 0 0 var(--late);
 }
 
 .app .order-demo .demo tr.obsolete td {
-  border-bottom-color: transparent;
-}
-
-.app .order-demo .demo .alts-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 12px;
-  margin-bottom: 8px;
-  font-size: 12.5px;
-}
-
-.app .order-demo .demo .alts-head strong {
-  color: var(--late);
-  font-weight: 600;
-}
-
-.app .order-demo .demo .alts-head span {
-  color: var(--dim);
-}
-
-.app .order-demo .demo .alts-more {
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--blue);
-  font: inherit;
-  cursor: pointer;
+  border-bottom: 0;
 }
 
 .app .order-demo .demo .alts-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 300px));
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.app .order-demo .demo .alt {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 9px 11px;
-  border: 1px solid var(--line);
-  border-left: 3px solid #1a7f4b;
-  border-radius: 8px;
-  background: #fff;
+.app .order-demo .demo .alts-state {
+  margin: 0;
+  color: var(--dim);
   font-size: 12.5px;
 }
 
-.app .order-demo .demo .alt-drop_in_check {
-  border-left-color: #c58a00;
+/* Beyond the first few: a slot at the end of the row that opens the rest */
+.app .order-demo .demo .alts-more {
+  align-self: center;
 }
 
-.app .order-demo .demo .alt-unverified,
-.app .order-demo .demo .alt-not_drop_in {
-  border-left-color: #a3a9b4;
+.app .order-demo .demo .alts-more button {
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.app .order-demo .demo .alts-more button:hover {
+  text-decoration: underline;
+}
+
+.app .order-demo .demo .alt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 12px 10px;
+  border: 1px solid #ecd2cf;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12.5px;
+  line-height: 1.35;
 }
 
 .app .order-demo .demo .alt-top {
@@ -362,16 +355,19 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-bottom: 1px;
 }
 
 .app .order-demo .demo .alt-top strong {
+  min-width: 0;
   overflow-wrap: anywhere;
   font-size: 13.5px;
+  font-weight: 600;
 }
 
 .app .order-demo .demo .alt-fit {
   flex: none;
-  padding: 0 6px;
+  padding: 1px 6px;
   border-radius: 4px;
   background: #e6f4ec;
   color: #1a7f4b;
@@ -398,6 +394,38 @@
   color: var(--dim);
 }
 
+.app .order-demo .demo .alt-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* The price sits at the foot of every card, so prices line up across a row of cards */
+.app .order-demo .demo .alt-price {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.app .order-demo .demo .alt-price b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.app .order-demo .demo .alt-price span {
+  color: var(--dim);
+}
+
 .app .order-demo .demo .alt-price a {
   color: var(--blue);
+}
+
+.app .order-demo .demo tr.alts .skel {
+  width: 240px;
+  height: 56px;
+  margin-top: 0;
+  border-radius: 8px;
 }
