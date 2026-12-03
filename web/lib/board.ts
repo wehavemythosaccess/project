@@ -99,6 +99,10 @@ export interface Upload {
   art?: UploadArt;
   /** A KiCad board, zipped with whatever of its 3D models fit, ready for POST /api/pcb-glb. */
   board?: Uint8Array;
+  /** BOM lines to source, when the upload carried a BOM file. Absent: use toBom(placements). */
+  lines?: BomLine[];
+  /** Name of the BOM file the lines came from. */
+  bomFile?: string;
 }
 
 const PLACEMENT_FILE = /\.csv$/i;
@@ -148,6 +152,16 @@ export async function readUpload(file: File): Promise<Upload> {
     upload = { placements: [...byRef.values()] };
   }
 
+  const bom = findBom(entries);
+  if (bom) {
+    const applied = applyBom(upload.placements, bom.rows);
+    if (applied.lines.length > 0) {
+      upload.placements = applied.placements;
+      upload.lines = applied.lines;
+      upload.bomFile = bom.name.split("/").pop();
+    }
+  }
+
   const gerbers = entries.filter(([name]) => GERBER_FILE.test(name) && !/\.gbrjob$/i.test(name));
   if (gerbers.length > 0) {
     try {
@@ -157,6 +171,201 @@ export async function readUpload(file: File): Promise<Upload> {
     }
   }
   return upload;
+}
+
+export interface BomRow {
+  mpn: string;
+  value: string;
+  manufacturer: string;
+  description: string;
+  footprint: string;
+  designators: string[];
+  qty?: number;
+  dnp: boolean;
+}
+
+/** Splits delimited text into rows of cells: quoted cells, doubled quotes, any line ending. */
+function parseDelimited(text: string, delim: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === delim) {
+      row.push(cell.trim());
+      cell = "";
+    } else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell.trim());
+      cell = "";
+      if (row.some((x) => x !== "")) rows.push(row);
+      row = [];
+    } else cell += c;
+  }
+  row.push(cell.trim());
+  if (row.some((x) => x !== "")) rows.push(row);
+  return rows;
+}
+
+const BOM_PART = [
+  "mpn", "mpn1", "mpn 1", "manufacturer part number", "manufacturer part", "manufacturer part no",
+  "manufacturer part no.", "mfr part", "mfr. part", "mfr part number", "mfr part no", "mfr. part no",
+  "mfr. part no.", "mfr.part no", "mfr part #", "mfg part number", "mfg part", "part number",
+  "partnumber", "part no", "part no.", "part #", "pn",
+];
+const BOM_VALUE = ["value", "comment"];
+const BOM_QTY = ["qty", "quantity", "qty per board", "qty/board", "qnty"];
+const BOM_REF = ["reference", "references", "designator", "designators", "ref", "refs", "refdes", "ref des"];
+const BOM_MANUF = ["manufacturer", "mfr", "mfr.", "manufacturer name", "mfg"];
+const BOM_DESC = ["description", "desc"];
+const BOM_PKG = ["footprint", "package"];
+const BOM_DNP = ["dnp", "do not populate", "do not place", "dnf", "do not fit"];
+const BOM_POPULATE = ["populate", "populated", "fitted"];
+const NO_PART = new Set(["", "-", "--", "n/a", "na", "dnp", "none", "?", "~", "tbd"]);
+
+/** Parses a BOM file, or returns undefined when the text is not one (or is a placement file). */
+export function parseBom(text: string): BomRow[] | undefined {
+  text = text.replace(/^\uFEFF/, "");
+  let best: { delim: string; rows: string[][]; at: number; header: string[] } | undefined;
+  for (const delim of [",", ";", "\t"]) {
+    const rows = parseDelimited(text, delim);
+    for (let at = 0; at < Math.min(rows.length, 40); at++) {
+      const header = rows[at].map((h) => h.toLowerCase().replace(/\s+/g, " ").trim());
+      const has = (names: string[]) => header.some((h) => names.includes(h));
+      const isPlacement = has(COLUMNS.x as unknown as string[]) || has(COLUMNS.y as unknown as string[]);
+      if (isPlacement) continue;
+      if ((has(BOM_PART) || has(BOM_VALUE)) && (has(BOM_QTY) || has(BOM_REF))) {
+        if (!best || header.length > best.header.length) best = { delim, rows, at, header };
+        break;
+      }
+    }
+  }
+  if (!best) return undefined;
+  const { header } = best;
+  const col = (names: string[]) => header.findIndex((h) => names.includes(h));
+  const idx = {
+    mpn: col(BOM_PART),
+    value: col(BOM_VALUE),
+    manuf: col(BOM_MANUF),
+    desc: col(BOM_DESC),
+    pkg: col(BOM_PKG),
+    qty: col(BOM_QTY),
+    ref: col(BOM_REF),
+    dnp: col(BOM_DNP),
+    pop: col(BOM_POPULATE),
+  };
+  const out: BomRow[] = [];
+  for (const cells of best.rows.slice(best.at + 1)) {
+    const get = (i: number) => (i >= 0 ? (cells[i] ?? "").trim() : "");
+    const mpnRaw = get(idx.mpn);
+    const value = get(idx.value);
+    const mpn = NO_PART.has(mpnRaw.toLowerCase()) ? "" : mpnRaw;
+    if (!mpn && NO_PART.has(value.toLowerCase())) continue;
+    const designators = get(idx.ref).split(/[,;\s]+/).filter(Boolean);
+    const qtyText = get(idx.qty);
+    const qty = qtyText === "" ? undefined : parseInt(qtyText, 10);
+    if (qty !== undefined && !(qty > 0)) continue;
+    const dnpText = get(idx.dnp).toLowerCase();
+    const popText = get(idx.pop).toLowerCase();
+    const dnp =
+      mpnRaw.toLowerCase() === "dnp" ||
+      (dnpText !== "" && !/^(0|no|n|false|f|-)$/.test(dnpText)) || /^(0|no|n|false|f|dnp)$/.test(popText);
+    out.push({ mpn, value, manufacturer: get(idx.manuf), description: get(idx.desc), footprint: get(idx.pkg), designators, qty, dnp });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** Picks the BOM among the zip's text entries, preferring file names with "bom". */
+function findBom(entries: [string, Uint8Array][]): { name: string; rows: BomRow[] } | undefined {
+  const files = entries
+    .filter(([name]) => /\.(csv|tsv|txt)$/i.test(name))
+    .sort(([a], [b]) => Number(/bom/i.test(b)) - Number(/bom/i.test(a)));
+  for (const [name, data] of files) {
+    try {
+      const rows = parseBom(strFromU8(data));
+      if (rows) return { name, rows };
+    } catch {
+      // Not text we can read: ignore it.
+    }
+  }
+  return undefined;
+}
+
+const DESC_CATEGORY: [RegExp, string][] = [
+  [/capacitor|\bcap\b/i, "Capacitor"],
+  [/resistor|\bres\b/i, "Resistor"],
+  [/inductor|ferrite|choke/i, "Inductor"],
+  [/diode|\bled\b/i, "Diode"],
+  [/connector|header|socket|receptacle/i, "Connector"],
+  [/transistor|mosfet/i, "Transistor"],
+  [/crystal|oscillator/i, "Crystal"],
+  [/\bic\b|regulator|controller|amplifier|mcu|driver/i, "IC"],
+];
+
+/** Rewrites placement values to the BOM's part numbers and builds the lines to source. */
+export function applyBom(
+  placements: Placement[],
+  rows: BomRow[],
+): { placements: Placement[]; lines: BomLine[] } {
+  const byRef = new Map(placements.map((p) => [p.ref.toLowerCase(), p]));
+  const rewritten = new Map<string, Placement>();
+  const covered = new Set<string>();
+  const hasDesig = rows.some((r) => r.designators.length > 0);
+  for (const row of rows) {
+    if (row.designators.length === 0) continue;
+    for (const d of row.designators) {
+      const p = byRef.get(d.toLowerCase());
+      if (!p) continue;
+      rewritten.set(p.ref, { ...p, val: row.mpn || row.value || p.val });
+      if (!row.dnp) covered.add(p.ref);
+    }
+  }
+  const out = placements.map((p) => rewritten.get(p.ref) ?? p);
+  const lines = toBom(out.filter((p) => covered.has(p.ref)));
+
+  // Rows without designators: match the placement groups the BOM did not cover by value.
+  const rest = out.filter((p) => !covered.has(p.ref) && !rewritten.has(p.ref));
+  const groups = new Map<string, Placement[]>();
+  for (const p of rest) groups.set(p.val.toLowerCase(), [...(groups.get(p.val.toLowerCase()) ?? []), p]);
+  const matched = new Set<string>();
+  const extra: BomLine[] = [];
+  for (const row of rows) {
+    if (row.designators.length > 0 || row.dnp) continue;
+    const key = [row.mpn, row.value].map((t) => t.toLowerCase()).find((t) => t && groups.has(t));
+    if (key) {
+      matched.add(key);
+      continue;
+    }
+    const val = row.mpn || row.value;
+    extra.push({
+      id: `${val}__bom`,
+      val,
+      pkg: row.footprint,
+      category: DESC_CATEGORY.find(([re]) => re.test(row.description))?.[1] ?? "Other",
+      refs: [],
+      qty: row.qty ?? 1,
+    });
+  }
+  // With designators, uncovered parts are left out; without, groups no row named stay (fallback).
+  const fallback = hasDesig ? rest.filter((p) => matched.has(p.val.toLowerCase())) : rest;
+  const all = [...lines, ...toBom(fallback), ...extra];
+  const seen = new Map<string, BomLine>();
+  for (const l of all) {
+    const prev = seen.get(l.id);
+    if (prev) {
+      prev.refs.push(...l.refs);
+      prev.qty += l.qty;
+    } else seen.set(l.id, { ...l, refs: [...l.refs] });
+  }
+  return { placements: out, lines: [...seen.values()].sort((a, b) => b.qty - a.qty) };
 }
 
 /** Splits a KiCad s-expression file into the top-level blocks that start with `(head`. */
