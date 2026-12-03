@@ -422,6 +422,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
           <div className="dropzone">
             <BoardLoader
               label="Building 3D model"
+              expect={20}
               aspect={uploadArt ? uploadArt.width / uploadArt.height : 1}
             />
           </div>
