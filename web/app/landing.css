@@ -1139,3 +1139,13 @@
     margin-top: 16px;
   }
 }
+
+/* Account link in the header */
+.site-account {
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.site-account:hover {
+  opacity: 1;
+}

@@ -930,3 +930,11 @@
     padding: 0 10px;
   }
 }
+
+/* Empty states with a next step */
+.account-empty {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 8px 0;
+}

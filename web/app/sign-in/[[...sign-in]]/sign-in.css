@@ -1,0 +1,29 @@
+:root:has(.sign-in) {
+  background: #f6f7f9;
+  color-scheme: light;
+}
+
+.sign-in {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  min-height: 100vh;
+  padding: 32px 16px;
+  color: #14161b;
+  font-family: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.sign-in-brand {
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.sign-in p {
+  margin-bottom: 12px;
+  color: #5d6470;
+}
