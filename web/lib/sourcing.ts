@@ -74,7 +74,8 @@ function mockOffers(line: BomLine): Record<Mode, Offer> {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // A run takes minutes. Past this, lines without a result keep simulated offers.
-const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 600) * 1000;
+// A whole board takes far longer than a few lines; a run that stops changing ends after the idle limit.
+const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 3600) * 1000;
 
 /**
  * Streams sourced items, one per BOM line, in the order they become available.
