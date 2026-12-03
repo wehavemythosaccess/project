@@ -78,9 +78,10 @@ export async function POST(request: Request) {
   if (checkout.order?.status !== "paid") return Response.json({ ignored: `order ${checkout.order?.status}` });
   if (handled.has(event.id)) return Response.json({ ignored: "duplicate delivery" });
 
-  // Mouser errors still throw (Creem retries); the order is marked failed first.
+  // Mouser errors still throw and Creem retries, so the order stays `ordering` (a failed
+  // order is final and a later successful retry could not report it); the detail says why.
   const mouserFailed = async (error: unknown): Promise<never> => {
-    await report("failed", `Mouser error: ${error instanceof Error ? error.message : String(error)}`);
+    await report("ordering", `Mouser error, will retry: ${error instanceof Error ? error.message : String(error)}`);
     throw error;
   };
   await report("ordering");
