@@ -71,7 +71,7 @@ agg AS (
   GROUP BY line_id, search_mpn, role
 ),
 r AS (
-  SELECT line_id, ref_price_usd FROM {{seed}}
+  SELECT line_id, TRY_CAST(ref_price_usd AS DOUBLE) AS ref_price_usd FROM {{seed}}
 )
 SELECT
   a.line_id,

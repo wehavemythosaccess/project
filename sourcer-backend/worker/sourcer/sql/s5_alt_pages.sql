@@ -2,7 +2,7 @@
 -- at most 10 pages per input row. Reads {{alt_seed}} (S5S).
 -- The page text is NOT selected here (a query may not return full content). The server stores the searched
 -- pages of a per-row search as a side result set (columns url, title, content, query; the response note reads
--- "Per-row search pages saved as result set rXXXX"). The worker passes that side set to S5X as {{alt_pages}}.
+-- "Per-row search pages saved as result set rXXXX"). The worker passes that side set to S5X as its alt_pages input.
 -- This query's own rows only record which pages were found: one row per (line, phrase, page).
 -- The phrase list is repeated verbatim in s5_alt_extract.sql, which rebuilds the same query text to attribute
 -- the stored pages to (line, phrase). Keep both lists and the q expression in step.
