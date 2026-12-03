@@ -8,7 +8,7 @@ export default function Insights() {
   const { advice, settings } = useDashboard();
   return (
     <>
-      <PageHead title="Insights" note="Advice to pass on to suppliers, derived by fixed rules from the order data" />
+      <PageHead title="Advice" note="Advice to pass on to suppliers, derived by fixed rules from the order data" />
       <ul className="advice">
         {advice.map((a) => (
           <li key={a.supplier + a.headline} className="card">

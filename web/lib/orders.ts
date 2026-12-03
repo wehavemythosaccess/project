@@ -38,13 +38,13 @@ export interface Order {
 export type LineStatus = "delivered" | "on_track" | "late" | "rescued";
 
 export const DAY = 86_400_000;
-const STORE_KEY = "mnemos-orders";
-const RESCUE_KEY = "mnemos-rescues";
-const SETTINGS_KEY = "mnemos-settings";
+const STORE_KEY = "sourcery-orders";
+const RESCUE_KEY = "sourcery-rescues";
+const SETTINGS_KEY = "sourcery-settings";
 
 /** Controls the team sets on the System page. */
 export interface Settings {
-  /** Mnemos margin on order volume, in percent. */
+  /** Sourcery margin on order volume, in percent. */
   marginPct: number;
   /** On-time share below which a supplier gets "fix" advice, in percent. */
   onTimeTarget: number;
@@ -164,7 +164,7 @@ function sampleOrders(now: number): Order[] {
       });
     }
     return {
-      id: `MN-${String(1042 + index).padStart(4, "0")}`,
+      id: `SO-${String(1042 + index).padStart(4, "0")}`,
       customer,
       board,
       destination,
@@ -348,11 +348,11 @@ export function supplierAdvice(stats: SupplierStats[], settings: Settings): Advi
 // ---- Money -----------------------------------------------------------------
 
 export interface Economics {
-  /** What customers ordered through Mnemos. */
+  /** What customers ordered through Sourcery. */
   volume: number;
-  /** Mnemos margin on that volume. */
+  /** Sourcery margin on that volume. */
   margin: number;
-  /** Express reorders, which Mnemos pays for under the delivery guarantee. */
+  /** Express reorders, which Sourcery pays for under the delivery guarantee. */
   rescueCost: number;
   net: number;
 }

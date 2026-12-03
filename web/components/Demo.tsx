@@ -128,7 +128,7 @@ export default function Demo() {
   useEffect(() => {
     if (phase !== "ordered" || !today) return;
     saveOrder({
-      id: `MN-D${String(today).slice(-6)}`,
+      id: `SO-D${String(today).slice(-6)}`,
       customer: "Demo visitor",
       board: name,
       destination: "This browser",

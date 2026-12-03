@@ -3,7 +3,7 @@ import Shell from "@/components/dashboard/Shell";
 import "./dashboard.css";
 
 export const metadata: Metadata = {
-  title: "Mnemos · Operations",
+  title: "Sourcery · Control center",
   robots: { index: false },
 };
 

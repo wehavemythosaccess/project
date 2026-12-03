@@ -1,0 +1,324 @@
+/* Everything below the hero: a calm, light layout. The hero keeps the site's dark shader look. */
+
+.hero .wordmark {
+  font-size: clamp(3rem, 15.4vw, 30rem);
+}
+
+.pro {
+  --ink: #14161b;
+  --muted: #5d6470;
+  --line: #e4e7ec;
+  --blue: #0162ff;
+  --night: #0a0f1c;
+  position: relative;
+  z-index: 2;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.pro-section {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 112px 32px;
+}
+
+.pro h2 {
+  max-width: 18em;
+  font-size: clamp(30px, 3.2vw, 44px);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+}
+
+.pro .eyebrow {
+  margin-bottom: 12px;
+  color: var(--blue);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.pro .center {
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+
+.pro-lead {
+  padding-bottom: 32px;
+}
+
+.lead {
+  max-width: 30em;
+  font-size: clamp(22px, 2.3vw, 32px);
+  letter-spacing: -0.015em;
+  line-height: 1.32;
+}
+
+.pro .body {
+  max-width: 32em;
+  margin-top: 20px;
+  color: var(--muted);
+}
+
+/* Steps */
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-top: 56px;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.steps li {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 24px 24px 8px 0;
+}
+
+.steps li + li {
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+
+.step-no {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.steps h3 {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.who {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.who.you {
+  color: var(--blue);
+}
+
+.steps p {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* Dark bands */
+
+.band {
+  background: var(--night);
+  color: #fff;
+}
+
+.band .pro-section {
+  padding-bottom: 40px;
+}
+
+.band .eyebrow {
+  color: #7fb0ff;
+}
+
+.band-note {
+  max-width: 34em;
+  margin-top: 16px;
+  color: #aab3c2;
+}
+
+/* The demo keeps its own dark styling, which expects the site's heavier type. */
+.band-demo {
+  padding: 0 32px 112px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.closing .pro-section {
+  padding-bottom: 96px;
+}
+
+.pro-btn {
+  display: inline-block;
+  margin-top: 28px;
+  padding: 12px 20px;
+  border-radius: 6px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 500;
+  transition: background 0.15s;
+}
+
+.pro-btn:hover {
+  background: #0050d4;
+}
+
+/* Comparison */
+
+.compare {
+  max-width: 980px;
+  margin: 56px auto 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.compare-row {
+  display: grid;
+  grid-template-columns: 180px 1fr 1.2fr;
+  gap: 24px;
+  padding: 22px 28px;
+  font-size: 15px;
+}
+
+.compare-row + .compare-row {
+  border-top: 1px solid var(--line);
+}
+
+.compare-head {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.compare-head .with {
+  color: var(--blue);
+}
+
+.compare strong {
+  font-weight: 600;
+}
+
+.compare .alone {
+  color: #8a909b;
+}
+
+.compare .ours::before {
+  content: "✓";
+  margin-right: 10px;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.compare em {
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: #f1f3f6;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Control center teaser */
+
+.split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 64px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+
+.facts {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.facts li {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 16px;
+  padding: 18px 24px;
+  font-size: 15px;
+}
+
+.facts li + li {
+  border-top: 1px solid var(--line);
+}
+
+.facts strong {
+  font-weight: 600;
+}
+
+.facts span {
+  color: var(--muted);
+}
+
+.pro-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px 32px 32px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  color: #aab3c2;
+  font-size: 14px;
+}
+
+.pro-footer a:hover {
+  color: #fff;
+}
+
+.pro-footer span:first-child {
+  margin-right: auto;
+}
+
+@media (max-width: 900px) {
+  .pro-section {
+    padding: 72px 20px;
+  }
+
+  .steps {
+    grid-template-columns: 1fr;
+  }
+
+  .steps li,
+  .steps li + li {
+    padding: 20px 0;
+    border-left: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .compare-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    padding: 18px 20px;
+  }
+
+  .compare-head {
+    display: none;
+  }
+
+  .split {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+
+  .band-demo {
+    padding: 0 12px 72px;
+  }
+}
+
+/* Quieter entrance than the hero's blur */
+.pro .reveal {
+  filter: none;
+  transform: translateY(12px);
+  transition:
+    opacity 0.5s ease,
+    transform 0.5s ease;
+}
+
+.pro .reveal.in {
+  transform: none;
+}

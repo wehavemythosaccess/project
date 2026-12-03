@@ -13,7 +13,7 @@ export default function Spending() {
       <PageHead title="Spending" note={`Last ${WEEKS} weeks`} />
       <div className="stats">
         <Stat label="Order volume" value={eur(money.volume)} note="what customers ordered" />
-        <Stat label="Mnemos margin" value={eur(money.margin)} note={`${settings.marginPct}% of volume`} />
+        <Stat label="Sourcery margin" value={eur(money.margin)} note={`${settings.marginPct}% of volume`} />
         <Stat label="Rescue costs" value={eur(money.rescueCost)} tone={money.rescueCost ? "bad" : undefined} note="express reorders we pay for" />
         <Stat label="Net" value={eur(money.net)} tone={money.net < 0 ? "bad" : "good"} note="margin minus rescue costs" />
       </div>
@@ -39,7 +39,7 @@ export default function Spending() {
         </Card>
       </div>
       <p className="muted small">
-        Margin uses the rate set under System. Rescue costs assume Mnemos pays for express reorders under the
+        Margin uses the rate set under System. Rescue costs assume Sourcery pays for express reorders under the
         delivery guarantee: 38% over the line value plus €18 courier per line.
       </p>
     </>

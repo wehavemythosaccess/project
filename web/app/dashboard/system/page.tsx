@@ -6,7 +6,7 @@ import { Card, PageHead, Tag } from "@/components/dashboard/ui";
 import { DEFAULT_SETTINGS, type Settings } from "@/lib/orders";
 
 const FIELDS: { key: keyof Settings; label: string; unit: string; min: number; max: number; help: string }[] = [
-  { key: "marginPct", label: "Mnemos margin", unit: "%", min: 0, max: 50, help: "Applied to order volume on the Spending page." },
+  { key: "marginPct", label: "Sourcery margin", unit: "%", min: 0, max: 50, help: "Applied to order volume on the Spending page." },
   { key: "onTimeTarget", label: "On-time target", unit: "%", min: 50, max: 100, help: "Suppliers below it get fix advice." },
   { key: "minLines", label: "Minimum lines for advice", unit: "lines", min: 1, max: 100, help: "Smaller suppliers are skipped." },
   { key: "autoRescueDays", label: "Rescue rule threshold", unit: "days late", min: 1, max: 14, help: "Used by the rescue rule on the Tracking page." },
