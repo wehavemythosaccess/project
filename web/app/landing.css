@@ -913,3 +913,157 @@
     height: 420px;
   }
 }
+
+/* Demo on one screen: board on the left, plans, parts and the order on the right */
+
+.demo-section {
+  max-width: 1480px;
+  padding-bottom: 72px;
+}
+
+#demo {
+  scroll-margin-top: 80px;
+}
+
+.pro .demo {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1fr);
+  gap: 20px;
+  height: clamp(540px, calc(100vh - 104px), 860px);
+  margin-top: 32px;
+}
+
+.demo-main,
+.demo-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pro .demo .viewer {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.pro .demo .powered,
+.pro .demo .modes,
+.pro .demo .table-wrap,
+.pro .demo .orderbar,
+.pro .demo .notice {
+  margin: 0;
+}
+
+.pro .demo .powered a {
+  gap: 2px;
+  padding: 10px 14px;
+}
+
+.pro .demo .powered a span:last-child {
+  display: none;
+}
+
+.pro .demo .powered strong {
+  font-size: 16px;
+}
+
+.pro .demo .powered .label {
+  font-size: 12px;
+}
+
+.pro .demo .mode {
+  gap: 2px;
+  padding: 12px 14px;
+}
+
+.pro .demo .mode-total {
+  font-size: 22px;
+}
+
+.pro .demo .mode .label {
+  font-size: 13px;
+}
+
+.pro .demo .table-wrap {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.pro .demo table {
+  min-width: 0;
+  font-size: 13px;
+}
+
+.pro .demo th,
+.pro .demo td {
+  padding: 8px 10px;
+}
+
+/* Refs and ship-from stay in the data but do not fit beside the board */
+.pro .demo th:nth-child(3),
+.pro .demo td:nth-child(3),
+.pro .demo th:nth-child(5),
+.pro .demo td:nth-child(5) {
+  display: none;
+}
+
+.pro .demo .orderbar {
+  padding-top: 12px;
+}
+
+.pro .demo .orderbar .display-s {
+  margin-top: 0;
+  font-size: 28px;
+}
+
+.pro .demo .btn.big {
+  padding: 12px 20px;
+}
+
+.pro .demo .status {
+  gap: 2px;
+  font-size: 15px;
+}
+
+.pro .demo .notice {
+  font-size: 12px;
+}
+
+.demo-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  border: 1px dashed #cfd4dc;
+  border-radius: 10px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.demo-empty p {
+  max-width: 22em;
+}
+
+@media (max-width: 900px) {
+  .pro .demo {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  .pro .demo .viewer {
+    flex: none;
+    height: 360px;
+  }
+
+  .pro .demo .table-wrap {
+    flex: none;
+    max-height: 60vh;
+  }
+
+  .demo-empty {
+    min-height: 160px;
+  }
+}

@@ -240,6 +240,8 @@ export default function Demo() {
 
   return (
     <div className="demo">
+      {/* Left: the board. Right: plans, parts and the order, all on one screen. */}
+      <div className="demo-main">
       <div
         ref={viewerRef}
         className="viewer"
@@ -324,14 +326,16 @@ export default function Demo() {
           <span className="label dim">One payment for the whole bill of materials ↗</span>
         </a>
       </div>
+      </div>
 
+      <div className="demo-side">
       {error && (
         <p className="notice error" role="alert">
           {error}
         </p>
       )}
 
-      {placements.length > 0 && (
+      {placements.length > 0 ? (
         <>
           <div className="modes" role="tablist" aria-label="Sourcing priority">
             {MODES.map((m) => {
@@ -457,7 +461,12 @@ export default function Demo() {
             reliability index are simulated until the Keenable integration lands.
           </p>
         </>
+      ) : (
+        <div className="demo-empty">
+          <p>Load a board to see its parts, three ways to buy them and the total.</p>
+        </div>
       )}
+      </div>
     </div>
   );
 }
