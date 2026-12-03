@@ -1,4 +1,4 @@
-"""python -m sourcer serve | run --bom FILE [--run-id ID] [--name NAME] | risk"""
+"""python -m sourcer serve | run --bom FILE [--run-id ID] [--name NAME] | risk | demo --file FILE [--dry-run]"""
 from __future__ import annotations
 
 import argparse
@@ -74,11 +74,48 @@ def _risk() -> int:
     return 0
 
 
+def _demo(args) -> int:
+    """Load a recorded demo run (demo.py). Needs only the database token: no Keenable key, no query is made."""
+    from datetime import datetime, timezone
+    from . import demo
+    from .stdb import ReducerError, Stdb
+    try:
+        ds = demo.read(args.file)
+    except (demo.DemoError, OSError, ValueError) as e:
+        _die(f"cannot read the demo dataset: {e}")
+    today = datetime.now(timezone.utc).date()
+    run_id = args.run_id or "demo-" + Path(args.file).stem.lower().replace("_", "-")
+    summary = demo.describe(ds, today)
+    base = os.environ.get("STDB_URL", "").strip() or "http://127.0.0.1:3000"
+    db = os.environ.get("STDB_DB", "").strip() or "sourcer"
+    print(f"demo run {run_id}: {summary['lines']} lines, {summary['queries']} queries, rows per stage "
+          f"{summary['rows_per_stage']}")
+    print(f"target: {base} database {db}" + ("  (dry run, nothing is written)" if args.dry_run else ""))
+    if args.dry_run:
+        return 0
+    if not os.environ.get("STDB_TOKEN", "").strip():
+        _die("missing required environment variable: STDB_TOKEN")
+    stdb = Stdb(base=base, db=db, token=os.environ["STDB_TOKEN"].strip())
+    try:
+        written = demo.upload(ds, stdb, run_id, replace=args.replace, today=today)
+        cached = demo.cached_lines(stdb, run_id)
+    except (demo.DemoError, ReducerError) as e:
+        _die(str(e))
+    print(f"written: {written['queries']} queries, {written['rows']} rows; {cached} of {summary['lines']} lines "
+          f"are in the line cache (served for {os.environ.get('SOURCER_CACHE_TTL_S', '86400')} s by default)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sourcer")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="poll the database for queued runs and run them")
     sub.add_parser("risk", help="analyse runs, order lines and suppliers with Verda inference")
+    d = sub.add_parser("demo", help="load a recorded demo run into the database, and so into the line cache")
+    d.add_argument("--file", required=True, help="demo dataset (.json), see CONTRACT.md, 'Demo data'")
+    d.add_argument("--run-id", help="default: demo-<file name>")
+    d.add_argument("--replace", action="store_true", help="delete an existing run of that id first")
+    d.add_argument("--dry-run", action="store_true", help="read the file and print what would be written")
     p = sub.add_parser("run", help="run one BOM in the foreground")
     p.add_argument("--bom", required=True, help="BOM file (.csv with header, or .json list of objects)")
     p.add_argument("--run-id", help="default: run-<UTC timestamp>")
@@ -90,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "risk":
         return _risk()
+    if args.command == "demo":
+        return _demo(args)
 
     lines = None
     if args.command == "run":

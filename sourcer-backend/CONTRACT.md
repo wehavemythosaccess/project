@@ -527,3 +527,11 @@ The worker reads unhandled events from the public view `creem_event_queue` (same
 `INGEST_IDENTITIES` and no rows to anyone else: `SELECT * FROM creem_event_queue` over
 `POST /v1/database/sourcer/sql` with the worker token, the way it reads queued runs, or a
 subscription. `creem_event` itself is private and only readable by the database owner.
+
+## Demo data
+
+`demo/<name>.json` is a recorded run: lines, the canonical rows of every stage (`S1`, `S3`, `S4`, `S3B`, `S5`, `S6`, `S6V`, `S8`), and a `risk` block (discrete scores 25/45/65/80/95, red from 70). Date columns are offsets (`eta_earliest_in_days`), turned into dates on the day of the load. `demo/build.py` writes `demo/3486_ci_main_pcb_v2.json` from `demo/3486_ci_main_pcb_v2.bom.csv`: part facts and the replacement parts of the obsolete lines are from DigiKey product pages (2026-12-03), stock, price breaks, sellers, dates and scores are made up (seeded, same output on every build).
+
+- `python -m sourcer demo --file demo/X.json [--run-id ID] [--replace] [--dry-run]` writes it through the writer reducers (`create_run`, `begin_query`, `ingest_*`, `finish_shard`) as the finished run `demo-<name>` (cost 0, no Keenable call, needs only `STDB_TOKEN`). The module then puts its lines into `line_cache`, so the same BOM uploaded from the web (build quantity 1, destination `FI`) is replayed line by line instead of queried. The risk findings (at most 60, the highest scores) are stored under the analysis id of the run.
+- `serve` loads every file of `SOURCER_DEMO_DIR` (default `demo/` next to `worker/`) at start and again when its cache entries are older than half of `SOURCER_CACHE_TTL_S`, only while no run is queued or running. `SOURCER_DEMO=0` turns that off; `SOURCER_CACHE_TTL_S=0` (cache off) also disables it.
+- A run whose every line was replayed from a `demo-` run gets that run's risk findings (refs moved to the new run) when the replay ends, so the risk worker needs no inference call for it.

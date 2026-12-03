@@ -1,0 +1,74 @@
+mpn,qty,description,kind
+100pF C_0603_1608Metric,30,Capacitor,generic
+100nF C_0603_1608Metric,28,Capacitor,generic
+742792651 L_0603_1608Metric,20,Inductor,generic
+63849-1,12,Crystal,mpn
+1k R_0603_1608Metric,9,Resistor,generic
+390R R_0603_1608Metric,8,Resistor,generic
+VOL618A-2T,7,IC,mpn
+2N7002 TR,7,Transistor,mpn
+MM3Z3V3T1G,6,Diode,mpn
+215307-6,6,Crystal,mpn
+SN74LVC1G97,6,IC,mpn
+10k R_0603_1608Metric,6,Resistor,generic
+1uF C_0603_1608Metric,6,Capacitor,generic
+3k3 R_0603_1608Metric,6,Resistor,generic
+SL0902A090SM,5,Other,mpn
+502443-0470,5,Crystal,mpn
+39-28-1043,4,Crystal,mpn
+120R R_0603_1608Metric,4,Resistor,generic
+IRLL2705PBF,4,Transistor,mpn
+MCP2562-E/SN,4,IC,mpn
+47k R_0603_1608Metric,4,Resistor,generic
+53398-0571,3,Crystal,mpn
+330uF CP_Elec_18x17.5,3,Capacitor,generic
+10R R_0603_1608Metric,3,Resistor,generic
+742792514 L_1812_4532Metric,3,Inductor,generic
+CG2800LS,3,Other,mpn
+ST485EBDR,2,IC,mpn
+2k7 R_0603_1608Metric,2,Resistor,generic
+5k6 R_0603_1608Metric,2,Resistor,generic
+TPS73733QDRBRQ1,2,IC,mpn
+47uF C_1206_3216Metric,2,Capacitor,generic
+503154-0890,2,Crystal,mpn
+25630801RP2,2,Crystal,mpn
+53398-0871,2,Crystal,mpn
+74990101210,2,Crystal,mpn
+24k R_0603_1608Metric,2,Resistor,generic
+BSS84,2,Transistor,mpn
+39-28-1063,2,Crystal,mpn
+AMIS-42770,2,IC,mpn
+53398-1071,2,Crystal,mpn
+4k7 R_0603_1608Metric,2,Resistor,generic
+6368150-1,1,Crystal,mpn
+AQV252GA,1,IC,mpn
+8k2 R_0603_1608Metric,1,Resistor,generic
+742792642,1,Other,mpn
+D2510-6V0C-AR-WD,1,Crystal,mpn
+47uF CP_Elec_8x10,1,Capacitor,generic
+SRN6045-680M L_Bourns_SRN6045TA,1,Inductor,generic
+0R18 R_1206_3216Metric,1,Resistor,generic
+2-1437565-8,1,Other,mpn
+1k8 R_0603_1608Metric,1,Resistor,generic
+G-TWI3-100EE,1,Crystal,mpn
+CSTCE8M00G15C99-R0,1,Crystal,mpn
+4k3 R_0603_1608Metric,1,Resistor,generic
+249k R_0603_1608Metric,1,Resistor,generic
+4.7uF C_1210_3225Metric,1,Capacitor,generic
+1uF C_1206_3216Metric,1,Capacitor,generic
+15k R_0603_1608Metric,1,Resistor,generic
+2.2uF C_1206_3216Metric,1,Capacitor,generic
+39-28-1103,1,Crystal,mpn
+M50-3600542,1,Crystal,mpn
+503154-1690,1,Crystal,mpn
+598-8170-107F green,1,Diode,mpn
+STM32F302RCT6,1,IC,mpn
+VOR1142M4,1,IC,mpn
+DRV8701ERGER,1,IC,mpn
+SS2PH10-M3,1,Diode,mpn
+LMR16006YDDCR,1,IC,mpn
+53398-0371,1,Crystal,mpn
+TMP112,1,IC,mpn
+172299-1108,1,Crystal,mpn
+330R R_0603_1608Metric,1,Resistor,generic
+150R R_0603_1608Metric,1,Resistor,generic
