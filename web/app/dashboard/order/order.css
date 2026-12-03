@@ -46,44 +46,30 @@
   border-top: 1px solid var(--line);
 }
 
-/* Below: run status, parts list, then plans and order side by side, then the small print.
-   Demo.tsx renders the plans before the list; the rows are assigned here instead, so the
-   landing demo keeps its markup. Rows of parts that are not rendered collapse to nothing. */
+/* Below the board: the pricing (plans and order bar) straight away, then the order's promo code
+   or payment panel, run status, and the parts list, which takes the rest of the screen and scrolls
+   on its own. Demo.tsx renders the plans before the list; the rows are assigned here instead, so
+   the landing demo keeps its markup. Rows of parts that are not rendered collapse to nothing. */
 .app .order-demo .demo-side {
   flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
   gap: 0 24px;
 }
 
 /* Promo code or the payment panel */
 .app .order-demo .demo-side > * {
   grid-column: 1 / -1;
-  grid-row: 5;
-  margin-top: 8px;
-}
-
-.app .order-demo .demo .notice.error {
-  grid-row: 1;
-  margin-bottom: 12px;
-}
-
-.app .order-demo .demo .runstrip {
-  grid-row: 2;
-  margin-bottom: 12px;
-}
-
-.app .order-demo .demo .table-wrap,
-.app .order-demo .demo-empty {
   grid-row: 3;
   margin-top: 0;
+  margin-bottom: 12px;
 }
 
 .app .order-demo .demo .modes {
   grid-column: 1;
-  grid-row: 4;
-  margin-top: 12px;
+  grid-row: 1;
+  margin-bottom: 12px;
 }
 
 .app .order-demo .demo .mode {
@@ -92,17 +78,34 @@
 
 .app .order-demo .demo .orderbar {
   grid-column: 2;
-  grid-row: 4;
+  grid-row: 1;
   align-items: center;
   gap: 24px;
-  margin-top: 12px;
+  margin-bottom: 12px;
   padding-top: 0;
   border-top: 0;
+}
+
+.app .order-demo .demo .notice.error {
+  grid-row: 2;
+}
+
+.app .order-demo .demo .runstrip {
+  grid-row: 4;
+  margin-bottom: 12px;
+}
+
+.app .order-demo .demo .table-wrap,
+.app .order-demo .demo-empty {
+  grid-row: 5;
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 .app .order-demo .demo .notice:not(.error) {
   grid-row: 6;
   margin-top: 8px;
+  margin-bottom: 0;
 }
 
 /* The list has the full width here, so refs and ship-from are shown again */
@@ -138,12 +141,29 @@
     grid-template-rows: none;
   }
 
+  .app .order-demo .demo .modes,
   .app .order-demo .demo .orderbar {
     grid-column: 1;
-    grid-row: 5;
+  }
+
+  .app .order-demo .demo .orderbar {
+    grid-row: 2;
+  }
+
+  .app .order-demo .demo .notice.error {
+    grid-row: 3;
   }
 
   .app .order-demo .demo-side > :not([class*="notice"], .runstrip, .table-wrap, .demo-empty, .modes, .orderbar) {
+    grid-row: 4;
+  }
+
+  .app .order-demo .demo .runstrip {
+    grid-row: 5;
+  }
+
+  .app .order-demo .demo .table-wrap,
+  .app .order-demo .demo-empty {
     grid-row: 6;
   }
 
@@ -164,6 +184,17 @@
 .app .order-demo .demo td {
   border-bottom: 1px solid var(--line);
   vertical-align: top;
+}
+
+/* The header stays while the parts scroll under it. A collapsed table border does not travel
+   with a sticky cell, so the line under the header is a shadow. */
+.app .order-demo .demo th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom: 0;
+  background: #f6f7f9;
+  box-shadow: inset 0 -1px 0 var(--line);
 }
 
 /* "Order what is found so far": a secondary button on the light order bar */
@@ -237,4 +268,134 @@
 
 .pro .demo .recent-boards button:hover {
   border-color: var(--blue);
+}
+
+/* An obsolete part: a red bar and tint on its row, and the replacement suggestions under it. */
+.app .order-demo .demo tr.obsolete td {
+  background: #fff6f5;
+}
+
+.app .order-demo .demo tr.obsolete td:first-child {
+  box-shadow: inset 4px 0 0 var(--late);
+}
+
+.app .order-demo .demo tr.obsolete .lc-obsolete {
+  padding: 1px 7px;
+  background: var(--late);
+  color: #fff;
+  text-transform: uppercase;
+}
+
+.app .order-demo .demo tr.alts td {
+  padding: 10px 14px 14px;
+  background: #fff6f5;
+  border-bottom: 1px solid #f3c9c5;
+  box-shadow: inset 4px 0 0 var(--late);
+}
+
+.app .order-demo .demo tr.obsolete td {
+  border-bottom-color: transparent;
+}
+
+.app .order-demo .demo .alts-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+
+.app .order-demo .demo .alts-head strong {
+  color: var(--late);
+  font-weight: 600;
+}
+
+.app .order-demo .demo .alts-head span {
+  color: var(--dim);
+}
+
+.app .order-demo .demo .alts-more {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  cursor: pointer;
+}
+
+.app .order-demo .demo .alts-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app .order-demo .demo .alt {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-left: 3px solid #1a7f4b;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12.5px;
+}
+
+.app .order-demo .demo .alt-drop_in_check {
+  border-left-color: #c58a00;
+}
+
+.app .order-demo .demo .alt-unverified,
+.app .order-demo .demo .alt-not_drop_in {
+  border-left-color: #a3a9b4;
+}
+
+.app .order-demo .demo .alt-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.app .order-demo .demo .alt-top strong {
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+}
+
+.app .order-demo .demo .alt-fit {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #e6f4ec;
+  color: #1a7f4b;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.app .order-demo .demo .alt-fit-drop_in_check {
+  background: #fff4d6;
+  color: #8a6200;
+}
+
+.app .order-demo .demo .alt-fit-unverified,
+.app .order-demo .demo .alt-fit-not_drop_in {
+  background: #f1f2f4;
+  color: var(--dim);
+}
+
+.app .order-demo .demo .alt-meta,
+.app .order-demo .demo .alt-note,
+.app .order-demo .demo .alt-none {
+  color: var(--dim);
+}
+
+.app .order-demo .demo .alt-price a {
+  color: var(--blue);
 }

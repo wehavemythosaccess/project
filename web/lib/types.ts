@@ -83,6 +83,23 @@ export interface LineProgress {
   /** Seller the verdict names as the best buy. */
   best?: string;
   nAlternatives: number;
+  /** What the run found as replacements, best fit first. Absent before there are any. */
+  alternatives?: Alternative[];
+}
+
+/** A replacement the run suggests for a part, mostly one that is obsolete. */
+export interface Alternative {
+  mpn: string;
+  manufacturer?: string;
+  /** "drop_in": same part in other packing; "drop_in_check": same footprint, check the differences;
+   *  "unverified": found, not checked; "not_drop_in": differs in package or function. */
+  dropIn: string;
+  package?: string;
+  /** What differs from the original, as the part's pages state it. */
+  differences?: string;
+  compatibility?: string;
+  /** The cheapest priced offer for it in the quantity needed, in EUR. */
+  price?: { supplier: string; unitPrice: number; url?: string };
 }
 
 /** The state of a live sourcing run, reported while it streams. */
