@@ -49,6 +49,15 @@ for `keenable.py`; delete it when `keenable.py` exists.
 | `SOURCER_DESTINATION` | ISO country of delivery | `FI` |
 | `SOURCER_BATCH_LINES` | BOM lines per batch query | `15` |
 | `SOURCER_MAX_SHARDS` | upper bound of shards per run (0: one shard per key) | `0` |
+| `MOUSER_ORDER_API_KEY` | Mouser Cart and Order API key (`worker/sourcer/mouser.py`); unset: mock carts, nothing sent to Mouser | – |
+| `MOUSER_SEARCH_API_KEY` | Mouser Search API key, only to find the Mouser number of an exact MPN; unset: such lines are skipped | – |
+| `MOUSER_COUNTRY_CODE` | shipping country for Mouser prices | `CH` |
+| `MOUSER_CURRENCY_CODE` | currency of Mouser carts (Creem charges in EUR) | `EUR` |
+| `MOUSER_CARD_LAST4` | stored card on the Mouser account to pay with | first offered |
+| `MOUSER_SHIPPING_CODE` | Mouser shipping method code | cheapest offered |
+| `MOUSER_SUBMIT_ORDERS` | `true`: submit paid orders to Mouser; otherwise preview only | off |
+| `MOUSER_MAX_ORDER_EUR` | never submit a Mouser order above this total | `50` |
+| `CREEM_WEBHOOK_SECRET` | verifies `creem_event` signatures (HMAC-SHA256 of the raw body) | – |
 
 A key is never logged, stored or sent to SpacetimeDB. Keys are referred to by label
 `k0`, `k1`, … in load order.

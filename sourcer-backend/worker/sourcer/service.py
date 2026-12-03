@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 
-from . import pipeline
+from . import orders, pipeline
 from .config import Config
 from .pipeline import STOPPED
 from .pool import KeyPool
@@ -27,6 +27,8 @@ def serve(pool: KeyPool, stdb: Stdb, cfg: Config) -> None:
     queue = RunQueue(stdb)
     active: dict[str, _Active] = {}
     log.info("worker %s polling every %.1f s, keys: %s", cfg.worker_id, cfg.poll_interval, ", ".join(pool.labels))
+    order_stop = threading.Event()
+    orders.start(stdb, cfg.poll_interval, order_stop)   # prices, payments and Mouser orders
     try:
         while True:
             for run_id in [r for r, a in active.items() if not a.thread.is_alive()]:
@@ -45,6 +47,7 @@ def serve(pool: KeyPool, stdb: Stdb, cfg: Config) -> None:
             time.sleep(cfg.poll_interval)
     except KeyboardInterrupt:
         log.info("stopping")
+        order_stop.set()
         for a in active.values():
             a.stop.set()
         deadline = time.monotonic() + SHUTDOWN_GRACE_S
