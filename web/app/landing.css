@@ -482,6 +482,7 @@
 .pro-footer {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 12px 32px;
   max-width: 1240px;
   margin: 0 auto;
@@ -497,6 +498,19 @@
 
 .pro-footer span:first-child {
   margin-right: auto;
+}
+
+/* Hackathon credit: label plus the event logo */
+.pro-footer .built-at {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pro-footer .built-at img {
+  display: block;
+  height: 27px;
+  width: auto;
 }
 
 /* Quieter entrance than the hero's blur */
