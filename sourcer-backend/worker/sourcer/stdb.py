@@ -1,13 +1,17 @@
 """Write side of the pipeline: push Keenable responses into SpacetimeDB as they arrive.
 
 Python stdlib only. Calls reducers over SpacetimeDB's HTTP API
-(POST /v1/database/<db>/call/<reducer>, JSON body, Bearer token of the orchestrator identity).
+(POST /v1/database/<db>/call/<reducer>, JSON body, Bearer token of the worker identity).
+
+Configuration comes from the environment (STDB_URL, STDB_DB, STDB_TOKEN); constructor
+arguments override it. The token is never logged and never part of an error message.
 
 Wire conventions learned on SpacetimeDB 2.17.0:
   * field names are snake_case on the wire (module declares camelCase, server converts);
   * option values must be {"some": v} / {"none": []}; plain null is rejected;
   * a SenderError thrown by a reducer comes back as HTTP 530 with the message as body;
-  * argument / JSON shape errors come back as HTTP 400.
+  * argument / JSON shape errors come back as HTTP 400;
+  * the SQL endpoint returns positional rows plus a schema; options are [0, v] / [1, []].
 
 Every call is idempotent by construction (deterministic query keys, row ids = query_key#row_idx,
 begin_query ignores a duplicate, ingest of an already seen page upserts identical rows),
@@ -15,9 +19,17 @@ so transport errors and 5xx/504 are simply retried.
 """
 import hashlib
 import json
+import logging
+import os
 import time
 import urllib.error
 import urllib.request
+
+log = logging.getLogger("sourcer.stdb")
+
+DEFAULT_URL = "http://127.0.0.1:3000"
+DEFAULT_DB = "sourcer"
+NO_RETRY = (400, 401, 403, 404, 413, 530)  # caller's fault: do not retry
 
 
 def opt(v):
@@ -25,52 +37,197 @@ def opt(v):
 
 
 class ReducerError(Exception):
-    pass
+    """A call or query failed. `status` is the HTTP status (None for transport errors),
+    `message` the server's body (HTTP 530: the reducer's own error message)."""
+
+    def __init__(self, text, status=None, message=""):
+        super().__init__(text)
+        self.status, self.message = status, message
+
+
+# ---------------------------------------------------------------- SQL result decoding
+
+def _type_tag(t):
+    """('Sum', body) for {"Sum": body}; ('String', []) etc. Tolerates a bare string tag."""
+    if isinstance(t, dict) and len(t) == 1:
+        return next(iter(t.items()))
+    if isinstance(t, str):
+        return t, None
+    return None, None
+
+
+def _name(x):
+    """Element/variant names come as {"some": "x"} or "x" (or {"none": []})."""
+    if isinstance(x, dict):
+        x = x.get("some", None)
+    return x if isinstance(x, str) else None
+
+
+def decode_value(v, t=None):
+    """Decode one SQL-endpoint value into a plain Python value.
+
+    With a type (the `algebraic_type` of the schema element) the decoding is exact:
+    options become the value or None, other sums become the variant name (unit variants)
+    or {"variant": name, "value": v}, products become dicts (lists if unnamed), arrays lists,
+    wrappers like Timestamp / Identity (a product with a single `__x__` field) collapse to
+    their inner value. Without a type the value is returned unchanged.
+    """
+    tag, body = _type_tag(t)
+    if tag == "Sum" and isinstance(v, list) and len(v) == 2 and isinstance(v[0], int):
+        variants = (body or {}).get("variants") or []
+        if 0 <= v[0] < len(variants):
+            var = variants[v[0]]
+            vname, vtype = _name(var.get("name")), var.get("algebraic_type")
+            if len(variants) == 2 and {_name(x.get("name")) for x in variants} == {"some", "none"}:
+                return decode_value(v[1], vtype) if vname == "some" else None
+            inner = decode_value(v[1], vtype)
+            if inner in ([], {}, None):
+                return vname if vname is not None else v[0]
+            return {"variant": vname if vname is not None else v[0], "value": inner}
+        return v
+    if tag == "Product" and isinstance(v, list):
+        els = (body or {}).get("elements") or []
+        names = [_name(e.get("name")) for e in els]
+        decoded = [decode_value(x, els[i].get("algebraic_type") if i < len(els) else None)
+                   for i, x in enumerate(v)]
+        if len(els) == 1 and names[0] and names[0].startswith("__"):
+            return decoded[0]
+        if els and all(names) and len(els) == len(v):
+            return dict(zip(names, decoded))
+        return decoded
+    if tag == "Array" and isinstance(v, list):
+        return [decode_value(x, body) for x in v]
+    return v
+
+
+def decode_sql_result(res):
+    """One statement result of the SQL endpoint ({"schema": ..., "rows": [[...]]}) -> list of dicts."""
+    els = ((res or {}).get("schema") or {}).get("elements") or []
+    names = [_name(e.get("name")) or f"col{i}" for i, e in enumerate(els)]
+    types = [e.get("algebraic_type") for e in els]
+    out = []
+    for row in (res or {}).get("rows") or []:
+        out.append({names[i] if i < len(names) else f"col{i}":
+                    decode_value(x, types[i] if i < len(types) else None) for i, x in enumerate(row)})
+    return out
+
+
+def _lit(s):
+    """SQL string literal."""
+    return "'" + str(s).replace("'", "''") + "'"
+
+
+def _read_token_file(path):
+    with open(path) as f:
+        data = f.read().strip()
+    try:
+        return json.loads(data)["token"]
+    except (ValueError, KeyError, TypeError):
+        return data
 
 
 class Stdb:
-    def __init__(self, base="http://127.0.0.1:3900", db="bomstream", token_file=None, token=None):
-        self.base, self.db = base.rstrip("/"), db
-        self.token = token or json.load(open(token_file))["token"]
+    def __init__(self, base=None, db=None, token=None, token_file=None):
+        self.base = (base or os.environ.get("STDB_URL") or DEFAULT_URL).rstrip("/")
+        self.db = db or os.environ.get("STDB_DB") or DEFAULT_DB
+        token = token or (_read_token_file(token_file) if token_file else None) or os.environ.get("STDB_TOKEN")
+        if not token:
+            raise ValueError("no SpacetimeDB token: set STDB_TOKEN or pass token=")
+        self._token = token
         self.timings = []  # (reducer, seconds, request_bytes)
 
-    def call(self, reducer, args, retries=5):
-        body = json.dumps(args, separators=(",", ":")).encode()
-        url = f"{self.base}/v1/database/{self.db}/call/{reducer}"
+    def __repr__(self):
+        return f"Stdb(base={self.base!r}, db={self.db!r})"
+
+    def _post(self, what, path, data, content_type, retries):
+        url = f"{self.base}/v1/database/{self.db}/{path}"
         for attempt in range(retries + 1):
-            req = urllib.request.Request(url, data=body, method="POST", headers={
-                "Content-Type": "application/json", "Authorization": f"Bearer {self.token}"})
-            t = time.time()
+            headers = {"Authorization": f"Bearer {self._token}"}
+            if content_type:
+                headers["Content-Type"] = content_type
+            req = urllib.request.Request(url, data=data, method="POST", headers=headers)
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:
-                    r.read()
-                self.timings.append((reducer, time.time() - t, len(body)))
-                return
+                    return r.read()
             except urllib.error.HTTPError as e:
                 msg = e.read().decode(errors="replace")[:500]
-                if e.code in (400, 401, 403, 404, 413, 530):  # caller's fault: do not retry
-                    raise ReducerError(f"{reducer}: HTTP {e.code}: {msg}") from None
+                if e.code in NO_RETRY:
+                    raise ReducerError(f"{what}: HTTP {e.code}: {msg}", e.code, msg) from None
                 err = f"HTTP {e.code}: {msg}"
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-                err = repr(e)
+                err = type(e).__name__ + ": " + str(getattr(e, "reason", e))
             if attempt == retries:
-                raise ReducerError(f"{reducer}: gave up after {retries + 1} attempts: {err}")
+                raise ReducerError(f"{what}: gave up after {retries + 1} attempts: {err}")
+            log.warning("%s failed (%s), retry %d/%d", what, err[:200], attempt + 1, retries)
             time.sleep(min(2 ** attempt, 20))
 
-    def sql(self, query):
-        req = urllib.request.Request(f"{self.base}/v1/database/{self.db}/sql", data=query.encode(), method="POST",
-                                     headers={"Authorization": f"Bearer {self.token}"})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            res = json.loads(r.read())[0]
-        names = [e["name"]["some"] for e in res["schema"]["elements"]]
-        return [dict(zip(names, row)) for row in res["rows"]]
+    def call(self, reducer, args, retries=5):
+        body = json.dumps(args, separators=(",", ":"), allow_nan=False).encode()
+        t = time.time()
+        self._post(reducer, f"call/{reducer}", body, "application/json", retries)
+        self.timings.append((reducer, time.time() - t, len(body)))
+
+    def sql(self, query, retries=3):
+        """Run one SQL statement; rows come back as dicts with options/arrays/products decoded."""
+        raw = self._post("sql", "sql", query.encode(), None, retries)
+        res = json.loads(raw)
+        return decode_sql_result(res[0] if isinstance(res, list) and res else None)
+
+
+class RunQueue:
+    """Run queue as seen by the worker: queued runs, their request lines, claiming, creating."""
+
+    def __init__(self, stdb):
+        self.s = stdb
+
+    def queued_runs(self):
+        rows = self.s.sql("SELECT * FROM run WHERE status = 'queued'")
+        return sorted(rows, key=lambda r: str(r.get("created_at", "")))
+
+    def request_lines(self, run_id):
+        rows = self.s.sql(f"SELECT * FROM run_request_line WHERE run_id = {_lit(run_id)}")
+        keep = ("line_id", "mpn", "qty_per_board", "description", "ref_price_usd")
+        out = [{k: r.get(k) for k in keep} for r in rows]
+        return sorted(out, key=lambda r: (r["line_id"] is None, r["line_id"] or 0))
+
+    def claim(self, run_id, worker_id, shards):
+        """Claim a queued run. False if the module refuses (already claimed / not queued)."""
+        specs = [{"label": s["label"], "key_label": s["key_label"],
+                  "line_ids": [int(x) for x in s["line_ids"]]} for s in shards]
+        try:
+            self.s.call("claim_run", {"run_id": run_id, "worker_id": worker_id, "shards": specs})
+        except ReducerError as e:
+            if e.status == 530:
+                log.info("claim_run %s refused: %s", run_id, e.message[:200])
+                return False
+            raise
+        return True
+
+    def create_run(self, run_id, bom_name, lines, build_qty, destination):
+        """Queue a run from the CLI (same reducer the frontend uses, with parsed lines)."""
+        rows = []
+        for i, ln in enumerate(lines, 1):
+            rd = ln.get("description")
+            rp = ln.get("ref_price_usd")
+            rows.append({"line_id": int(ln.get("line_id") or i), "mpn": str(ln["mpn"]),
+                         "qty_per_board": int(ln.get("qty_per_board") or 1),
+                         "description": opt(None if rd is None else str(rd)),
+                         "ref_price_usd": opt(None if rp is None else float(rp))})
+        self.s.call("request_run", {"run_id": run_id, "bom_name": bom_name, "lines": rows,
+                                    "build_qty": int(build_qty), "destination": str(destination)})
 
 
 class RunWriter:
     """What the orchestrator calls around each Keenable query of one shard."""
 
-    REDUCER = {"S0": "ingest_seed", "S1": "ingest_prelim", "S3": "ingest_offers", "S4": "ingest_verdicts",
-               "S5": "ingest_alternatives", "S6": "ingest_offers", "S6V": "ingest_verdicts"}
+    # ingested stage -> reducer
+    REDUCER = {"S0": "ingest_seed", "S1": "ingest_prelim", "S3": "ingest_offers", "S3B": "ingest_offers",
+               "S6": "ingest_offers", "S4": "ingest_verdicts", "S6V": "ingest_verdicts",
+               "S5": "ingest_alternatives", "S8": "ingest_checks"}
+    # reducers that take the stage as an argument
+    STAGE_ARG = ("ingest_offers", "ingest_verdicts")
+    # announced with begin(), closed with done(); no rows
+    INTERMEDIATE = ("S1A", "S2", "S3R", "S3BR", "S5S", "S5P", "S5X", "S6C", "S6R", "T0")
 
     def __init__(self, stdb, run_id, shard, key_label):
         self.s, self.run_id, self.shard, self.key_label = stdb, run_id, shard, key_label
@@ -88,14 +245,23 @@ class RunWriter:
 
     def page(self, qk, stage, rows, *, page_no=0, offset=0, is_last=True, total_rows=None, result_set_id="",
              page_result_set_id="", preview_only=False, notes=(), duration_ms=None, cost_usd=0.10):
+        reducer = self.REDUCER.get(stage)
+        if reducer is None:
+            raise ValueError(f"stage {stage!r} has no rows to ingest (use done() for intermediate stages)")
         meta = {"page_no": page_no, "offset": offset, "is_last": is_last, "total_rows": opt(total_rows),
                 "result_set_id": result_set_id, "page_result_set_id": page_result_set_id,
                 "preview_only": preview_only, "notes": list(notes), "duration_ms": opt(duration_ms),
                 "cost_usd": cost_usd, "sent_at_ms": time.time() * 1000}
         args = {"run_id": self.run_id, "query_key": qk, "meta": meta, "rows": rows}
-        if stage in ("S3", "S6", "S4", "S6V"):
+        if reducer in self.STAGE_ARG:
             args["stage"] = stage
-        self.s.call(self.REDUCER[stage], args)
+        self.s.call(reducer, args)
+
+    def done(self, qk, result_set_id="", total_rows=None, duration_ms=None, notes=(), cost_usd=0.10):
+        """Close an intermediate query (no rows ingested) so the frontend sees its progress."""
+        self.s.call("finish_query", {"run_id": self.run_id, "query_key": qk, "result_set_id": result_set_id,
+                                     "total_rows": opt(total_rows), "duration_ms": opt(duration_ms),
+                                     "notes": list(notes), "cost_usd": cost_usd})
 
     def fail(self, qk, error, duration_ms=None, notes=()):
         self.s.call("fail_query", {"run_id": self.run_id, "query_key": qk, "error": error,
