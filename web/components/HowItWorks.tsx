@@ -6,6 +6,8 @@ interface Step {
   title: string;
   who: "You" | "Sourcery";
   text: string;
+  /** The partner whose service does this step, and what it does there. */
+  partner?: { name: string; does: string; href: string };
   /** Example screen shown next to the step. */
   card: { kicker: string; title: string; tag: string; rows: [string, string][]; action?: string };
 }
@@ -30,7 +32,12 @@ const STEPS: Step[] = [
   {
     title: "Source",
     who: "Sourcery",
-    text: "Every part on the board is matched to suppliers while you watch it appear in 3D.",
+    text: "Every part on the board is matched to sellers while you watch it appear in 3D.",
+    partner: {
+      name: "Keenable",
+      does: "searches the web and reads the seller pages for each part: stock, price breaks and delivery dates.",
+      href: "https://keenable.ai",
+    },
     card: {
       kicker: "Sourcing",
       title: "41 of 67 lines found",
@@ -60,7 +67,12 @@ const STEPS: Step[] = [
   {
     title: "Pay",
     who: "Sourcery",
-    text: "One checkout for every part on the board, handled through Creem.",
+    text: "One checkout for every part on the board, instead of a cart per distributor.",
+    partner: {
+      name: "Creem",
+      does: "runs the checkout: one payment covers every part and every supplier on the board.",
+      href: "https://www.creem.io",
+    },
     card: {
       kicker: "Checkout",
       title: "€169.04",
@@ -94,7 +106,7 @@ const STEPS: Step[] = [
 /** Pinned while scrolling: the steps advance and the example screen on the left follows. */
 export default function HowItWorks() {
   const { track, active, go } = usePinnedSteps(STEPS.length);
-  const { card } = STEPS[active];
+  const { card, partner } = STEPS[active];
 
   return (
     <div className="pin-track" ref={track} style={{ "--steps": STEPS.length } as React.CSSProperties}>
@@ -122,6 +134,13 @@ export default function HowItWorks() {
               </dl>
               {card.action && <span className="mock-action">{card.action}</span>}
             </div>
+            {partner && (
+              <a className="partner" href={partner.href} target="_blank" rel="noreferrer">
+                <span>Powered by</span>
+                <strong>{partner.name}</strong>
+                <span>{partner.name} {partner.does}</span>
+              </a>
+            )}
           </div>
           <ol className="how-steps">
             {STEPS.map((step, i) => (
@@ -135,7 +154,10 @@ export default function HowItWorks() {
                     <span className="step-title">{step.title}</span>
                     <span className="step-text">{step.text}</span>
                   </span>
-                  <span className={`who${step.who === "You" ? " you" : ""}`}>{step.who}</span>
+                  <span className={`who${step.who === "You" ? " you" : ""}`}>
+                    {step.who}
+                    {step.partner && <b> + {step.partner.name}</b>}
+                  </span>
                 </button>
               </li>
             ))}
