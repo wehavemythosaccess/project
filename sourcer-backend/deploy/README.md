@@ -20,6 +20,22 @@ Client: `DbConnection.builder().withUri('wss://sourcer.strau.org').withDatabaseN
 
 `.github/workflows/sourcer-deploy.yml` runs on every push to `main` that touches `sourcer-backend/**`, on the self-hosted runner `verda-sourcer` (label `sourcer`) on the VM itself. It writes `/opt/sourcer/sourcer.env` (mode 0600) from the repo secret `KEENABLE_API_KEYS`, then runs `docker compose up -d --build --wait`. A code-only change rebuilds in seconds; a cold build takes about 40 s.
 
-- A deploy never deletes data. The module is published without `--delete-data` and without confirming `break-clients`, so SpacetimeDB refuses a schema change that needs a manual migration (changing a column type, for example) and one that drops or renames a table. When that happens the database keeps serving the previous module with all its rows, the worker is not started, the container stays unhealthy and the workflow fails after its wait timeout; the entrypoint logs `PUBLISH FAILED, DATA KEPT`. Fix it by making the change additive (a new table instead of a changed one) and pushing again. To change the schema anyway, a human repeats the `spacetime publish` call from `entrypoint.sh` by hand inside the container and decides what is lost: add `break-clients` to `--yes` to drop removed tables, or `--delete-data=on-conflict` (with `delete-data` in `--yes`) to wipe the database.
+- A deploy never deletes data: the module is published without `--delete-data`. See "Schema changes" below for what a deploy can and cannot change.
 - The worker starts only when `KEENABLE_API_KEYS` and `SOURCER_ANCHOR_RESULT_SET` are set; otherwise the database runs and runs stay queued.
 - By hand on the VM: `docker compose -f sourcer-backend/deploy/compose.yml up -d --build --wait` from a checkout, and `docker compose -p sourcer logs -f` for logs.
+
+## Schema changes
+
+SpacetimeDB migrates the schema of a running database on every publish ([automatic migrations](https://spacetimedb.com/docs/databases/automatic-migrations)). It has no migration for changing a column in place; the supported way is to add, not alter ([incremental migrations](https://spacetimedb.com/docs/databases/incremental-migrations)).
+
+| Change in `module/src` | Deploy |
+|---|---|
+| new table, new index, new reducer | goes through |
+| new column at the end of a table with a default, e.g. `note: t.string().default('')` or `eta: t.option(t.string()).default(undefined)` | goes through, existing rows get the default |
+| changed or removed reducer, removed table that has no rows | goes through, connected clients are disconnected and reconnect |
+| column type changed, column removed, renamed or moved, column added without a default or not at the end | refused |
+| removed or renamed table that has rows | refused |
+
+To change what a column holds, add a new column at the end with a default, write both for a while, and stop reading the old one; it stays in the table. To restructure a table, add a table `<name>_v2`, read from it first and fall back to the old table, as the incremental migrations page describes. To remove a table, delete its rows with a reducer first.
+
+When a publish is refused, the database keeps serving the previous module with all its rows, the worker is not started, the container stays unhealthy and the workflow fails after its wait timeout; the entrypoint logs `PUBLISH FAILED, DATA KEPT`. Fix the module as above and push again.
