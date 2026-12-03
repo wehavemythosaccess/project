@@ -1,0 +1,44 @@
+// Shared contract between the demo UI and the sourcing integrations.
+// Changing these shapes is a cross-lane change: announce it in the team channel.
+
+export type Mode = "cheapest" | "best" | "fastest";
+
+/** One physical part on the board, from a KiCad placement file. Units: mm, degrees. */
+export interface Placement {
+  ref: string;
+  val: string;
+  pkg: string;
+  x: number;
+  y: number;
+  rot: number;
+  side: "top" | "bottom";
+}
+
+/** One line of the bill of materials: all placements sharing value and package. */
+export interface BomLine {
+  id: string;
+  val: string;
+  pkg: string;
+  category: string;
+  refs: string[];
+  qty: number;
+}
+
+export interface Offer {
+  supplier: string;
+  /** Where the part ships from, e.g. "Shenzhen, CN". */
+  origin: string;
+  carrier: string;
+  /** Price per piece in EUR. */
+  unitPrice: number;
+  /** Calendar days from order to delivery. */
+  leadDays: number;
+  /** Reliability index, 0 (never arrives on time) to 100 (always does). */
+  reliability: number;
+}
+
+/** What the sourcing stream emits: one BOM line with an offer per mode. */
+export interface SourcedItem {
+  lineId: string;
+  offers: Record<Mode, Offer>;
+}

@@ -144,7 +144,16 @@ feat(api)!: return token as object instead of string
 
 ## Commands
 
-Not defined yet: the repo has no stack. The scaffold PR replaces this section with the exact install, dev, lint, test and build commands. Keep them current, because agents run what is written here.
+The web app (Next.js 16, TypeScript) lives in `web/`. Run everything from there. Keep these current, because agents run what is written here.
+
+```bash
+cd web
+npm ci          # install
+npm run dev     # dev server on http://localhost:3000
+npm run build   # the check: compiles and type-checks; must pass before a PR
+```
+
+There is no lint or test command yet. Read `web/AGENTS.md` before writing Next.js code.
 
 ## Definition of done
 

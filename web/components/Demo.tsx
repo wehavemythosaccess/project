@@ -1,0 +1,431 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { readUpload, parsePlacements, toBom } from "@/lib/board";
+import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
+import type { BomLine, Mode, Offer, Placement, SourcedItem } from "@/lib/types";
+import type { BoardArt, PartState } from "./BoardView";
+
+const BoardView = dynamic(() => import("./BoardView"), { ssr: false });
+
+const SAMPLE_URL = "/sample/omodri_laas-all-pos.csv";
+const SAMPLE_NAME = "ODRI uDriver v3";
+const SAMPLE_ART = {
+  top: "/sample/board-top.svg",
+  bottom: "/sample/board-bottom.svg",
+  // From public/sample/board.json, written by scripts/render-board.mjs.
+  x: 0,
+  y: -50,
+  width: 50,
+  height: 50,
+} satisfies BoardArt;
+const STORE_KEY = "mnemos-order";
+const MODES: Mode[] = ["cheapest", "best", "fastest"];
+
+type Phase = "idle" | "sourcing" | "ready" | "ordered";
+type Payment = "none" | "paid" | "demo";
+
+const eur = (value: number) =>
+  new Intl.NumberFormat("en-IE", {
+    style: "currency",
+    currency: "EUR",
+    minimumFractionDigits: value < 1 ? 3 : 2,
+    maximumFractionDigits: value < 1 ? 3 : 2,
+  }).format(value);
+
+const dateIn = (today: number, days: number) =>
+  new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short" }).format(
+    new Date(today + days * 86_400_000),
+  );
+
+export default function Demo() {
+  const [name, setName] = useState("");
+  const [placements, setPlacements] = useState<Placement[]>([]);
+  const [sourced, setSourced] = useState<Record<string, SourcedItem>>({});
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [mode, setMode] = useState<Mode>("best");
+  const [rescued, setRescued] = useState<string[]>([]);
+  const [payment, setPayment] = useState<Payment>("none");
+  const [hover, setHover] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [today, setToday] = useState(0);
+  const run = useRef<AbortController | null>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(true);
+
+  const lines = useMemo(() => toBom(placements), [placements]);
+
+  const start = useCallback(async (parts: Placement[], label: string) => {
+    run.current?.abort();
+    const controller = new AbortController();
+    run.current = controller;
+    setError("");
+    setName(label);
+    setPlacements(parts);
+    setSourced({});
+    setRescued([]);
+    setPayment("none");
+    setToday(Date.now());
+    setPhase("sourcing");
+    for await (const item of sourceBom(toBom(parts), controller.signal)) {
+      if (controller.signal.aborted) return;
+      setSourced((prev) => ({ ...prev, [item.lineId]: item }));
+    }
+    if (!controller.signal.aborted) setPhase("ready");
+  }, []);
+
+  const loadSample = async () => {
+    try {
+      const csv = await fetch(SAMPLE_URL).then((r) => r.text());
+      await start(parsePlacements(csv), SAMPLE_NAME);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load the sample board.");
+    }
+  };
+
+  const loadFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      await start(await readUpload(file), file.name);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not read that file.");
+    }
+  };
+
+  // Coming back from Creem: restore the order saved before the redirect.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("checkout_id")) return;
+    const saved = sessionStorage.getItem(STORE_KEY);
+    window.history.replaceState(null, "", window.location.pathname + "#demo");
+    if (!saved) return;
+    fetch(`/api/checkout?${params}`)
+      .then((r) => r.json())
+      .then(({ paid }) => {
+        if (!paid) {
+          setError("Creem returned, but the payment could not be verified.");
+          return;
+        }
+        const order = JSON.parse(saved);
+        setName(order.name);
+        setPlacements(order.placements);
+        setSourced(order.sourced);
+        setMode(order.mode);
+        setToday(order.today);
+        setPayment("paid");
+        setPhase("ordered");
+        document.getElementById("demo")?.scrollIntoView();
+      })
+      .catch(() => setError("Could not verify the payment."));
+  }, []);
+
+  // The 3D view only renders while it is on screen.
+  useEffect(() => {
+    if (!viewerRef.current) return;
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
+    observer.observe(viewerRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (phase === "sourcing" && tableRef.current) {
+      tableRef.current.scrollTop = tableRef.current.scrollHeight;
+    }
+  }, [sourced, phase]);
+
+  const offerFor = (line: BomLine, m: Mode = mode): Offer | undefined => {
+    const item = sourced[line.id];
+    if (!item) return undefined;
+    return rescued.includes(line.id) ? item.offers.fastest : item.offers[m];
+  };
+  const isLate = (line: BomLine) =>
+    phase === "ordered" &&
+    !rescued.includes(line.id) &&
+    (offerFor(line)?.reliability ?? 100) < LATE_BELOW;
+
+  const summary = (m: Mode) => {
+    let total = 0;
+    let days = 0;
+    for (const line of lines) {
+      const offer = offerFor(line, m);
+      if (!offer) continue;
+      total += offer.unitPrice * line.qty;
+      days = Math.max(days, offer.leadDays);
+    }
+    return { total, days };
+  };
+  const current = summary(mode);
+  const sourcedLines = lines.filter((line) => sourced[line.id]);
+  const lateCount = lines.filter(isLate).length;
+  // Latest arrivals, newest last. Object keys keep insertion order, i.e. arrival order.
+  const recent = Object.keys(sourced)
+    .slice(-4)
+    .map((id) => lines.find((line) => line.id === id))
+    .filter((line): line is BomLine => Boolean(line));
+
+  const states: Record<string, PartState> = {};
+  for (const line of sourcedLines) states[line.id] = isLate(line) ? "late" : "sourced";
+
+  const order = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amountCents: Math.round(current.total * 100),
+          lines: lines.length,
+          mode,
+        }),
+      });
+      if (response.ok) {
+        const { url } = await response.json();
+        sessionStorage.setItem(
+          STORE_KEY,
+          JSON.stringify({ name, placements, sourced, mode, today }),
+        );
+        window.location.assign(url);
+        return;
+      }
+      if (response.status !== 503) {
+        setError((await response.json()).error ?? "Checkout failed.");
+        return;
+      }
+      // Creem is not configured on this deployment: continue without payment.
+      setPayment("demo");
+      setPhase("ordered");
+    } catch {
+      setError("Checkout failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="demo">
+      <div
+        ref={viewerRef}
+        className="viewer"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          loadFile(e.dataTransfer.files[0]);
+        }}
+      >
+        {placements.length > 0 ? (
+          <BoardView
+            placements={placements}
+            states={states}
+            hover={hover}
+            scanning={phase === "sourcing"}
+            art={name === SAMPLE_NAME ? SAMPLE_ART : undefined}
+            paused={!inView}
+          />
+        ) : (
+          <div className="dropzone">
+            <p className="display-s">Drop a board</p>
+            <p className="label dim">
+              KiCad placement file (*-pos.csv) or a zip that contains one
+            </p>
+          </div>
+        )}
+        <div className="viewer-top label">
+          <span>{name || "No board loaded"}</span>
+          <span>
+            {placements.length > 0 &&
+              `${sourcedLines.length} / ${lines.length} lines sourced · ${placements.length} parts`}
+          </span>
+        </div>
+        {placements.length > 0 && (
+          <>
+            <div className="progress" aria-hidden>
+              <span style={{ width: `${(sourcedLines.length / lines.length) * 100}%` }} />
+            </div>
+            <ul className="hud label" aria-live="off">
+              {phase === "sourcing" ? (
+                recent.map((line) => (
+                  <li key={line.id}>
+                    <span className="dim">Found</span> {line.val} <span className="dim">×</span>
+                    {line.qty} <span className="dim">→</span> {sourced[line.id].offers[mode].supplier}
+                  </li>
+                ))
+              ) : (
+                <li>All {lines.length} lines found</li>
+              )}
+            </ul>
+          </>
+        )}
+        <div className="viewer-actions">
+          <button className="btn" onClick={loadSample}>
+            Use sample board
+          </button>
+          <button className="btn ghost" onClick={() => fileRef.current?.click()}>
+            Upload file
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".csv,.zip"
+            hidden
+            onChange={(e) => {
+              loadFile(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="powered">
+        <a href="https://keenable.ai" target="_blank" rel="noreferrer">
+          <span className="label dim">Sourcing and risk index</span>
+          <strong>Keenable</strong>
+          <span className="label dim">Time Machine search over historical supplier data ↗</span>
+        </a>
+        <a href="https://www.creem.io" target="_blank" rel="noreferrer">
+          <span className="label dim">Checkout and payments</span>
+          <strong>Creem</strong>
+          <span className="label dim">One payment for the whole bill of materials ↗</span>
+        </a>
+      </div>
+
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {placements.length > 0 && (
+        <>
+          <div className="modes" role="tablist" aria-label="Sourcing priority">
+            {MODES.map((m) => {
+              const s = summary(m);
+              return (
+                <button
+                  key={m}
+                  role="tab"
+                  aria-selected={mode === m}
+                  className={`mode${mode === m ? " on" : ""}`}
+                  disabled={phase === "ordered"}
+                  onClick={() => setMode(m)}
+                >
+                  <span className="label">{m}</span>
+                  <span className="mode-total">{eur(s.total)}</span>
+                  <span className="label dim">
+                    {s.days > 0 ? `complete by ${dateIn(today, s.days)}` : "…"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="table-wrap" ref={tableRef} data-lenis-prevent>
+            <table>
+              <thead>
+                <tr>
+                  <th>Qty</th>
+                  <th>Part</th>
+                  <th>Refs</th>
+                  <th>Supplier</th>
+                  <th>Ships from</th>
+                  <th className="num">Unit</th>
+                  <th className="num">Total</th>
+                  <th>Delivery</th>
+                  <th className="num">Index</th>
+                  {phase === "ordered" && <th>Status</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {sourcedLines.map((line) => {
+                  const offer = offerFor(line)!;
+                  const late = isLate(line);
+                  const wasRescued = rescued.includes(line.id);
+                  return (
+                    <tr
+                      key={line.id}
+                      className={late ? "late" : undefined}
+                      onMouseEnter={() => setHover(line.id)}
+                      onMouseLeave={() => setHover(null)}
+                    >
+                      <td>{line.qty}</td>
+                      <td>
+                        {line.val}
+                        <span className="sub">{line.category}</span>
+                      </td>
+                      <td className="dim">
+                        {line.refs.slice(0, 3).join(" ")}
+                        {line.refs.length > 3 && ` +${line.refs.length - 3}`}
+                      </td>
+                      <td>
+                        {offer.supplier}
+                        <span className="sub">{offer.carrier}</span>
+                      </td>
+                      <td>{offer.origin}</td>
+                      <td className="num">{eur(offer.unitPrice)}</td>
+                      <td className="num">{eur(offer.unitPrice * line.qty)}</td>
+                      <td>{dateIn(today, offer.leadDays)}</td>
+                      <td className="num">{offer.reliability}</td>
+                      {phase === "ordered" && (
+                        <td>
+                          {late ? (
+                            <button
+                              className="btn small"
+                              onClick={() => setRescued((prev) => [...prev, line.id])}
+                            >
+                              Late · rescue via Mouser
+                            </button>
+                          ) : wasRescued ? (
+                            "Rescued · DHL Express"
+                          ) : (
+                            "On track"
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="orderbar">
+            <div>
+              <p className="label dim">
+                {phase === "ordered" ? "Order total" : `${sourcedLines.length} lines`}
+              </p>
+              <p className="display-s">{eur(current.total)}</p>
+            </div>
+            {phase === "ordered" ? (
+              <p className="status">
+                {lateCount === 0
+                  ? "All lines on track."
+                  : `${lateCount} of ${lines.length} lines running late.`}
+                <span className="label dim">
+                  {payment === "paid"
+                    ? "Paid via Creem"
+                    : "Demo order · no payment taken"}
+                </span>
+              </p>
+            ) : (
+              <button className="btn big" disabled={phase !== "ready" || busy} onClick={order}>
+                {phase === "sourcing"
+                  ? "Sourcing via Keenable…"
+                  : busy
+                    ? "Opening Creem checkout…"
+                    : "Order everything · Creem"}
+              </button>
+            )}
+          </div>
+          <p className="notice label dim">
+            Demo data: the board and part positions are real. Prices, suppliers, dates and the
+            reliability index are simulated until the Keenable integration lands.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
