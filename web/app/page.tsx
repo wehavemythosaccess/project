@@ -32,11 +32,6 @@ export default function Page() {
               <br />
               shipped like software
             </p>
-            <p>
-              Upload a board.
-              <br />
-              Order every part with one click.
-            </p>
           </div>
           <h1 className="enter">
             <span className="wordmark ink">Sourcery</span>
