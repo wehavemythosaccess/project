@@ -1,15 +1,15 @@
 -- S1G raw product listings for generic BOM lines (no manufacturer part number, only a value and a package).
 -- Reads {{generic}}: line_id BIGINT, spec VARCHAR (for example '100nF 0402 X7R 16V capacitor'), qty_per_board BIGINT.
--- Sources (src column):
---   search  : per-row WEB_SEARCH, one row per (line, phrase), 4 phrasings. A page is kept only when its text
---             contains the spec's value token (or an equivalent unit form) and the package token; at most
---             4 pages per line, shop-like pages with prices first.
---   szlcsc_fetch / findchips_fetch : one constructed search URL per line and source,
+-- LCSC is the only source (src column):
+--   search  : per-row WEB_SEARCH, one row per (line, phrase), 3 LCSC phrasings. A page is kept only when it is
+--             on lcsc.com and its text contains the spec's value token (or an equivalent unit form) and the
+--             package token; at most 4 pages per line, product pages with prices first.
+--   szlcsc_fetch : one constructed search URL per line,
 --             one WEB_FETCH expression per row. Markdown link targets are stripped and only the first 6,000 characters
 --             of a fetched page go to the extraction (the szlcsc result table is 40,000 characters
 --             of mostly link URLs and timed out at 16,000 and 14,000 characters; 6,000 is the retry).
 --             DigiKey keyword URLs were tried and dropped: for a value and package they return category pages.
--- Page count per line is at most 4 + 2 = 6, so a batch of 15 lines stays far below the 2,000-row LLM limit.
+-- Page count per line is at most 4 + 1 = 5, so a batch of 15 lines stays far below the 2,000-row LLM limit.
 -- SEM_EXTRACT_ALL then gives one row per listed product. Extracted names never equal carried columns.
 -- Carried helper columns for s2g: kind, pkg, val_alts (value token and equivalent unit forms, lower case,
 -- no spaces), pg_val / pg_pkg (page text contains the value / package token).
@@ -60,10 +60,11 @@ FROM (
           CAST('search' AS VARCHAR) AS src,
           url,
           content,
-          CASE WHEN regexp_matches(url, 'lcsc|digikey|mouser|octopart|findchips|jlcpcb|farnell|tme\.eu|rs-online|arrow|newark|element14|aliexpress|ebay|amazon') THEN 2 ELSE 0 END
+          CASE WHEN contains(url, '/product-detail/') THEN 2 ELSE 0 END
           + CASE WHEN regexp_matches(content, '(?i)in stock|\$ ?[0-9]|US\$|¥|库存') THEN 1 ELSE 0 END AS pref,
           list_bool_or(list_transform(val_alts, a -> contains(lower(replace(replace(replace(content, ' ', ''), 'µ', 'u'), 'μ', 'u')), a)))
-            AND (pkg = '' OR contains(content, pkg)) AS keep
+            AND (pkg = '' OR contains(content, pkg))
+            AND regexp_matches(url, '(?i)^https?://(www\.)?lcsc\.com/') AS keep
         FROM (
           SELECT
             line_id, spec, qty_per_board, kind, pkg, val_alts,
@@ -71,7 +72,7 @@ FROM (
           FROM (
             SELECT
               g.line_id, g.spec, g.qty_per_board, g.kind, g.pkg, g.val_alts,
-              g.spec || p.suffix AS q
+              p.prefix || g.spec || p.suffix AS q
             FROM (
         SELECT
           line_id, spec, qty_per_board,
@@ -103,11 +104,10 @@ FROM (
         FROM {{generic}}
       ) AS g
             CROSS JOIN (VALUES
-              (' price stock'),
-              (' LCSC'),
-              (' DigiKey'),
-              (' SMD chip reel')
-            ) AS p(suffix)
+              ('site:lcsc.com ', ''),
+              ('site:lcsc.com ', ' in stock'),
+              ('', ' LCSC')
+            ) AS p(prefix, suffix)
           )
         )
       )
@@ -160,8 +160,7 @@ FROM (
         FROM {{generic}}
       ) AS g
         CROSS JOIN (VALUES
-          ('szlcsc_fetch', 'https://so.szlcsc.com/global.html?k='),
-          ('findchips_fetch', 'https://www.findchips.com/search/')
+          ('szlcsc_fetch', 'https://so.szlcsc.com/global.html?k=')
         ) AS v(src, pre)
       )
     )
