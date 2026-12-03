@@ -129,7 +129,7 @@ class OrderLoop:
                 if r["status"] == "pending" and r["supplier_pn"] in prices:
                     r["unit_price_eur"] = prices[r["supplier_pn"]]
         self.s.call("set_order_priced", {
-            "id": order_id, "cart_key": opt(cart_key), "cart_total_cents": cart_cents,
+            "id": order_id, "cart_key": opt(cart_key), "cart_total_cents": opt(cart_cents if cart_key else None),
             "extra_cents": extra_cents, "lines_json": json.dumps(report),
         })
         log.info("order %s priced: %d at Mouser (%.2f EUR), %d skipped (%.2f EUR)", order_id,
@@ -139,7 +139,8 @@ class OrderLoop:
 
     def take_payments(self) -> None:
         secret = os.environ.get("CREEM_WEBHOOK_SECRET", "").strip()
-        events = self.s.sql("SELECT * FROM creem_event WHERE handled = false")
+        # Public view: unhandled events, visible only to the worker identity (INGEST_IDENTITIES).
+        events = self.s.sql("SELECT * FROM creem_event_queue")
         if events and not secret:
             log.warning("%d Creem events waiting, but CREEM_WEBHOOK_SECRET is not set", len(events))
             return
@@ -174,14 +175,16 @@ class OrderLoop:
     # ------------------------------------------------------------ 3. order
 
     def order_paid(self) -> None:
+        # Only orders this loop priced (they carry a cart); others belong to another flow.
         for order in self.s.sql("SELECT * FROM purchase_order WHERE status = 'paid'"):
-            self.place(order)
+            if order.get("cart_key"):
+                self.place(order)
 
     def place(self, order: dict) -> None:
         order_id, checkout_id = order["id"], order.get("checkout_id")
         cart_key = order.get("cart_key")
         keys = [l["key"] for l in self._lines(order_id) if l.get("status") == "pending"]
-        if not cart_key or not keys:
+        if not keys:
             self._status(order_id, "ordered", checkout_id, "nothing to order at Mouser")
             return
         quoted = _cents(order.get("cart_total_cents"))
@@ -203,12 +206,12 @@ class OrderLoop:
         except mouser.MouserError as e:
             self._status(order_id, "failed", checkout_id, str(e))
             self.s.call("set_order_lines_status", {"keys": keys, "status": "failed",
-                                                   "supplier_order_id": opt(None), "detail": str(e)})
+                                                   "supplier_order_id": "", "detail": str(e)})
             return
 
         if result.submitted:
             self.s.call("set_order_lines_status", {"keys": keys, "status": "ordered",
-                                                   "supplier_order_id": opt(result.order_id),
+                                                   "supplier_order_id": result.order_id or "",
                                                    "detail": f"Mouser {result.shipping}"})
             self._status(order_id, "ordered", checkout_id,
                          f"Mouser order {result.order_id}, {result.total:.2f} {result.currency}")
@@ -217,7 +220,7 @@ class OrderLoop:
                    "MOUSER_SUBMIT_ORDERS is off" if not _flag("MOUSER_SUBMIT_ORDERS") else
                    f"total above MOUSER_MAX_ORDER_EUR ({_max_order_eur():.2f})")
             self.s.call("set_order_lines_status", {"keys": keys, "status": "pending",
-                                                   "supplier_order_id": opt(None), "detail": "preview"})
+                                                   "supplier_order_id": "", "detail": "preview"})
             # Stays in `ordering`: previewed, not submitted. A human decides what happens next.
             self._status(order_id, "ordering", checkout_id,
                          f"preview only: {why}; Mouser total {result.total:.2f} {result.currency}")
@@ -228,8 +231,17 @@ class OrderLoop:
                                          "checkout_id": checkout_id or "", "detail": detail[:500]})
 
 
-def start(stdb: Stdb, poll_interval: float, stop: threading.Event) -> threading.Thread:
-    """Run the order loop in a daemon thread next to the run queue."""
+def enabled() -> bool:
+    """SOURCER_ORDERS=on turns the loop on. Off by default: while web/app/api/webhooks/creem still
+    orders at Mouser itself, both running would order the same cart twice."""
+    return os.environ.get("SOURCER_ORDERS", "").strip().lower() in ("1", "on", "true", "yes")
+
+
+def start(stdb: Stdb, poll_interval: float, stop: threading.Event) -> threading.Thread | None:
+    """Run the order loop in a daemon thread next to the run queue (only with SOURCER_ORDERS=on)."""
+    if not enabled():
+        log.info("order loop off (set SOURCER_ORDERS=on once the web Mouser path is removed)")
+        return None
     loop = OrderLoop(stdb, poll_interval)
     thread = threading.Thread(target=loop.run_forever, args=(stop,), name="orders", daemon=True)
     thread.start()

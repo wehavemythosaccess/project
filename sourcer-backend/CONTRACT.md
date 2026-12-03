@@ -49,6 +49,7 @@ for `keenable.py`; delete it when `keenable.py` exists.
 | `SOURCER_DESTINATION` | ISO country of delivery | `FI` |
 | `SOURCER_BATCH_LINES` | BOM lines per batch query | `15` |
 | `SOURCER_MAX_SHARDS` | upper bound of shards per run (0: one shard per key) | `0` |
+| `SOURCER_ORDERS` | `on`: run the order loop (price, Creem events, Mouser order). Keep off while `web/app/api/webhooks/creem` still orders at Mouser | off |
 | `MOUSER_ORDER_API_KEY` | Mouser Cart and Order API key (`worker/sourcer/mouser.py`); unset: mock carts, nothing sent to Mouser | – |
 | `MOUSER_SEARCH_API_KEY` | Mouser Search API key, only to find the Mouser number of an exact MPN; unset: such lines are skipped | – |
 | `MOUSER_COUNTRY_CODE` | shipping country for Mouser prices | `CH` |
