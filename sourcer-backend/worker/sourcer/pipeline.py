@@ -25,9 +25,12 @@ BROKER_VERDICTS = {"UNAVAILABLE", "NO_PRICE", "NO_DATA"}
 PICK_URLS = ("eta_standard_url", "eta_overall_url", "best_auth_url")
 SPLIT_STEP = 100_000            # batch number step of the halves a lossy stage is split into (see _Shard.split_stage)
 SYNTH_BATCH = 9_000_000         # batch number of the NO_DATA verdicts written for lines that have none
-# Intermediate stages that search, fetch or extract per row: when the server notes say per-row searches were skipped
-# or the 2,000-row limit was hit, the stage is run again for the halves of its lines (extraction timeouts are not).
-LOSSY = ("S1A", "S1G", "S3R", "S3RA", "S3RB", "S3BR", "S3BRA", "S3BRB", "S5P", "S5X", "S6R", "S6RA", "S6RB", "S8R")
+GEN_PRELIM_BATCH = 8_000_000    # batch number offset of the prelim rows written for generic lines (stage S1)
+# Intermediate stages of phase 2 and later that search, fetch or extract per row: when the server notes say per-row
+# searches were skipped or the 2,000-row limit was hit (extraction timeouts are not), the stage is run again once for the two halves of its lines (never split further). The
+# identification stages (S1A, S1G) are not in here: their lossy result is accepted (noted), so that identification
+# finishes fast and offers start early.
+LOSSY = ("S3R", "S3RA", "S3RB", "S3BR", "S3BRA", "S3BRB", "S5P", "S5X", "S6R", "S6RA", "S6RB", "S8R")
 INTERMEDIATE = "done"           # mode of stages whose rows are never read: sent with show_preview, nothing read back
 
 
@@ -174,6 +177,7 @@ class _Shard:
         """Run fn(*item) for every item in its own thread (one batch each; the key slots bound the parallelism),
         each with its own copy of the ids. Returns the results in order."""
         out: list = [None] * len(items)
+        no = [item[1] if callable(item[0]) else item[0] for item, _ in items]    # batch number of each item
 
         def target(i: int, item: tuple, ids: dict[str, str]) -> None:
             self._local.ids = ids
@@ -181,12 +185,12 @@ class _Shard:
                 out[i] = fn(*item)
             except Exception as e:             # noqa: BLE001 - a batch must not take the others down
                 log.exception("run=%s shard=%s batch thread crashed", self.run_id, self.label)
-                self.note_failure(item[0], "batch", f"{type(e).__name__}: {e}")
+                self.note_failure(no[i], "batch", f"{type(e).__name__}: {e}")
             finally:
                 self._local.ids = None
 
         threads = [threading.Thread(target=target, args=(i, item, dict(ids)), daemon=True,
-                                    name=f"shard-{self.label}-b{item[0]}")
+                                    name=f"shard-{self.label}-b{no[i]}")
                    for i, (item, ids) in enumerate(items)]
         for t in threads:
             t.start()
@@ -205,16 +209,28 @@ class _Shard:
         self.soft("T0", "transit", batch=0)
         seed_all = ids["seed"]
         step = self.cfg.batch_lines
+        istep = max(1, min(self.cfg.ident_batch_lines, step))
         batches = [self.lines[i:i + step] for i in range(0, len(self.lines), step)]
         self.offer_sets: list[str] = []         # final offers of each batch (and of its alternatives)
         self.verdict_sets: list[str] = []
         self.final_verdicts: list[dict] = []    # rows of the verdicts that stand at the end (for the refresh picks)
         # Every batch runs its own chain in its own thread, start to end: 1. identification and candidates (S1A, S1,
         # S2 / S1G, S2G), 2. offers and verdicts (S3R, S3, S4, broker branch), 3. alternatives. No batch waits for
-        # another one, so a slow batch does not hold back the offers of the others.
-        many = len(batches) > 1
+        # another one, so a slow batch does not hold back the offers of the others. Identification of a batch runs in
+        # small identification batches (ident_batch_lines, one kind of line each, numbered 1.. over the shard), all of
+        # them at once; the batch's seed, prelim and candidates are then unions (inline subqueries, no extra query)
+        # of theirs.
+        subs: list[list[tuple[int, list[dict]]]] = [[] for _ in batches]   # per batch: (identification no, lines)
+        n = 0
+        for k, chunk in enumerate(batches):
+            for kind_lines in ([x for x in chunk if x.get("kind") != "generic"],
+                               [x for x in chunk if x.get("kind") == "generic"]):
+                for j in range(0, len(kind_lines), istep):
+                    n += 1
+                    subs[k].append((n, kind_lines[j:j + istep]))
         base = dict(ids)
-        self._in_batches(self._batch, [((b, chunk, seed_all, many), base) for b, chunk in enumerate(batches, start=1)])
+        self._in_batches(self._batch, [((b, chunk, subs[b - 1], seed_all), base)
+                                       for b, chunk in enumerate(batches, start=1)])
         if self.stop.is_set():
             raise StageFailed(STOPPED)
 
@@ -227,9 +243,14 @@ class _Shard:
                 self.soft("S8", "checks", batch=0)
         return self.failures
 
-    def _batch(self, b: int, chunk: list[dict], seed_all: str, many: bool) -> None:
-        """The whole chain of one batch, phase after phase; a phase that has nothing more to run ends the batch."""
-        st = self._phase(self.batch_prelim, b, chunk, seed_all, many)
+    def _batch(self, b: int, chunk: list[dict], subs: list[tuple[int, list[dict]]], seed_all: str) -> None:
+        """The whole chain of one batch, phase after phase; a phase that has nothing more to run ends the batch.
+        Identification runs in the batch's identification batches (subs), in parallel, and is merged after."""
+        ident = self._in_batches(self._phase, [((self.batch_prelim, n, sub, seed_all), dict(self.ids))
+                                               for n, sub in subs])
+        st = self.merge_ident(chunk, [x for x in ident if x], seed_all)
+        if st:
+            self._local.ids = st["ids"]
         for phase in (self.batch_offers, self.batch_alternatives):
             if not st:
                 return
@@ -256,56 +277,71 @@ class _Shard:
         self.failures.append(text)
         log.error("run=%s shard=%s %s (the shard goes on with what exists)", self.run_id, self.label, text)
 
-    def batch_prelim(self, b: int, chunk: list[dict], seed_all: str, many: bool) -> dict | None:
-        """Phase 1 of a batch: identification (prelim) and candidate part numbers."""
+    def batch_prelim(self, b: int, chunk: list[dict], seed_all: str) -> dict | None:
+        """Phase 1 of an identification batch: identification (prelim) and candidate part numbers. Returns the
+        result sets of its candidates (mpn and generic lines apart) and of its prelim, or None when it has no
+        candidates. The seed and {{generic}} are inline subqueries over the shard's seed (no helper query)."""
         ids = self.ids
-        chunk_ids = [x["line_id"] for x in chunk]
         gen_ids = [x["line_id"] for x in chunk if x.get("kind") == "generic"]
-        has_gen, has_mpn = bool(gen_ids), len(gen_ids) < len(chunk_ids)
-        kw = {"batch": b, "line_ids": chunk_ids}
-        if many:
-            seed = self.soft_query("XS", "seed", f"SELECT * FROM {seed_all} WHERE line_id IN "
-                                   f"({', '.join(str(i) for i in chunk_ids)})", **kw)
-            if not seed:
-                return None                     # no seed for this batch: nothing can run
-            ids["seed"] = seed
-        batch_seed = ids["seed"]
-
-        cands: list[str] = []                   # candidate sets of this batch: [mpn lines, generic lines]
-        prelim_ok = False
-        if has_mpn:
-            # a batch with generic lines hands S1A and S2 only its 'mpn' lines (an inline subquery over the seed)
-            mpn_seed = batch_seed if not has_gen else f"(SELECT * FROM {batch_seed} WHERE kind <> 'generic')"
-            mpn_ids = [x["line_id"] for x in chunk if x.get("kind") != "generic"]
-            over = {"seed": mpn_seed}
+        mpn_ids = [x["line_id"] for x in chunk if x.get("kind") != "generic"]
+        st: dict = {"cand_mpn": [], "cand_gen": [], "prelim": None}
+        if mpn_ids:
+            mpn_seed = f"(SELECT * FROM {seed_all} WHERE line_id IN ({', '.join(map(str, mpn_ids))}))"
+            ids["seed"] = mpn_seed
             mkw = {"batch": b, "line_ids": mpn_ids}
-            prelim_ok = bool(self.soft("S1A", "s1a", over=over, **mkw)) and bool(self.soft("S1", "prelim", **mkw))
-            if not prelim_ok:                   # S2 still runs, on the BOM part numbers only
-                ids["prelim"] = empty_prelim(batch_seed)
-            out = self.soft("S2", "cand_mpn", over=over, **mkw)
+            s1 = self.soft("S1A", "s1a", **mkw) and self.soft("S1", "prelim", **mkw)
+            if s1 and s1.total_rows != 0:
+                st["prelim"] = ids["prelim"]
+            else:                               # S2 still runs, on the BOM part numbers only
+                ids["prelim"] = empty_prelim(mpn_seed)
+            out = self.soft("S2", "cand_mpn", **mkw)
             if out and out.total_rows:
-                cands.append(ids["cand_mpn"])
-        if has_gen:
+                st["cand_mpn"].append(ids["cand_mpn"])
+        if gen_ids:
             gkw = {"batch": b, "line_ids": gen_ids}
-            if self.soft_query("XG", "generic", GENERIC_SQL.format(seed=batch_seed, ids=", ".join(map(str, gen_ids))),
-                               **gkw) and self.soft("S1G", "generic_raw", **gkw):
+            ids["generic"] = inline(GENERIC_SQL.format(seed=seed_all, ids=", ".join(map(str, gen_ids))))
+            if self.soft("S1G", "generic_raw", **gkw):
                 out = self.soft("S2G", "cand_gen", **gkw)
                 if out and out.total_rows:
-                    cands.append(ids["cand_gen"])
+                    st["cand_gen"].append(ids["cand_gen"])
+                    self.generic_prelim(b, gen_ids)
                 elif out:
                     log.warning("run=%s shard=%s batch=%d: no part number chosen for the generic lines",
                                 self.run_id, self.label, b)
-        if not cands:
+        if not st["cand_mpn"] and not st["cand_gen"]:
             return None
-        if len(cands) == 2:
-            merged = self.soft_query("XC", "candidates", CANDIDATES_SQL.format(a=cands[0], b=cands[1]), **kw)
-            if not merged:
-                return None
+        return st
+
+    def generic_prelim(self, b: int, gen_ids: list[int]) -> None:
+        """Prelim rows (stage S1) of the generic lines of an identification batch, from the best S2G candidate of
+        each line: one pure-SQL query that is ingested. A failure is noted; nothing else depends on it."""
+        try:
+            self.execute("S1", GEN_PRELIM_SQL.format(cand_gen=self.ids["cand_gen"]), batch=GEN_PRELIM_BATCH + b,
+                         line_ids=gen_ids, tag="gen_prelim", mode="ingest", order_by="line_id")
+        except StageFailed as e:
+            if self.stop.is_set():
+                raise
+            self.note_failure(b, "S1 (generic)", str(e))
+
+    def merge_ident(self, chunk: list[dict], sts: list[dict], seed_all: str) -> dict | None:
+        """State of a phase-2 batch from the states of its identification batches: seed, candidates and prelim
+        as unions of theirs (inline subqueries). None when no identification batch has candidates."""
+        if not sts:
+            return None
+        chunk_ids = [x["line_id"] for x in chunk]
+        ids = dict(self._base_ids)
+        ids["seed"] = f"(SELECT * FROM {seed_all} WHERE line_id IN ({', '.join(map(str, chunk_ids))}))"
+        mpn = [c for st in sts for c in st["cand_mpn"]]
+        gen = [c for st in sts for c in st["cand_gen"]]
+        if mpn and gen:
+            ids["candidates"] = inline(CANDIDATES_SQL.format(a=union_ids(mpn), b=union_ids(gen)))
         else:
-            ids["candidates"] = cands[0]
+            ids["candidates"] = union_ids(mpn or gen)
+        prelims = [st["prelim"] for st in sts if st["prelim"]]
+        if prelims:
+            ids["prelim"] = union_ids(prelims)
         # only generic matches to price: they are looked up on LCSC alone, so S3R's DigiKey branch has no input
-        gen_only = "cand_gen" in ids and cands == [ids["cand_gen"]]
-        return {"chunk_ids": chunk_ids, "prelim_ok": prelim_ok, "gen_only": gen_only}
+        return {"chunk_ids": chunk_ids, "prelim_ok": bool(prelims), "gen_only": bool(gen) and not mpn, "ids": ids}
 
     def batch_offers(self, b: int, st: dict) -> dict | None:
         """Phase 2 of a batch: offers and verdicts, broker branch."""
@@ -531,17 +567,18 @@ class _Shard:
         res = self.execute(name, sql, batch=batch, line_ids=lines_here, tag=out,
                            mode="ingest" if st.ingest else INTERMEDIATE, order_by=st.order_by)
         self.ids[out] = res.result_set_id
-        if res.lost and name in LOSSY:
-            if len(lines_here) > 1:
+        if res.lost:
+            if name in LOSSY and code == 1 and len(lines_here) > 1:
                 return self.split_stage(name, out, res, batch=batch, line_ids=lines_here, over=over, code=code)
-            log.warning("run=%s shard=%s stage=%s batch=%d line=%s: some rows were lost on a single line (recorded "
-                        "in the query notes)", self.run_id, self.label, name, batch, lines_here[0])
+            log.warning("run=%s shard=%s stage=%s batch=%d lines=%s: some rows were lost, the result stands "
+                        "(recorded in the query notes)", self.run_id, self.label, name, batch, lines_here)
         return res
 
     def split_stage(self, name: str, out: str, first: Outcome, *, batch: int, line_ids: list[int],
                     over: dict[str, str] | None, code: int) -> Outcome:
         """Run a lossy stage again for the two halves of its lines, every input restricted to the half, and let the
-        halves' result sets stand in as one (a union). The halves are split again when they lose rows too. If a half
+        halves' result sets stand in as one (a union). The halves are never split again (a stage costs at most twice
+        its lines). If a half
         fails for good, the first (lossy) result stands. Batch numbers of the halves: batch + SPLIT_STEP * (c - 1),
         c the binary path (1; 2, 3; 4 ... 7), so that query keys stay unique and a resume finds them again."""
         mid = (len(line_ids) + 1) // 2
@@ -747,6 +784,12 @@ class _Shard:
         return keep
 
 
+def inline(sql: str) -> str:
+    """A query as an inline subquery on one line: templates name their inputs in -- comments too, where a line
+    break would end the comment."""
+    return "(" + " ".join(sql.split()) + ")"
+
+
 def union_ids(set_ids: list[str]) -> str:
     """What stands for the union of result sets in a template: the only id as it is, else a subquery."""
     unique = list(dict.fromkeys(set_ids))
@@ -762,6 +805,27 @@ GENERIC_SQL = """SELECT
   CAST(qty_per_board AS BIGINT) AS qty_per_board
 FROM {seed}
 WHERE line_id IN ({ids})
+ORDER BY line_id"""
+
+# Prelim rows (S1 shape) of the generic lines of a batch: the best S2G candidate of each line (S2G's own ranking).
+GEN_PRELIM_SQL = """SELECT
+  CAST(line_id AS BIGINT) AS line_id,
+  CAST(search_mpn AS VARCHAR) AS orderable_mpn,
+  CAST(maker AS VARCHAR) AS manufacturer,
+  CAST(package AS VARCHAR) AS package,
+  CAST(coalesce(nullif(trim(CAST(descr AS VARCHAR)), ''), mpn) AS VARCHAR) AS "function",
+  CAST(NULL AS VARCHAR) AS lifecycle,
+  CAST(n_pages AS BIGINT) AS n_pages
+FROM (
+  SELECT
+    *,
+    row_number() OVER (
+      PARTITION BY line_id
+      ORDER BY match_level DESC, (coalesce(in_stock_n, 0) > 0) DESC, unit_price_usd ASC NULLS LAST, search_mpn
+    ) AS pick
+  FROM {cand_gen}
+)
+WHERE pick = 1
 ORDER BY line_id"""
 
 # The candidates of a batch with 'mpn' and generic lines: S2 rows and S2G rows in one set (S2's column set).
