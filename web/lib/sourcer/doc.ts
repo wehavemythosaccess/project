@@ -1,4 +1,4 @@
-import type { BomLine, Mode, Offer } from "../types";
+import type { BomLine, LineProgress, Mode, Offer, RunProgress } from "../types";
 
 // Adapter between the demo and the sourcing backend's run document
 // (sourcer-backend/schema/sourcing-run.schema.json, contract in sourcer-backend/CONTRACT.md).
@@ -6,8 +6,23 @@ import type { BomLine, Mode, Offer } from "../types";
 
 /** The parts of the run document this adapter reads. Unknown properties are ignored. */
 export interface RunDoc {
-  run: { run_id: string; status: string };
+  run: {
+    run_id: string;
+    status: string;
+    queries_ok?: number | null;
+    shards?: { label: string; status: string }[] | null;
+  };
   lines: RunLine[];
+}
+
+export interface RunIdentity {
+  orderable_mpn?: string | null;
+  manufacturer?: string | null;
+  package?: string | null;
+  function?: string | null;
+  lifecycle?: string | null;
+  datasheet_url?: string | null;
+  product_url?: string | null;
 }
 
 export interface RunLine {
@@ -16,6 +31,10 @@ export interface RunLine {
   need_qty: number;
   verdict?: { verdict: string; best?: { seller: string } | null } | null;
   offers: RunOffer[];
+  identity?: RunIdentity | null;
+  /** Stage -> status of its rows for this line ("paging", "done", "stale"). */
+  progress?: Record<string, string> | null;
+  alternatives?: unknown[] | null;
 }
 
 export interface RunOffer {
@@ -35,7 +54,8 @@ export interface RunOffer {
 /** EUR value of one unit of each currency, e.g. { USD: 0.92 }. EUR itself is implied. */
 export type Rates = Record<string, number>;
 
-const TERMINAL = new Set(["complete", "partial", "failed"]);
+const TERMINAL = new Set(["complete", "partial", "failed", "cancelled"]);
+export const isTerminal = (status: string) => TERMINAL.has(status);
 export const isFinished = (doc: RunDoc) => TERMINAL.has(doc.run.status);
 
 const STANDARD = new Set(["standard", "standard_via_aggregator"]);
@@ -114,4 +134,63 @@ export function plansFor(line: RunLine, today: number, rates: Rates): Record<Mod
   const fastest = [...offers].sort((a, b) => a.leadDays - b.leadDays || a.unitPrice - b.unitPrice)[0];
   const named = line.verdict?.best?.seller;
   return { cheapest, fastest, best: offers.find((o) => o.supplier === named) ?? cheapest };
+}
+
+const STATUSES = new Set<RunProgress["status"]>(["queued", "running", "complete", "partial", "failed", "cancelled"]);
+const text = (v: string | null | undefined) => (v && v.trim() ? v.trim() : undefined);
+
+/** Where one document line stands, given the run status. Missing line: not yet in the run. */
+export function lineProgress(found: RunLine | undefined, runStatus: string): LineProgress {
+  const terminal = TERMINAL.has(runStatus);
+  const id = found?.identity ?? null;
+  const offers = found?.offers ?? [];
+  const progress = found?.progress ?? {};
+  const nAlternatives = found?.alternatives?.length ?? 0;
+  const verdict = found?.verdict?.verdict ?? undefined;
+  let phase: LineProgress["phase"];
+  if (terminal) {
+    phase = offers.length > 0 ? "done" : runStatus === "failed" || runStatus === "cancelled" ? "failed" : "no_data";
+  } else if (nAlternatives > 0 || progress.S5 || progress.S6 || progress.S6V) phase = "alternatives";
+  else if (verdict) phase = "verdict";
+  else if (offers.length > 0) phase = "offers";
+  else if (progress.S3 || progress.S3B) phase = "searching";
+  else if (id || progress.S1 === "done") phase = "identified"; // prelim done, even without an identity
+  else if (runStatus === "running") phase = "identifying";
+  else phase = "queued";
+  return {
+    phase,
+    manufacturer: text(id?.manufacturer),
+    orderableMpn: text(id?.orderable_mpn),
+    package: text(id?.package),
+    function: text(id?.function),
+    lifecycle: text(id?.lifecycle)?.toUpperCase(),
+    datasheetUrl: text(id?.datasheet_url),
+    productUrl: text(id?.product_url),
+    nOffers: offers.length,
+    nSellers: new Set(offers.map((o) => o.seller)).size,
+    verdict,
+    best: text(found?.verdict?.best?.seller),
+    nAlternatives,
+  };
+}
+
+/** The run's progress for our BOM lines, from its document (null before it exists). */
+export function runProgressOf(
+  doc: RunDoc | null,
+  lines: BomLine[],
+  base: { runId?: string; startedAt: number; queueAhead?: number; status?: RunProgress["status"] },
+): RunProgress {
+  const raw = doc?.run.status ?? "queued";
+  const status = base.status ?? (STATUSES.has(raw as RunProgress["status"]) ? (raw as RunProgress["status"]) : "running");
+  const out: Record<string, LineProgress> = {};
+  for (const line of lines) out[line.id] = lineProgress(doc ? docLineFor(doc, line) : undefined, doc ? raw : "queued");
+  return {
+    runId: base.runId ?? doc?.run.run_id,
+    status,
+    queueAhead: status === "queued" ? base.queueAhead : undefined,
+    startedAt: base.startedAt,
+    queriesOk: Number(doc?.run.queries_ok ?? 0),
+    shards: (doc?.run.shards ?? []).map((s) => ({ label: s.label, status: s.status })),
+    lines: out,
+  };
 }

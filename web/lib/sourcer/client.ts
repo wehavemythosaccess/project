@@ -1,5 +1,6 @@
 import { sourcerToken } from "./auth";
 import { isFinished, type Rates, type RunDoc } from "./doc";
+import { cancelRun } from "./orders";
 
 // Connection to the sourcing backend (SpacetimeDB module `sourcer`). A run is started with the
 // `upload_bom_csv` reducer over a WebSocket, and its rows come back over a subscription on the
@@ -25,7 +26,7 @@ const TABLES = [
   "verdict",
   "alternative",
 ];
-// A run in flight during a backend deploy stays `running` forever.
+// A run in flight during a backend deploy stays `running` forever. Not counted while it is queued.
 const IDLE_MS = 5 * 60_000;
 // Rows of one stage arrive in bursts; build the document at most this often.
 const THROTTLE_MS = 500;
@@ -37,17 +38,19 @@ interface Watched {
 }
 
 /**
- * Starts a run for the CSV and yields its document each time its rows change. Ends after the
- * finished document, after IDLE_MS without a row change, at `deadline` or on abort. Throws when
- * the connection, the subscription or the run start fails. Always disconnects. Connects as the
- * signed-in user; a backend that requires one refuses everybody else.
+ * Starts a run for the CSV and yields its document each time its rows change, with the number
+ * of runs queued or running before ours. Ends after the finished document, after IDLE_MS without
+ * a row change while running, at `deadline` or on abort. Throws when the connection, the
+ * subscription or the run start fails. Always disconnects, and cancels the run when it ends
+ * (or the page closes) before the run finished. Connects as the signed-in user; a backend that
+ * requires one refuses everybody else.
  */
 export async function* watchRun(
   bomName: string,
   csv: string,
   deadline: number,
   signal?: AbortSignal,
-): AsyncGenerator<{ runId: string; doc: RunDoc }> {
+): AsyncGenerator<{ runId: string; doc: RunDoc; queueAhead: number }> {
   const [{ DbConnection }, { assembleRunDoc }] = await Promise.all([
     import("./module_bindings"),
     import("./assemble"),
@@ -77,6 +80,11 @@ export async function* watchRun(
     });
   const onAbort = () => wake();
   signal?.addEventListener("abort", onAbort);
+  let uploaded = false;
+  let terminal = false;
+  const onPageHide = () => {
+    if (uploaded && !terminal) cancelRun(runId);
+  };
 
   let connected = false;
   const conn = DbConnection.builder()
@@ -118,14 +126,22 @@ export async function* watchRun(
       .subscribe(TABLES.map((t) => `SELECT * FROM ${t} WHERE run_id = '${runId}'`));
     await step(() => applied, "subscribe");
     if (signal?.aborted) return;
+    // The queue ahead of us. Optional: a backend that hides other runs only loses the count.
+    conn
+      .subscriptionBuilder()
+      .onError((ctx) => console.warn("Sourcing queue subscription failed:", ctx.event))
+      .subscribe(["SELECT * FROM run WHERE status = 'queued'", "SELECT * FROM run WHERE status = 'running'"]);
 
     // One board, and the backend's single EU delivery profile.
+    uploaded = true;
+    window.addEventListener("pagehide", onPageHide);
     await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: 1, destination: "FI" });
     lastChange = Date.now();
 
+    let status = "queued";
     while (!signal?.aborted && Date.now() < deadline) {
       if (failure) throw failure;
-      if (Date.now() - lastChange > IDLE_MS) {
+      if (status !== "queued" && Date.now() - lastChange > IDLE_MS) {
         console.warn(`Sourcing run ${runId} has not changed for ${IDLE_MS / 60_000} minutes, giving up on it`);
         return;
       }
@@ -133,6 +149,13 @@ export async function* watchRun(
         changed = false;
         const run = db.run.runId.find(runId);
         if (run) {
+          status = run.status;
+          const mine = run.createdAt.toDate().getTime();
+          let queueAhead = 0;
+          for (const other of db.run.iter()) {
+            if (other.runId === runId || !(other.status === "queued" || other.status === "running")) continue;
+            if (other.createdAt.toDate().getTime() <= mine) queueAhead++;
+          }
           const doc: RunDoc = assembleRunDoc({
             run,
             requestLines: [...db.runRequestLine.iter()],
@@ -146,16 +169,20 @@ export async function* watchRun(
             verdicts: [...db.verdict.iter()],
             alternatives: [...db.alternative.iter()],
           });
-          yield { runId, doc };
-          if (isFinished(doc)) return;
+          terminal = isFinished(doc);
+          yield { runId, doc, queueAhead };
+          if (terminal) return;
         }
         await new Promise((resolve) => setTimeout(resolve, THROTTLE_MS));
         continue;
       }
-      await wait(Math.min(IDLE_MS, Math.max(0, deadline - Date.now())) + 10);
+      await wait(Math.min(status === "queued" ? 30_000 : IDLE_MS, Math.max(0, deadline - Date.now())) + 10);
     }
   } finally {
     signal?.removeEventListener("abort", onAbort);
+    if (uploaded) window.removeEventListener("pagehide", onPageHide);
+    // Abort, deadline, idle or a lost connection: nobody watches the run any more, free the worker.
+    if (uploaded && !terminal) cancelRun(runId);
     failure ??= new Error("closed by us"); // the disconnect callback must not count as a failure
     conn.disconnect();
   }
