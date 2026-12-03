@@ -29,6 +29,7 @@ log = logging.getLogger("sourcer.demo")
 
 PREFIX = "demo-"                # run ids of demo runs; their risk findings are reused for runs replayed from them
 CHECK_EVERY_S = 600
+RETRY_S = 20                    # when a load failed or a reload waits for the queue
 MAX_FINDINGS = 60               # what the module accepts per analysis: the highest scores are kept
 SHARD = "DEMO"                  # label of the one shard of a demo run
 KEY_LABEL = "demo"              # shown where the other shards show their Keenable key label
@@ -239,14 +240,15 @@ def run_id_of(path: Path) -> str:
     return PREFIX + path.stem.lower().replace("_", "-")
 
 
-def ensure_loaded(stdb: Stdb, ttl_s: int, directory: Path | None = None) -> list[str]:
+def ensure_loaded(stdb: Stdb, ttl_s: int, directory: Path | None = None) -> tuple[list[str], bool]:
     """Load every dataset of the demo directory that is missing from the database or whose cache entries are more
-    than half of the cache lifetime old (they would soon stop answering). Nothing is reloaded while a run is queued
-    or running: a reload deletes the run that the lines of those runs are replayed from. Returns the run ids loaded."""
+    than half of the cache lifetime old (they would soon stop answering). A first load is always done; a reload
+    waits until no run is queued or running, because it deletes the run that those runs are replayed from.
+    Returns the run ids loaded and whether a reload is still waiting."""
     directory = directory or default_dir()
     if ttl_s <= 0 or not directory.is_dir():
-        return []
-    loaded = []
+        return [], False
+    loaded, waiting = [], False
     for path in sorted(directory.glob("*.json")):
         run_id = run_id_of(path)
         try:
@@ -256,8 +258,10 @@ def ensure_loaded(stdb: Stdb, ttl_s: int, directory: Path | None = None) -> list
             oldest = max((time.time() - int(r["cached_at"]) / 1e6 for r in rows), default=None)
             if exists and oldest is not None and oldest < ttl_s / 2:
                 continue
-            if stdb.sql("SELECT run_id FROM run WHERE status = 'queued'") or stdb.sql("SELECT run_id FROM run WHERE status = 'running'"):
-                log.info("demo run %s needs loading, waiting for the queue to empty", run_id)
+            if exists and (stdb.sql("SELECT run_id FROM run WHERE status = 'queued'")
+                           or stdb.sql("SELECT run_id FROM run WHERE status = 'running'")):
+                log.info("demo run %s needs reloading, waiting for the queue to empty", run_id)
+                waiting = True
                 continue
             written = upload(ds, stdb, run_id, replace=bool(exists))
             log.info("demo run %s loaded: %d queries, %d rows, %d risk findings, %d lines cached", run_id,
@@ -265,7 +269,8 @@ def ensure_loaded(stdb: Stdb, ttl_s: int, directory: Path | None = None) -> list
             loaded.append(run_id)
         except Exception as e:                           # noqa: BLE001 - a bad demo file must not stop the worker
             log.error("demo dataset %s could not be loaded: %s", path.name, e)
-    return loaded
+            waiting = True
+    return loaded, waiting
 
 
 def start_autoload(stdb: Stdb, ttl_s: int) -> threading.Thread | None:
@@ -275,11 +280,13 @@ def start_autoload(stdb: Stdb, ttl_s: int) -> threading.Thread | None:
 
     def loop() -> None:
         while True:
+            waiting = False
             try:
-                ensure_loaded(stdb, ttl_s)
+                _, waiting = ensure_loaded(stdb, ttl_s)
             except Exception:                            # noqa: BLE001
                 log.exception("demo autoload failed")
-            time.sleep(CHECK_EVERY_S)
+                waiting = True
+            time.sleep(RETRY_S if waiting else CHECK_EVERY_S)
 
     t = threading.Thread(target=loop, name="demo-autoload", daemon=True)
     t.start()
