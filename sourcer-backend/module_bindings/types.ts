@@ -10,6 +10,25 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
+export const AgentOrder = __t.object("AgentOrder", {
+  orderId: __t.string(),
+  userId: __t.string(),
+  quoteId: __t.string(),
+  checkoutUrl: __t.option(__t.string()),
+  placedAt: __t.timestamp(),
+});
+export type AgentOrder = __Infer<typeof AgentOrder>;
+
+export const AgentQuote = __t.object("AgentQuote", {
+  quoteId: __t.string(),
+  userId: __t.string(),
+  board: __t.string(),
+  runId: __t.string(),
+  linesJson: __t.string(),
+  createdAt: __t.timestamp(),
+});
+export type AgentQuote = __Infer<typeof AgentQuote>;
+
 export const AltIn = __t.object("AltIn", {
   lineId: __t.u32(),
   origMpn: __t.string(),
@@ -61,6 +80,20 @@ export const Alternative = __t.object("Alternative", {
 });
 export type Alternative = __Infer<typeof Alternative>;
 
+export const ApiKey = __t.object("ApiKey", {
+  keyId: __t.string(),
+  hash: __t.string(),
+  userId: __t.string(),
+  userEmail: __t.string(),
+  userName: __t.string(),
+  name: __t.string(),
+  prefix: __t.string(),
+  createdAt: __t.timestamp(),
+  lastUsedAt: __t.option(__t.timestamp()),
+  revokedAt: __t.option(__t.timestamp()),
+});
+export type ApiKey = __Infer<typeof ApiKey>;
+
 export const BomLine = __t.object("BomLine", {
   id: __t.string(),
   runId: __t.string(),
@@ -89,6 +122,17 @@ export const BomLineIn = __t.object("BomLineIn", {
   kind: __t.option(__t.string()),
 });
 export type BomLineIn = __Infer<typeof BomLineIn>;
+
+export const CachedLine = __t.object("CachedLine", {
+  id: __t.string(),
+  runId: __t.string(),
+  lineId: __t.u32(),
+  sourceRunId: __t.string(),
+  sourceLineId: __t.u32(),
+  cachedAt: __t.timestamp(),
+  replayed: __t.bool(),
+});
+export type CachedLine = __Infer<typeof CachedLine>;
 
 export const CheckIn = __t.object("CheckIn", {
   lineId: __t.u32(),
@@ -146,6 +190,14 @@ export const IntegrationStatus = __t.object("IntegrationStatus", {
   checkedAt: __t.timestamp(),
 });
 export type IntegrationStatus = __Infer<typeof IntegrationStatus>;
+
+export const LineCache = __t.object("LineCache", {
+  key: __t.string(),
+  runId: __t.string(),
+  lineId: __t.u32(),
+  cachedAt: __t.timestamp(),
+});
+export type LineCache = __Infer<typeof LineCache>;
 
 export const LineStage = __t.object("LineStage", {
   lsId: __t.string(),

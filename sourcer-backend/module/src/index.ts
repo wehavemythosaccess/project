@@ -4,6 +4,7 @@ import { schema, table, t, SenderError, Router, SyncResponse } from 'spacetimedb
 import { assembleRunDoc } from './assemble';
 import { parseBomCsv, CsvError } from './csv';
 import { opsTables, DEFAULT_SETTINGS, RISK_SCOPES, RISK_SEVERITIES, RISK_CATEGORIES } from './ops_tables';
+import { cacheTables, cacheKey } from './cache_tables';
 import { orderTables, creemEvent, ORDER_MODES, ORDER_FLOW, ORDER_FINAL, ORDER_STATUSES, LINE_STATUSES } from './order_tables';
 import { agentTables } from './agent_tables';
 import { makeAgentHandlers } from './agent';
@@ -318,7 +319,7 @@ const runDoc = table(
 );
 
 const spacetimedb = schema(
-  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables },
+  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables, ...cacheTables },
   {
     env: {
       INGEST_IDENTITIES: t.string(),
@@ -558,6 +559,33 @@ function maybeFinishRun(ctx: any, runId: string) {
   const status = shards.every((s: any) => s.status === 'done') ? 'complete' : 'partial';
   ctx.db.run.runId.update({ ...r, status, finishedAt: r.finishedAt ?? ctx.timestamp, updatedAt: ctx.timestamp });
   rebuildDoc(ctx, runId);
+  indexRunForCache(ctx, runId);
+}
+
+// ---------------------------------------------------------------- line cache (tables in cache_tables.ts)
+const UNFINISHED_STAGE = ['running', 'paging', 'failed'];
+
+// Remember where the result of each well-sourced line of a finished run is stored. A line that was itself
+// replayed is skipped, so that the age of a cached result is the age of the run that really sourced it.
+function indexRunForCache(ctx: any, runId: string) {
+  const r = mustRun(ctx, runId);
+  const doneShards = new Set<string>();
+  for (const s of ctx.db.shard.runId.filter(runId)) if (s.status === 'done') doneShards.add(s.label);
+  const unfinished = new Set<number>();
+  for (const ls of ctx.db.lineStage.runId.filter(runId)) if (UNFINISHED_STAGE.includes(ls.status)) unfinished.add(ls.lineId);
+  const answered = new Set<number>();
+  for (const v of ctx.db.verdict.runId.filter(runId))
+    if (v.stage === 'S4' && v.verdict !== 'NO_DATA') answered.add(v.lineId);
+  for (const l of ctx.db.bomLine.runId.filter(runId)) {
+    if (!doneShards.has(l.shardLabel) || unfinished.has(l.lineId) || !answered.has(l.lineId)) continue;
+    if (ctx.db.cachedLine.id.find(`${runId}:${l.lineId}`)) continue;
+    const row = {
+      key: cacheKey(l.kind, l.mpn, Number(l.qtyPerBoard) * Number(r.buildQty), r.destination),
+      runId, lineId: l.lineId, cachedAt: ctx.timestamp,
+    };
+    if (ctx.db.lineCache.key.find(row.key)) ctx.db.lineCache.key.update(row);
+    else ctx.db.lineCache.insert(row);
+  }
 }
 
 // Core of every ingest reducer. One call = one page of one stage query = one transaction.
@@ -969,6 +997,75 @@ export const close_run = spacetimedb.reducer({ runId: t.string(), note: t.string
   cancelRun(ctx, runId, note.slice(0, 200));
 });
 
+// The worker asks which lines of a queued run the cache can answer: one `cached_line` row per hit that
+// is at most `ttlS` seconds old (0: none). A second call adds nothing to the lines already planned.
+export const plan_cache = spacetimedb.reducer({ runId: t.string(), ttlS: t.u32() }, (ctx, { runId, ttlS }) => {
+  requireWriter(ctx);
+  const r = mustRun(ctx, runId);
+  if (r.status !== 'queued') throw new SenderError(`run ${runId} is ${r.status}, not queued`);
+  const maxAge = BigInt(ttlS) * 1_000_000n;
+  for (const l of ctx.db.runRequestLine.runId.filter(runId)) {
+    const id = `${runId}:${l.lineId}`;
+    if (ctx.db.cachedLine.id.find(id)) continue;
+    const hit = ctx.db.lineCache.key.find(cacheKey(l.kind, l.mpn, Number(l.qtyPerBoard) * Number(r.buildQty), r.destination));
+    if (!hit) continue;
+    if (ctx.timestamp.microsSinceUnixEpoch - hit.cachedAt.microsSinceUnixEpoch > maxAge) continue;
+    if (!ctx.db.bomLine.id.find(`${hit.runId}:${hit.lineId}`)) {
+      ctx.db.lineCache.key.delete(hit.key); // the run that held the rows is gone
+      continue;
+    }
+    ctx.db.cachedLine.insert({
+      id, runId, lineId: l.lineId, sourceRunId: hit.runId, sourceLineId: hit.lineId, cachedAt: hit.cachedAt, replayed: false,
+    });
+  }
+});
+
+// Copies the rows of a planned line from the run that sourced it into this run, in one transaction, so
+// that subscribers see the whole line arrive at once. Row ids are new, `stage` is kept, `query_key` is
+// `${runId}/${shard}/C0/b${lineId}/a1` (no `query` row exists for it: nothing was queried or charged).
+export const replay_line = spacetimedb.reducer({ runId: t.string(), lineId: t.u32() }, (ctx, { runId, lineId }) => {
+  requireWriter(ctx);
+  const r = mustRun(ctx, runId);
+  const c = ctx.db.cachedLine.id.find(`${runId}:${lineId}`);
+  if (!c) throw new SenderError(`line ${lineId} of run ${runId} is not planned from the cache`);
+  if (c.replayed || r.status === 'cancelled') return;
+  if (r.status !== 'running') throw new SenderError(`run ${runId} is ${r.status}, not running`);
+  const req = ctx.db.runRequestLine.id.find(`${runId}:${lineId}`);
+  const src = ctx.db.bomLine.id.find(`${c.sourceRunId}:${c.sourceLineId}`);
+  if (!req || !src) throw new SenderError(`line ${lineId}: the request line or the cached rows are gone`);
+  const sh = [...ctx.db.shard.runId.filter(runId)].find((s: any) => s.lineIds.includes(lineId));
+  if (!sh) throw new SenderError(`line ${lineId} is in no shard of run ${runId}`);
+  const queryKey = `${runId}/${sh.label}/C0/b${lineId}/a1`;
+  const db: any = ctx.db;
+  const put = (tbl: any, rec: any) => (tbl.id.find(rec.id) ? tbl.id.update(rec) : tbl.insert(rec));
+
+  put(db.bomLine, {
+    ...src, id: `${runId}:${lineId}`, runId, lineId, lsKey: lsIdOf(runId, lineId, 'S0'), queryKey, shardLabel: sh.label,
+    mpn: req.mpn, qtyPerBoard: req.qtyPerBoard, description: req.description, refPriceUsd: req.refPriceUsd, kind: req.kind,
+  });
+  let n = 0; // offers and alternatives are numbered through, their ids only have to be unique
+  for (const stage of STAGE_ORDER) {
+    const from = db.lineStage.lsId.find(lsIdOf(c.sourceRunId, c.sourceLineId, stage));
+    if (!from) continue;
+    const lsId = lsIdOf(runId, lineId, stage);
+    const ls = { ...from, lsId, runId, lineId, queryKey, seq: 0, updatedAt: ctx.timestamp };
+    if (db.lineStage.lsId.find(lsId)) db.lineStage.lsId.update(ls);
+    else db.lineStage.insert(ls);
+    if (stage === 'S0') continue;
+    const name = STAGE_TABLE[stage];
+    for (const row of [...db[name].lsKey.filter(from.lsId)]) {
+      const id =
+        name === 'prelim' ? `${runId}:${lineId}`
+        : name === 'verdict' ? `${runId}:${lineId}:${row.role}:${row.candidateMpn}`
+        : name === 'offerCheck' ? `${runId}:${lineId}:${stableHash(row.url)}`
+        : `${queryKey}#${n++}`;
+      put(db[name], { ...row, id, runId, lineId, lsKey: lsId, queryKey });
+    }
+  }
+  ctx.db.cachedLine.id.update({ ...c, replayed: true });
+  ctx.db.run.runId.update({ ...r, updatedAt: ctx.timestamp });
+});
+
 export const rebuild_doc = spacetimedb.reducer({ runId: t.string() }, (ctx, { runId }) => {
   requireWriter(ctx);
   mustRun(ctx, runId);
@@ -983,6 +1080,8 @@ export const delete_run = spacetimedb.reducer({ runId: t.string() }, (ctx, { run
     const keys = [...db[name].runId.filter(runId)].map((row: any) => row[pk]);
     for (const k of keys) db[name][pk].delete(k);
   }
+  for (const k of [...db.cachedLine.runId.filter(runId)].map((row: any) => row.id)) db.cachedLine.id.delete(k);
+  for (const k of [...db.lineCache.runId.filter(runId)].map((row: any) => row.key)) db.lineCache.key.delete(k);
   ctx.db.runDoc.runId.delete(runId);
   ctx.db.run.runId.delete(runId);
 });

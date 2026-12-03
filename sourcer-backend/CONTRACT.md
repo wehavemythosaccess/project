@@ -58,6 +58,8 @@ for `keenable.py`; delete it when `keenable.py` exists.
 | `SOURCER_MAX_GENERIC` | part numbers chosen per generic line (`S2G`) | `3` |
 | `SOURCER_MAX_ATTEMPTS` | tries per query, first try included (at least 3) | `4` |
 | `SOURCER_MAX_SHARDS` | upper bound of shards per run (0: one shard per key) | `0` |
+| `SOURCER_CACHE_TTL_S` | a line sourced at most this long ago is replayed from the line cache (0: cache off) | `86400` |
+| `SOURCER_CACHE_REPLAY_GAP_S` | seconds between two replayed lines; the pauses of one run add up to at most 20 s | `0.25` |
 
 A key is never logged, stored or sent to SpacetimeDB. Keys are referred to by label
 `k0`, `k1`, … in load order.
@@ -268,6 +270,37 @@ and the document's line. Generic lines are resolved to part numbers by `XG`, `S1
 - Wire names are snake_case; options are `{"some": v}` / `{"none": []}`.
 - `assemble.ts` builds the run document. Its output must validate against
   `schema/sourcing-run.schema.json`.
+
+## Line cache
+
+A BOM line that an earlier run sourced is not sent to Keenable again: its rows are copied from that
+run, one line at a time, so subscribers still see the lines arrive as a stream. Tables in
+`module/src/cache_tables.ts`, reducers in `module/src/index.ts`, the worker in `worker/sourcer/cache.py`.
+Only `serve` uses the cache; the CLI `run` sources every line.
+
+| Table | Rows | Columns |
+|---|---|---|
+| `line_cache` (public) | the newest good result of a part | `key`, `run_id` (indexed), `line_id`, `cached_at` |
+| `cached_line` (public) | the lines of a run that are answered from the cache | `id` (`<runId>:<lineId>`), `run_id` (indexed), `line_id`, `source_run_id`, `source_line_id`, `cached_at` (when the source run ended: the age of the offers), `replayed` bool |
+
+- Key: `<kind>|<part term, trimmed, lower case, whitespace collapsed>|<need quantity>|<destination>`. Offers are
+  priced for the need quantity (`qty_per_board` × `build_qty`) and dated for the destination, so the same part at
+  another quantity is a miss.
+- Write: when a run becomes `complete` or `partial`, every line whose shard is `done`, that has no line stage
+  `running`, `paging` or `failed`, and whose `S4` verdict is not `NO_DATA` is stored under its key (a newer run
+  replaces an older one). A line that was itself replayed is not stored again, so `cached_at` stays the time of
+  the run that queried Keenable. `delete_run` removes the entries that point to the run.
+- `plan_cache(run_id, ttl_s u32)` (writer): for a `queued` run, inserts one `cached_line` per request line with
+  an entry at most `ttl_s` seconds old whose source rows still exist. A second call adds nothing to planned lines.
+- `replay_line(run_id, line_id)` (writer): for a `running` run, copies the source line's `bom_line`, `prelim`,
+  `offer`, `verdict`, `alternative`, `offer_check` and `line_stage` rows in one transaction and sets `replayed`.
+  `stage` and all columns are kept; ids are new, `line_id` is this run's, `query_key` is
+  `<runId>/CACHE/C0/b<lineId>/a1`. No `query` row is written and nothing is added to `cost_usd`. A second call,
+  or a call for a cancelled run, does nothing. Delivery dates are the ones computed when the line was sourced.
+- Worker: before `claim_run` it calls `plan_cache` with `SOURCER_CACHE_TTL_S`. The other lines are split into
+  shards as before; the cached ones form one more shard with label `CACHE` and key label `cache`, which the
+  worker replays (pause `SOURCER_CACHE_REPLAY_GAP_S` between two lines) and finishes with `finish_shard`. A
+  run of cached lines only has just that shard. If a replay fails the shard is `failed` and the run `partial`.
 
 ## Ordering MCP (`module/src/agent.ts`)
 

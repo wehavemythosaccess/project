@@ -216,6 +216,13 @@ class RunQueue:
         keep = ("line_id", "mpn", "qty_per_board", "description", "ref_price_usd", "kind")
         return sorted(({k: r.get(k) for k in keep} for r in rows), key=lambda r: r["line_id"] or 0)
 
+    def plan_cache(self, run_id, ttl_s):
+        """Let the module mark the lines of a queued run that the line cache answers (results at most `ttl_s`
+        seconds old) and return their line ids, ascending."""
+        self.s.call("plan_cache", {"run_id": run_id, "ttl_s": int(ttl_s)})
+        rows = self.s.sql(f"SELECT * FROM cached_line WHERE run_id = {_lit(run_id)}")
+        return sorted(int(r["line_id"]) for r in rows)
+
     def claim(self, run_id, worker_id, shards):
         """Claim a queued run. False if the module refuses (already claimed / not queued)."""
         specs = [{"label": s["label"], "key_label": s["key_label"],
