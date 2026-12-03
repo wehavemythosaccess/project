@@ -43,6 +43,9 @@ export interface RunOffer {
   stock: number | null;
   currency: string;
   unit_price_at_need: number | null;
+  /** Smallest quantity the seller sells, and the quantity the backend would order. */
+  moq?: number | null;
+  order_qty?: number | null;
   delivery?: { basis?: string | null; eta_earliest?: string | null; ships_from?: string | null } | null;
   links?: { source_url?: string | null } | null;
   /** Seller order code as printed on the offer page; may be null or hold several codes. */
@@ -120,21 +123,33 @@ function toOffer(offer: RunOffer, today: number, rates: Rates): Offer | null {
  * One offer per plan for a document line, or null when nothing can be bought.
  * Standard distributors with a price and enough stock come first. Only when there are
  * none do brokers and marketplaces count, and their offers are labelled "Broker".
- * Cheapest = lowest unit price in EUR, fastest = earliest arrival,
- * best = the seller the backend's verdict names (falling back to the cheapest).
+ * Offers that cannot be bought in the needed quantity (minimum order above it) only count when
+ * there is nothing else. Cheapest = lowest unit price in EUR, fastest = earliest arrival, best =
+ * the seller the backend's verdict names (falling back to the cheapest); fastest and best never
+ * cost more than three times the cheapest.
  */
 export function plansFor(line: RunLine, today: number, rates: Rates): Record<Mode, Offer> | null {
   const inStock = line.offers.filter((o) => o.stock != null && o.stock >= line.need_qty);
-  const price = (group: RunOffer[]) => group.map((o) => toOffer(o, today, rates)).filter((o): o is Offer => o !== null);
+  // A reel or tray whose smallest order is larger than the need is not a price for this quantity.
+  const fits = (o: RunOffer) => Math.max(o.order_qty ?? 0, o.moq ?? 0) <= line.need_qty;
+  const price = (group: RunOffer[]) => {
+    const exact = group.filter(fits);
+    return (exact.length ? exact : group).map((o) => toOffer(o, today, rates)).filter((o): o is Offer => o !== null);
+  };
   let offers = price(inStock.filter((o) => STANDARD.has(o.seller_class)));
   if (offers.length === 0) offers = price(inStock);
   if (offers.length === 0) return null;
 
   const cheapest = [...offers].sort((a, b) => a.unitPrice - b.unitPrice)[0];
-  const fastest = [...offers].sort((a, b) => a.leadDays - b.leadDays || a.unitPrice - b.unitPrice)[0];
+  // Misread pages and broker mark-ups show up as prices far above the rest: never pay more than
+  // OUTLIER times the cheapest offer for speed or for the named seller.
+  const sane = offers.filter((o) => o.unitPrice <= cheapest.unitPrice * OUTLIER);
+  const fastest = [...sane].sort((a, b) => a.leadDays - b.leadDays || a.unitPrice - b.unitPrice)[0];
   const named = line.verdict?.best?.seller;
-  return { cheapest, fastest, best: offers.find((o) => o.supplier === named) ?? cheapest };
+  return { cheapest, fastest, best: sane.find((o) => o.supplier === named) ?? cheapest };
 }
+
+const OUTLIER = 3;
 
 const STATUSES = new Set<RunProgress["status"]>(["queued", "running", "complete", "partial", "failed", "cancelled"]);
 const text = (v: string | null | undefined) => (v && v.trim() ? v.trim() : undefined);
