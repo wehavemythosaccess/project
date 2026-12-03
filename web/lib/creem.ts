@@ -139,7 +139,7 @@ export async function createOrderCheckout(input: OrderCheckoutInput): Promise<Or
     custom_fields: [
       {
         type: "text",
-        key: "po_number",
+        key: "ponumber",
         label: "Purchase order number",
         optional: true,
         text: { max_length: 40 },
