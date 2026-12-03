@@ -1,22 +1,17 @@
 "use client";
 
 import Lenis from "lenis";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 /**
- * Page-level behaviour: loading counter, inertial scrolling, blur-in on scroll,
+ * Page-level behaviour: hero entrance, inertial scrolling, blur-in on scroll,
  * film grain and the filters that roughen the edges of large type.
  */
 export default function Chrome() {
-  const [count, setCount] = useState(0);
-  const [done, setDone] = useState(false);
-
   useEffect(() => {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const finish = () => {
-      setDone(true);
-      document.documentElement.dataset.ready = "";
-    };
+    // Starts the hero's entrance.
+    document.documentElement.dataset.ready = "";
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -31,23 +26,11 @@ export default function Chrome() {
     );
     document.querySelectorAll(".reveal").forEach((el) => observer.observe(el));
 
-    if (still) {
-      finish();
-      return () => observer.disconnect();
-    }
+    if (still) return () => observer.disconnect();
 
     const lenis = new Lenis({ autoRaf: true, anchors: true });
 
-    const start = performance.now();
-    let counter = requestAnimationFrame(function tick(now) {
-      const progress = Math.min((now - start) / 1300, 1);
-      setCount(Math.round(100 * (1 - Math.pow(1 - progress, 3))));
-      if (progress < 1) counter = requestAnimationFrame(tick);
-      else setTimeout(finish, 250);
-    });
-
     return () => {
-      cancelAnimationFrame(counter);
       lenis.destroy();
       observer.disconnect();
     };
@@ -55,9 +38,6 @@ export default function Chrome() {
 
   return (
     <>
-      <div className={`preloader${done ? " done" : ""}`} aria-hidden>
-        <span style={{ filter: `blur(${((100 - count) / 100) * 0.35}em)` }}>{count}</span>
-      </div>
       <div className="grain" aria-hidden />
       <svg className="defs" aria-hidden>
         <filter id="rough-lg">

@@ -139,32 +139,6 @@ ul {
   font-size: clamp(2rem, 3vw, 5rem);
 }
 
-/* Loading counter */
-
-.preloader {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: flex;
-  align-items: flex-end;
-  padding: var(--pad);
-  background: var(--bg);
-  font-size: clamp(5rem, 18vw, 30rem);
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  line-height: 0.8;
-  transition:
-    opacity 0.9s ease,
-    filter 0.9s ease,
-    visibility 0s 0.9s;
-}
-
-.preloader.done {
-  opacity: 0;
-  filter: blur(3rem);
-  visibility: hidden;
-}
-
 /* Header */
 
 .header {
@@ -232,6 +206,29 @@ ul {
 .hero .wordmark {
   padding: 0 calc(var(--pad) * 0.6);
   text-align: center;
+}
+
+/* Hackathon credit under the wordmark */
+.hero-credit {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--pad) + 3rem);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.hero-credit img {
+  display: block;
+  width: clamp(200px, 24vw, 340px);
+  height: auto;
+  transition: transform 0.3s ease;
+}
+
+.hero-credit:hover img {
+  transform: scale(1.03);
 }
 
 .hero-bottom {
@@ -703,7 +700,6 @@ tr.late td {
 @media (prefers-reduced-motion: reduce) {
   .reveal,
   .enter,
-  .preloader,
   .hud li,
   tbody tr {
     transition: none;
