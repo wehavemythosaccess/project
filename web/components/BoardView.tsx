@@ -185,9 +185,11 @@ export default function BoardView({
   hover,
   scanning,
   art,
+  paused,
 }: {
   placements: Placement[];
   art?: BoardArt;
+  paused: boolean;
   states: Record<string, PartState>;
   hover: string | null;
   scanning: boolean;
@@ -263,7 +265,8 @@ export default function BoardView({
 
   return (
     <Canvas
-      dpr={[1, 2]}
+      frameloop={paused ? "never" : "always"}
+      dpr={[1, 1.5]}
       camera={{ position: [0, reach * 1.2, reach * 1.45], fov: 32, near: 1, far: 4000 }}
     >
       <ambientLight intensity={0.6} />

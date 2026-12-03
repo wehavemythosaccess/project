@@ -54,6 +54,8 @@ export default function Demo() {
   const run = useRef<AbortController | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const viewerRef = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(true);
 
   const lines = useMemo(() => toBom(placements), [placements]);
 
@@ -119,6 +121,14 @@ export default function Demo() {
         document.getElementById("demo")?.scrollIntoView();
       })
       .catch(() => setError("Could not verify the payment."));
+  }, []);
+
+  // The 3D view only renders while it is on screen.
+  useEffect(() => {
+    if (!viewerRef.current) return;
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
+    observer.observe(viewerRef.current);
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
@@ -199,6 +209,7 @@ export default function Demo() {
   return (
     <div className="demo">
       <div
+        ref={viewerRef}
         className="viewer"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
@@ -213,6 +224,7 @@ export default function Demo() {
             hover={hover}
             scanning={phase === "sourcing"}
             art={name === SAMPLE_NAME ? SAMPLE_ART : undefined}
+            paused={!inView}
           />
         ) : (
           <div className="dropzone">

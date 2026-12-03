@@ -1,18 +1,23 @@
 "use client";
 
+import { Flowmap, Mesh, Program, Renderer, Texture, Triangle, Vec2 } from "ogl";
 import { useEffect, useRef } from "react";
 
-const VERT = `attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
+const VERT = /* glsl */ `
+attribute vec2 uv;
+attribute vec2 position;
+varying vec2 vUv;
+void main(){vUv=uv;gl_Position=vec4(position,0.,1.);}`;
 
-const FRAG = `
+const FRAG = /* glsl */ `
 precision highp float;
-uniform vec2 r;
-uniform float t;
-uniform vec2 m;
-uniform float k;
-uniform float intro;
-uniform sampler2D tx;
-uniform sampler2D tr;
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uK;
+uniform float uIntro;
+uniform sampler2D tText;
+uniform sampler2D tFlow;
+varying vec2 vUv;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float noise(vec2 p){
   vec2 i=floor(p),f=fract(p);
@@ -21,145 +26,120 @@ float noise(vec2 p){
 }
 float fbm(vec2 p){
   float v=0.,a=.5;
-  for(int i=0;i<4;i++){v+=a*noise(p);p*=2.;a*=.5;}
+  for(int i=0;i<3;i++){v+=a*noise(p);p*=2.;a*=.5;}
   return v;
 }
+float fbm2(vec2 p){return .5*noise(p)+.25*noise(p*2.);}
 void main(){
-  float aspect=r.x/r.y;
-  vec2 uv=gl_FragCoord.xy/r;
-  vec2 p=uv;
-  p.x*=aspect;
+  float aspect=uRes.x/uRes.y;
 
-  // Cursor trail: blue is its intensity, red/green the direction the cursor moved in.
-  vec3 wake=texture2D(tr,uv).rgb;
-  float trail=wake.b;
-  vec2 push=(wake.rg-127./255.)*2.;
+  // Flowmap: xy is the velocity the cursor left behind here, z how strong it still is.
+  vec3 flow=texture2D(tFlow,vUv).rgb;
+  vec2 drag=clamp(flow.xy,-2.,2.)*.045;
+  float wake=clamp(flow.z,0.,1.);
 
-  // Flowing background.
-  vec2 mm=vec2(m.x*aspect,m.y);
-  vec2 bp=p+(p-mm)*.4*exp(-length(p-mm)*2.2)-push*.3;
-  vec2 q=vec2(fbm(bp*.7+t*.04),fbm(bp*.7+vec2(5.2,1.3)-t*.03));
-  float f=fbm(bp*.6+q*1.9+t*.015)+trail*.16;
+  // Flowing background, dragged along by the cursor's wake.
+  vec2 p=(vUv-drag*2.)*vec2(aspect,1.);
+  vec2 q=vec2(fbm2(p*.7+uTime*.04),fbm2(p*.7+vec2(5.2,1.3)-uTime*.03))*1.15;
+  float f=fbm(p*.6+q*1.9+uTime*.015)+wake*.12;
   float band=smoothstep(.36,.68,f);
   vec3 dark=vec3(.004,.035,.042);
-  vec3 c=dark*(.35+.65*k)+(vec3(.60,.68,.67)-dark)*band*max(k,trail*.7);
-  float grain=hash(gl_FragCoord.xy+fract(t)*91.7)-.5;
-  c+=grain*.15*(.35+.65*k);
+  vec3 c=dark*(.35+.65*uK)+(vec3(.60,.68,.67)-dark)*band*max(uK,wake*.6);
+  float grain=hash(gl_FragCoord.xy+fract(uTime)*91.7)-.5;
+  c+=grain*.15*(.35+.65*uK);
 
-  // Lettering: smeared and blurred where the trail passes, rough at the edges.
-  vec2 wobble=vec2(noise(p*5.+t*.35),noise(p*5.+9.-t*.35))-.5;
+  // Lettering: dragged and blurred by the wake, slightly rough at the edges.
   vec2 rough=vec2(noise(gl_FragCoord.xy*.06),noise(gl_FragCoord.xy*.06+31.))-.5;
-  vec2 duv=uv-push*vec2(.1,.1*aspect)+wobble*trail*.035+rough*.0016;
-  float radius=trail*.016+(1.-intro)*.035;
-  float ink=texture2D(tx,duv).a;
-  for(int i=0;i<8;i++){
-    float ang=float(i)*.785398;
-    ink+=texture2D(tx,duv+vec2(cos(ang),sin(ang)*aspect)*radius).a;
-  }
-  ink=ink/9.*intro;
+  vec2 uv=vUv-drag+rough*.0016;
+  vec2 radius=vec2(1.,aspect)*(wake*.012+(1.-uIntro)*.035);
+  float ink=texture2D(tText,uv).a*2.
+    +texture2D(tText,uv+radius*vec2(1.,0.)).a
+    +texture2D(tText,uv-radius*vec2(1.,0.)).a
+    +texture2D(tText,uv+radius*vec2(0.,1.)).a
+    +texture2D(tText,uv-radius*vec2(0.,1.)).a;
+  ink=ink/6.*uIntro;
   c=mix(c,vec3(.93+grain*.3),ink);
 
   gl_FragColor=vec4(c,1.);
 }`;
 
 const DIM = 0.2;
-/** How long a stroke of the cursor trail stays visible, in ms. */
-const TRAIL_LIFE = 1700;
-const TRAIL_SCALE = 1 / 8;
 const INTRO_MS = 1800;
-
-interface TrailPoint {
-  x: number;
-  y: number;
-  at: number;
-  strength: number;
-}
+// The field is soft and grainy, so device pixels buy nothing here and cost a lot.
+const MAX_DPR = 1;
 
 /**
  * Background behind the whole page: a grainy flowing field, strongest in the
  * first and last screen. Elements with the class `ink` (the wordmarks) are
- * painted inside it, so the trail the cursor leaves can smear and blur them.
+ * painted inside it. An OGL flowmap records the wake the cursor leaves, and
+ * that wake drags and blurs both the lettering and the background.
  */
 export default function ShaderBackground() {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = ref.current;
-    const gl = canvas?.getContext("webgl", { antialias: false });
     const text = document.createElement("canvas");
-    const trail = document.createElement("canvas");
     const textCtx = text.getContext("2d");
-    const trailCtx = trail.getContext("2d");
-    if (!canvas || !gl || !textCtx || !trailCtx) return;
+    if (!canvas || !textCtx) return;
 
-    const program = gl.createProgram();
-    for (const [type, src] of [
-      [gl.VERTEX_SHADER, VERT],
-      [gl.FRAGMENT_SHADER, FRAG],
-    ] as const) {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, src);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
+    let renderer: Renderer;
+    try {
+      renderer = new Renderer({
+        canvas,
+        dpr: Math.min(window.devicePixelRatio, MAX_DPR),
+        alpha: false,
+        antialias: false,
+        depth: false,
+      });
+    } catch {
+      return; // No WebGL: the DOM wordmarks stay visible.
     }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
-    gl.useProgram(program);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const a = gl.getAttribLocation(program, "a");
-    gl.enableVertexAttribArray(a);
-    gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    const uniform = (name: string) => gl.getUniformLocation(program, name);
-    const uR = uniform("r");
-    const uT = uniform("t");
-    const uM = uniform("m");
-    const uK = uniform("k");
-    const uIntro = uniform("intro");
-
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    const makeTexture = (unit: number, name: string) => {
-      const texture = gl.createTexture();
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.uniform1i(uniform(name), unit);
-    };
-    makeTexture(0, "tx");
-    makeTexture(1, "tr");
-    const upload = (unit: number, source: HTMLCanvasElement) => {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    };
+    const gl = renderer.gl;
+    const flowmap = new Flowmap(gl, { falloff: 0.32, dissipation: 0.955, alpha: 0.7 });
+    const textTexture = new Texture(gl, { image: text, generateMipmaps: false });
+    const resolution = new Vec2();
+    const program = new Program(gl, {
+      vertex: VERT,
+      fragment: FRAG,
+      uniforms: {
+        uRes: { value: resolution },
+        uTime: { value: 0 },
+        uK: { value: 1 },
+        uIntro: { value: 0 },
+        tText: { value: textTexture },
+        tFlow: flowmap.uniform,
+      },
+      depthTest: false,
+    });
+    const mesh = new Mesh(gl, { geometry: new Triangle(gl), program });
 
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const inks = [...document.querySelectorAll<HTMLElement>(".ink")];
-    const target = { x: 0.5, y: 0.5 };
-    const mouse = { x: 0.5, y: 0.5 };
-    const points: TrailPoint[] = [];
-    let scale = 1;
+    const mouse = new Vec2(-1);
+    const velocity = new Vec2();
+    const lastMouse = new Vec2();
+    let moved = false;
+    let lastMoveAt = 0;
     let frame = 0;
     let textKey = "";
     let readyAt = 0;
 
     const resize = () => {
-      scale = Math.min(window.devicePixelRatio, 1.5);
-      canvas.width = text.width = Math.round(canvas.clientWidth * scale);
-      canvas.height = text.height = Math.round(canvas.clientHeight * scale);
-      trail.width = Math.ceil(canvas.clientWidth * TRAIL_SCALE);
-      trail.height = Math.ceil(canvas.clientHeight * TRAIL_SCALE);
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      text.width = gl.canvas.width;
+      text.height = gl.canvas.height;
+      resolution.set(gl.canvas.width, gl.canvas.height);
+      flowmap.aspect = window.innerWidth / window.innerHeight;
       textKey = "";
     };
 
-    // Paints the `ink` elements where they currently sit in the viewport.
+    // Paints the `ink` elements where they currently sit; uploads only on change.
     const drawText = () => {
-      const key = `${window.scrollY}|${canvas.width}|${canvas.height}|${document.fonts.status}`;
+      const key = `${window.scrollY}|${text.width}|${text.height}|${document.fonts.status}`;
       if (key === textKey) return;
       textKey = key;
+      const scale = renderer.dpr;
       textCtx.clearRect(0, 0, text.width, text.height);
       textCtx.fillStyle = "#fff";
       textCtx.textAlign = "center";
@@ -178,36 +158,7 @@ export default function ShaderBackground() {
           middle + (metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2;
         textCtx.fillText(label, (box.left + box.width / 2) * scale, baseline);
       }
-      upload(0, text);
-    };
-
-    // Redraws the trail from the recent pointer path; older strokes fade out.
-    const drawTrail = (now: number) => {
-      while (points.length > 0 && now - points[0].at > TRAIL_LIFE) points.shift();
-      trailCtx.globalCompositeOperation = "source-over";
-      // Neutral: no direction (red/green at the midpoint), no intensity (blue 0).
-      trailCtx.fillStyle = "rgb(127,127,0)";
-      trailCtx.fillRect(0, 0, trail.width, trail.height);
-      trailCtx.lineCap = "round";
-      const width = trail.width * 0.085;
-      trailCtx.lineWidth = width;
-      trailCtx.shadowBlur = width;
-      for (let i = 1; i < points.length; i++) {
-        const from = points[i - 1];
-        const to = points[i];
-        const age = 1 - (now - to.at) / TRAIL_LIFE;
-        const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
-        // Texture rows are flipped on upload, so "up" on screen is positive green.
-        const red = Math.round(127 + (127 * (to.x - from.x)) / length);
-        const green = Math.round(127 - (127 * (to.y - from.y)) / length);
-        trailCtx.shadowColor = `rgb(${red},${green},255)`;
-        trailCtx.strokeStyle = `rgba(${red},${green},255,${age * age * to.strength})`;
-        trailCtx.beginPath();
-        trailCtx.moveTo(from.x * trail.width, from.y * trail.height);
-        trailCtx.lineTo(to.x * trail.width, to.y * trail.height);
-        trailCtx.stroke();
-      }
-      upload(1, trail);
+      textTexture.needsUpdate = true;
     };
 
     const strength = () => {
@@ -220,30 +171,36 @@ export default function ShaderBackground() {
 
     const draw = (now: number) => {
       if (!readyAt && "ready" in document.documentElement.dataset) readyAt = now;
-      mouse.x += (target.x - mouse.x) * 0.05;
-      mouse.y += (target.y - mouse.y) * 0.05;
       drawText();
-      drawTrail(now);
+
+      // Feed the cursor into the flowmap; with no movement the wake just dissipates.
+      if (!moved) {
+        mouse.set(-1);
+        velocity.set(0);
+      }
+      moved = false;
+      flowmap.mouse.copy(mouse);
+      flowmap.velocity.lerp(velocity, velocity.len() ? 0.5 : 0.1);
+      flowmap.update();
+
       const intro = readyAt ? Math.min((now - readyAt) / INTRO_MS, 1) : 0;
-      gl.uniform2f(uR, canvas.width, canvas.height);
-      gl.uniform1f(uT, now / 1000);
-      gl.uniform2f(uM, mouse.x, mouse.y);
-      gl.uniform1f(uK, strength());
-      gl.uniform1f(uIntro, still ? 1 : 1 - Math.pow(1 - intro, 3));
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      program.uniforms.uTime.value = now / 1000;
+      program.uniforms.uK.value = strength();
+      program.uniforms.uIntro.value = still ? 1 : 1 - Math.pow(1 - intro, 3);
+      renderer.render({ scene: mesh });
       if (!still) frame = requestAnimationFrame(draw);
     };
 
     const onMove = (e: PointerEvent) => {
-      const x = e.clientX / window.innerWidth;
-      const y = e.clientY / window.innerHeight;
-      const last = points[points.length - 1];
-      const distance = last ? Math.hypot(x - last.x, y - last.y) : 0;
-      // Faster movement leaves a stronger trace.
-      points.push({ x, y, at: performance.now(), strength: Math.min(1, 0.25 + distance * 14) });
-      if (points.length > 120) points.shift();
-      target.x = x;
-      target.y = 1 - y;
+      const now = performance.now();
+      mouse.set(e.clientX / window.innerWidth, 1 - e.clientY / window.innerHeight);
+      if (lastMoveAt) {
+        const elapsed = Math.max(14, now - lastMoveAt);
+        velocity.set((e.clientX - lastMouse.x) / elapsed, (e.clientY - lastMouse.y) / elapsed);
+        moved = true;
+      }
+      lastMouse.set(e.clientX, e.clientY);
+      lastMoveAt = now;
     };
     const redraw = () => {
       if (still) frame = requestAnimationFrame(draw);
@@ -256,7 +213,7 @@ export default function ShaderBackground() {
       redraw();
     });
     window.addEventListener("resize", resize);
-    window.addEventListener("pointermove", onMove);
+    if (!still) window.addEventListener("pointermove", onMove);
     window.addEventListener("scroll", redraw, { passive: true });
     frame = requestAnimationFrame(draw);
     return () => {
