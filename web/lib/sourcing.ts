@@ -127,9 +127,9 @@ export async function* sourceBom(
       runId: options?.runId,
       resume: options?.resume,
     });
-    for await (const { runId, doc, queueAhead, createdAt } of watch) {
+    for await (const { runId, doc, queueAhead, createdAt, queries } of watch) {
       if (options?.resume) startedAt = createdAt;
-      last = runProgressOf(doc, live, { runId, startedAt, queueAhead });
+      last = runProgressOf(doc, live, { runId, startedAt, queueAhead, queries });
       report(last);
       const finished = isFinished(doc);
       for (const line of live) {
