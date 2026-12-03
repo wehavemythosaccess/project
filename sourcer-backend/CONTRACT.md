@@ -37,8 +37,9 @@ for `keenable.py`; delete it when `keenable.py` exists.
 |---|---|---|
 | `KEENABLE_API_KEYS` | comma-separated keys | – |
 | `KEENABLE_KEYS_FILE` | file with one key per line (used if the variable above is unset) | – |
-| `KEENABLE_MAX_PARALLEL_PER_KEY` | queries at once per key | `1` |
-| `KEENABLE_TIMEOUT_S` | client timeout per query | `400` |
+| `KEENABLE_MAX_PARALLEL_PER_KEY` | queries at once per key | `2` |
+| `KEENABLE_MIN_START_GAP_S` | seconds between two query starts on one key | `3` |
+| `KEENABLE_TIMEOUT_S` | client timeout per query (an abandoned query is still charged) | `600` |
 | `STDB_URL` | SpacetimeDB base URL | `http://127.0.0.1:3000` |
 | `STDB_DB` | database name | `sourcer` |
 | `STDB_TOKEN` | bearer token of the worker identity | – |
@@ -89,6 +90,10 @@ Rules every template follows (proven on the live service):
   Normalisation: `regexp_replace(upper(x), '[^A-Z0-9.]', '', 'g')` (the dot is kept).
 - Extracted field names never equal a carried column (`mpn`, `line_id`, `url`); use `AS o`.
 - Explicit `CAST` in every `UNION ALL` branch.
+- `SEM_*` calls only in the outermost SELECT or in subqueries nested in FROM, never
+  inside a join, a CTE, a WHERE subquery or a set operation. Extract first, join after.
+- Any key can read any other key's result sets, so seed, shard outputs and merges may
+  live on different keys.
 - Breadth over accuracy: do not drop uncertain rows. Add a value to the `flags` list.
   The only hard filter is "row is about a different part number".
 
@@ -160,6 +165,7 @@ class SelectResult:
     result_set_id: str; total_rows: int | None; columns: list[str]
     rows: list[dict] | None        # None when the server returned only a preview
     preview_only: bool; notes: list[str]; duration_ms: int
+    degraded: bool; skipped: int   # notes say some searches, fetches or extractions were skipped
     side_result_sets: list[str]    # ids named in notes ("... saved as result set rXXXX")
 class KeenableError(Exception): status: int | None; retryable: bool; message: str
 class KeenableClient:
