@@ -1,0 +1,236 @@
+import { createHash } from "node:crypto";
+
+// Server-side Creem client. Everything Sourcery does with Creem goes through here:
+// per-order products, discounts, checkouts, the signed return, the customer portal,
+// refunds and the monitoring subscription.
+//
+// Env: CREEM_API_KEY, CREEM_PRODUCT_ID (fallback product charged with a custom
+// price), optional CREEM_API_BASE (defaults to the test API) and
+// CREEM_PLAN_PRODUCT_ID (skips the lookup of the monitoring plan).
+
+const API_BASE = process.env.CREEM_API_BASE ?? "https://test-api.creem.io";
+
+export const MIN_CENTS = 100;
+export const MAX_CENTS = 99_999_999;
+
+/** Promo codes the demo accepts, in percent off. Each use becomes a one-time Creem discount. */
+export const PROMOS: Record<string, number> = { HACKATHON10: 10, KEENABLE5: 5 };
+
+export const PLAN = {
+  name: "Sourcery Monitor",
+  description:
+    "Continuous supply-chain monitoring for your boards: delivery tracking, risk alerts and automatic rescue orders.",
+  priceCents: 4900,
+  trialDays: 14,
+};
+
+export class CreemError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export const isConfigured = () => Boolean(process.env.CREEM_API_KEY);
+export const isTestMode = () => API_BASE.includes("test-api");
+
+async function creem<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  const apiKey = process.env.CREEM_API_KEY;
+  if (!apiKey) throw new CreemError(503, "Creem is not configured.");
+  const response = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers: { "x-api-key": apiKey, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = Array.isArray(data?.message) ? data.message.join("; ") : data?.message;
+    const message = `Creem ${method} ${path} failed (${response.status})${detail ? `: ${detail}` : ""}`;
+    console.error(message);
+    throw new CreemError(response.status, message);
+  }
+  return data as T;
+}
+
+export interface OrderCheckoutInput {
+  amountCents: number;
+  /** Board name, shown on the Creem checkout page. */
+  board: string;
+  lines: number;
+  mode: string;
+  promoCode?: string;
+  successUrl: string;
+  metadata?: Record<string, string | number>;
+}
+
+export interface OrderCheckout {
+  url: string;
+  requestId: string;
+  /** "order" = a product created for this order; "fallback" = the shared product with a custom price. */
+  product: "order" | "fallback";
+  /** Percent taken off by the promo code, 0 if none applied. */
+  discountPct: number;
+}
+
+/**
+ * One checkout for the whole BOM. Creates a one-time product priced at the order
+ * total (VAT included), so the checkout page and the receipt name the board. If
+ * Creem refuses the product, the shared CREEM_PRODUCT_ID is charged with a
+ * custom price instead.
+ */
+export async function createOrderCheckout(input: OrderCheckoutInput): Promise<OrderCheckout> {
+  const requestId = `order-${crypto.randomUUID()}`;
+  const board = input.board.slice(0, 60) || "Hardware order";
+  const metadata = { ...input.metadata, board, lines: input.lines, mode: input.mode };
+
+  let productId: string | undefined;
+  let customPrice: number | undefined;
+  try {
+    const product = await creem<{ id: string }>("POST", "/v1/products", {
+      name: `Sourcery order: ${board}`,
+      description: `${input.lines} BOM lines for ${board}, sourced ${input.mode}. Parts, shipping and tracking included.`,
+      price: input.amountCents,
+      currency: "EUR",
+      billing_type: "onetime",
+      billing_period: "once",
+      tax_mode: "inclusive",
+      tax_category: "digital-goods-service",
+    });
+    productId = product.id;
+  } catch (error) {
+    productId = process.env.CREEM_PRODUCT_ID;
+    customPrice = input.amountCents;
+    if (!productId) throw error;
+  }
+
+  // A promo code becomes a single-use Creem discount bound to this product.
+  let discountCode: string | undefined;
+  let discountPct = 0;
+  const pct = PROMOS[input.promoCode?.trim().toUpperCase() ?? ""];
+  if (pct) {
+    try {
+      const discount = await creem<{ code: string }>("POST", "/v1/discounts", {
+        name: `${input.promoCode!.trim().toUpperCase()} · ${board}`.slice(0, 80),
+        type: "percentage",
+        percentage: pct,
+        duration: "once",
+        max_redemptions: 1,
+        applies_to_products: [productId],
+      });
+      discountCode = discount.code;
+      discountPct = pct;
+    } catch {
+      // The order still goes through at full price; the UI reports discountPct = 0.
+    }
+  }
+
+  const checkout = await creem<{ checkout_url?: string }>("POST", "/v1/checkouts", {
+    product_id: productId,
+    request_id: requestId,
+    units: 1,
+    ...(customPrice ? { custom_price: customPrice } : {}),
+    ...(discountCode ? { discount_code: discountCode } : {}),
+    custom_fields: [
+      {
+        type: "text",
+        key: "po_number",
+        label: "Purchase order number",
+        optional: true,
+        text: { max_length: 40 },
+      },
+    ],
+    success_url: input.successUrl,
+    metadata,
+  });
+  if (!checkout.checkout_url) throw new CreemError(502, "Creem returned no checkout URL.");
+  return {
+    url: checkout.checkout_url,
+    requestId,
+    product: customPrice ? "fallback" : "order",
+    discountPct,
+  };
+}
+
+/** Checks the signature Creem appends to the success redirect. */
+export function verifyRedirect(params: URLSearchParams): boolean {
+  const apiKey = process.env.CREEM_API_KEY;
+  const signature = params.get("signature");
+  if (!apiKey || !signature) return false;
+  const parts: string[] = [];
+  for (const [key, value] of params) {
+    if (key !== "signature" && value !== "" && value !== "null") parts.push(`${key}=${value}`);
+  }
+  parts.push(`salt=${apiKey}`);
+  return createHash("sha256").update(parts.join("|")).digest("hex") === signature;
+}
+
+/** Link to Creem's hosted customer portal (receipts, payment methods, subscriptions). */
+export async function portalLink(customerId: string): Promise<string | null> {
+  try {
+    const data = await creem<{ customer_portal_link?: string }>("POST", "/v1/customers/billing", {
+      customer_id: customerId,
+    });
+    return data.customer_portal_link ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Refunds the payment of an order in full. */
+export async function refundOrder(orderId: string): Promise<{ status: string }> {
+  const found = await creem<{ items?: { id: string; type?: string }[] }>(
+    "GET",
+    `/v1/transactions/search?order_id=${encodeURIComponent(orderId)}`,
+  );
+  const transaction = found.items?.find((item) => item.type !== "refund") ?? found.items?.[0];
+  if (!transaction) throw new CreemError(404, "Creem has no payment for this order yet.");
+  const refund = await creem<{ status?: string }>("POST", "/v1/refunds", {
+    transaction_id: transaction.id,
+  });
+  return { status: refund.status ?? "pending" };
+}
+
+/** The monthly monitoring plan. Looked up by name, created on first use. */
+async function planProductId(): Promise<string> {
+  if (process.env.CREEM_PLAN_PRODUCT_ID) return process.env.CREEM_PLAN_PRODUCT_ID;
+  try {
+    const found = await creem<{ items?: { id: string; name: string; status?: string }[] }>(
+      "GET",
+      "/v1/products/search?page_number=1&page_size=100",
+    );
+    const existing = found.items?.find(
+      (item) => item.name === PLAN.name && item.status !== "archived",
+    );
+    if (existing) return existing.id;
+  } catch {
+    // Fall through and create it.
+  }
+  const product = await creem<{ id: string }>("POST", "/v1/products", {
+    name: PLAN.name,
+    description: PLAN.description,
+    price: PLAN.priceCents,
+    currency: "EUR",
+    billing_type: "recurring",
+    billing_period: "every-month",
+    tax_mode: "inclusive",
+    tax_category: "saas",
+  });
+  return product.id;
+}
+
+/** Checkout for the monitoring subscription, with a free trial. */
+export async function createPlanCheckout(successUrl: string, customerId?: string) {
+  const checkout = await creem<{ checkout_url?: string }>("POST", "/v1/checkouts", {
+    product_id: await planProductId(),
+    request_id: `plan-${crypto.randomUUID()}`,
+    trial_period_days: PLAN.trialDays,
+    ...(customerId ? { customer: { id: customerId } } : {}),
+    success_url: successUrl,
+    metadata: { plan: "monitor" },
+  });
+  if (!checkout.checkout_url) throw new CreemError(502, "Creem returned no checkout URL.");
+  return checkout.checkout_url;
+}

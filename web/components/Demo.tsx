@@ -7,6 +7,7 @@ import { saveOrder } from "@/lib/orders";
 import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
 import type { BomLine, Mode, Offer, Placement, SourcedItem } from "@/lib/types";
 import type { BoardArt, PartState } from "./BoardView";
+import CreemPanel, { PromoField, type Receipt } from "./CreemPanel";
 
 const BoardView = dynamic(() => import("./BoardView"), { ssr: false });
 
@@ -33,6 +34,7 @@ const outlineOf = (parts: Placement[]): BoardArt => {
   const y = Math.min(...ys) - 3;
   return { x, y, width: Math.max(...xs) + 3 - x, height: Math.max(...ys) + 3 - y };
 };
+const RECEIPT_KEY = "sourcery-receipt";
 const MODES: Mode[] = ["cheapest", "best", "fastest"];
 
 type Phase = "idle" | "sourcing" | "ready" | "ordered";
@@ -66,6 +68,9 @@ export default function Demo() {
   // Outline, Gerber renders and KiCad 3D model of an uploaded board.
   const [uploadArt, setUploadArt] = useState<BoardArt>();
   const [model, setModel] = useState<"" | "exporting" | "ready" | "failed">("");
+  const [promo, setPromo] = useState("");
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [subscribed, setSubscribed] = useState(false);
   const run = useRef<AbortController | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -144,22 +149,43 @@ export default function Demo() {
     const saved = sessionStorage.getItem(STORE_KEY);
     window.history.replaceState(null, "", window.location.pathname + "#demo");
     if (!saved) return;
-    fetch(`/api/checkout?${params}`)
-      .then((r) => r.json())
-      .then(({ paid }) => {
-        if (!paid) {
+    // Two checkouts lead back here: the order itself and the monitoring plan.
+    const fromPlan = params.get("request_id")?.startsWith("plan-") ?? false;
+    const query = fromPlan ? sessionStorage.getItem(RECEIPT_KEY) : params.toString();
+    const restore = () => {
+      const order = JSON.parse(saved);
+      setName(order.name);
+      setPlacements(order.placements);
+      setSourced(order.sourced);
+      setMode(order.mode);
+      setToday(order.today);
+      setRescued(order.rescued ?? []);
+      setPayment("paid");
+      setPhase("ordered");
+      document.getElementById("demo")?.scrollIntoView();
+    };
+    Promise.all([
+      fetch(`/api/creem/order?${params}`).then((r) => r.json()),
+      fromPlan && query ? fetch(`/api/creem/order?${query}`).then((r) => r.json()) : null,
+    ])
+      .then(([returned, earlier]) => {
+        if (!returned.paid) {
           setError("Creem returned, but the payment could not be verified.");
+          if (fromPlan) restore();
           return;
         }
-        const order = JSON.parse(saved);
-        setName(order.name);
-        setPlacements(order.placements);
-        setSourced(order.sourced);
-        setMode(order.mode);
-        setToday(order.today);
-        setPayment("paid");
-        setPhase("ordered");
-        document.getElementById("demo")?.scrollIntoView();
+        const paidOrder = fromPlan ? earlier : returned;
+        if (query && paidOrder?.paid) {
+          if (!fromPlan) sessionStorage.setItem(RECEIPT_KEY, query);
+          setReceipt({
+            query,
+            orderId: paidOrder.orderId,
+            portalUrl: returned.portalUrl ?? paidOrder.portalUrl,
+            testMode: paidOrder.testMode,
+          });
+        }
+        setSubscribed(fromPlan);
+        restore();
       })
       .catch(() => setError("Could not verify the payment."));
   }, []);
@@ -258,6 +284,12 @@ export default function Demo() {
   const states: Record<string, PartState> = {};
   for (const line of sourcedLines) states[line.id] = isLate(line) ? "late" : "sourced";
 
+  const keepOrder = () =>
+    sessionStorage.setItem(
+      STORE_KEY,
+      JSON.stringify({ name, placements, sourced, mode, today, rescued }),
+    );
+
   const order = async () => {
     setBusy(true);
     setError("");
@@ -267,16 +299,15 @@ export default function Demo() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           amountCents: Math.round(current.total * 100),
+          board: name,
           lines: lines.length,
           mode,
+          promoCode: promo,
         }),
       });
       if (response.ok) {
         const { url } = await response.json();
-        sessionStorage.setItem(
-          STORE_KEY,
-          JSON.stringify({ name, placements, sourced, mode, today }),
-        );
+        keepOrder();
         window.location.assign(url);
         return;
       }
@@ -533,6 +564,17 @@ export default function Demo() {
               </button>
             )}
           </div>
+          {phase === "ready" ? (
+            <PromoField value={promo} onChange={setPromo} disabled={busy} />
+          ) : null}
+          {phase === "ordered" && receipt ? (
+            <CreemPanel
+              receipt={receipt}
+              lateCount={lateCount}
+              subscribed={subscribed}
+              beforeLeave={keepOrder}
+            />
+          ) : null}
           <p className="notice label dim">
             {liveCount > 0
               ? `The board and part positions are real. ${liveCount} of ${sourcedLines.length} lines carry live offers from the sourcing run (marked Live), converted to EUR at the day's ECB rate; the other lines and the reliability index are simulated.`
