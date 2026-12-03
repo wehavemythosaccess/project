@@ -7,9 +7,9 @@ from __future__ import annotations
 import logging
 import threading
 
-from . import pipeline
+from . import demo, pipeline
 from .config import Config
-from .stdb import RunQueue, RunWriter, Stdb
+from .stdb import RunQueue, RunWriter, Stdb, _lit
 
 log = logging.getLogger("sourcer.cache")
 
@@ -24,10 +24,21 @@ def plan(queue: RunQueue, run_id: str, cfg: Config) -> list[int]:
     if cfg.cache_ttl_s <= 0:
         return []
     try:
-        return queue.plan_cache(run_id, cfg.cache_ttl_s)
+        return whole_demo_only(queue, run_id, queue.plan_cache(run_id, cfg.cache_ttl_s))
     except Exception as e:                               # noqa: BLE001 - the cache is an optimisation
         log.warning("run %s: the line cache could not be read, sourcing every line: %s", run_id, e)
         return []
+
+
+def whole_demo_only(queue: RunQueue, run_id: str, line_ids: list[int]) -> list[int]:
+    """Rows of a demo run (demo.py) answer only a BOM that is the demo board: when every line of the run is cached
+    from demo runs they all stay, otherwise the demo lines are dropped and sourced for real. Other lines stay."""
+    rows = queue.s.sql(f"SELECT * FROM cached_line WHERE run_id = {_lit(run_id)}")
+    from_demo = {int(r["line_id"]) for r in rows if str(r["source_run_id"]).startswith(demo.PREFIX)}
+    if not from_demo or (len(from_demo) == len(line_ids) == len(queue.request_lines(run_id))):
+        return line_ids
+    log.info("run %s: %d lines match a demo run but the BOM is not the demo board, sourcing them", run_id, len(from_demo))
+    return [i for i in line_ids if i not in from_demo]
 
 
 def shard_of(line_ids: list[int]) -> dict:
@@ -51,5 +62,11 @@ def replay(run_id: str, line_ids: list[int], stdb: Stdb, cfg: Config, stop: thre
         pipeline._finish_once(writer, run_id, SHARD, "failed", str(e)[:300])
         return False
     log.info("run=%s shard=%s replayed %d cached lines", run_id, SHARD, len(line_ids))
+    try:                                                 # lines from a demo run bring that run's risk findings along
+        n = demo.copy_findings(stdb, run_id)
+        if n:
+            log.info("run=%s took %d risk findings from the demo run", run_id, n)
+    except Exception as e:                               # noqa: BLE001 - the risk worker still analyses the run
+        log.warning("run=%s demo risk findings not copied: %s", run_id, e)
     pipeline._finish_once(writer, run_id, SHARD, "done")
     return True

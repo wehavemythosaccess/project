@@ -36,6 +36,7 @@ COPY --from=stdb /opt/spacetime /opt/spacetime
 RUN ln -s /opt/spacetime/spacetimedb-cli /usr/local/bin/spacetime
 COPY deploy/entrypoint.sh /app/deploy/
 COPY worker/sourcer /app/worker/sourcer
+COPY demo /app/demo
 COPY --from=module /module/dist/bundle.js /app/module/bundle.js
 ARG GIT_SHA=unknown
 ENV SOURCER_DATA_DIR=/data/sourcer \

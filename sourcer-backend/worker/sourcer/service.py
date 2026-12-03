@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 
-from . import cache, pipeline
+from . import cache, demo, pipeline
 from .config import Config
 from .pipeline import STOPPED
 from .pool import KeyPool
@@ -42,6 +42,7 @@ def serve(pool: KeyPool, stdb: Stdb, cfg: Config) -> None:
         log.info("run %s was left running and not updated for 30 min, closing it as cancelled", r["run_id"])
         _close(queue, r["run_id"], "left running by a stopped worker")
     log.info("worker %s polling every %.1f s, keys: %s", cfg.worker_id, cfg.poll_interval, ", ".join(pool.labels))
+    demo.start_autoload(stdb, cfg.cache_ttl_s)          # recorded demo runs, replayed through the line cache
     try:
         while True:
             for run_id in [r for r, a in active.items() if not a.thread.is_alive()]:
