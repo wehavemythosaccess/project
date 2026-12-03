@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { readUpload, parsePlacements, toBom } from "@/lib/board";
+import { readUpload, toBom } from "@/lib/board";
 import { saveOrder } from "@/lib/orders";
 import { LATE_BELOW, sourceBom } from "@/lib/sourcing";
 import type { BomLine, Mode, Offer, Placement, SourcedItem } from "@/lib/types";
@@ -10,19 +10,6 @@ import type { BoardArt, PartState } from "./BoardView";
 
 const BoardView = dynamic(() => import("./BoardView"), { ssr: false });
 
-const SAMPLE_URL = "/sample/omodri_laas-all-pos.csv";
-const SAMPLE_NAME = "ODRI uDriver v3";
-const SAMPLE_ART = {
-  top: "/sample/board-top.svg",
-  bottom: "/sample/board-bottom.svg",
-  // From public/sample/board.json, written by scripts/render-board.mjs.
-  x: 0,
-  y: -50,
-  width: 50,
-  height: 50,
-  // Real part models, from scripts/export-board-glb.sh.
-  model: "/sample/board.glb",
-} satisfies BoardArt;
 const STORE_KEY = "mnemos-order";
 
 /** Without Gerbers or an Edge.Cuts outline, frame the parts. */
@@ -91,17 +78,6 @@ export default function Demo() {
     }
     if (!controller.signal.aborted) setPhase("ready");
   }, []);
-
-  const loadSample = async () => {
-    try {
-      setUploadArt(undefined);
-      setModel("");
-      const csv = await fetch(SAMPLE_URL).then((r) => r.text());
-      await start(parsePlacements(csv), SAMPLE_NAME);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load the sample board.");
-    }
-  };
 
   const loadFile = async (file: File | undefined) => {
     if (!file) return;
@@ -195,25 +171,10 @@ export default function Demo() {
     });
   }, [phase, today, name, mode, lines, sourced, rescued]);
 
-  // The first time the demo scrolls into view, it starts on the sample board by itself.
-  const autoload = useRef<(() => void) | null>(null);
-  autoload.current = () => {
-    if (placements.length > 0 || phase !== "idle") return;
-    if (new URLSearchParams(window.location.search).has("checkout_id")) return;
-    loadSample();
-  };
-  const autoloaded = useRef(false);
-
   // The 3D view only renders while it is on screen.
   useEffect(() => {
     if (!viewerRef.current) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      setInView(entry.isIntersecting);
-      if (entry.isIntersecting && !autoloaded.current) {
-        autoloaded.current = true;
-        autoload.current?.();
-      }
-    });
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
     observer.observe(viewerRef.current);
     return () => observer.disconnect();
   }, []);
@@ -317,7 +278,7 @@ export default function Demo() {
             states={states}
             hover={hover}
             scanning={phase === "sourcing"}
-            art={name === SAMPLE_NAME ? SAMPLE_ART : uploadArt}
+            art={uploadArt}
             paused={!inView}
           />
         ) : (
@@ -358,10 +319,7 @@ export default function Demo() {
           </>
         )}
         <div className="viewer-actions">
-          <button className="btn" onClick={loadSample}>
-            Use sample board
-          </button>
-          <button className="btn ghost" onClick={() => fileRef.current?.click()}>
+          <button className="btn" onClick={() => fileRef.current?.click()}>
             Upload file
           </button>
           <input

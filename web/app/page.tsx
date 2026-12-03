@@ -7,10 +7,10 @@ import ShaderBackground from "@/components/ShaderBackground";
 import SiteHeader from "@/components/SiteHeader";
 import "./landing.css";
 
-// What the demo below does with the sample board.
+// What the demo below does with an uploaded board.
 const FACTS = [
   ["1", "order", "for the whole board, instead of a cart per distributor"],
-  ["67", "lines", "on the sample board, sourced in about ten seconds"],
+  ["1", "file", "a KiCad board, placement file or Gerber zip is all it needs"],
   ["3", "priorities", "cheapest, best or fastest, switched with one click"],
   ["1", "checkout", "for every supplier, through Creem"],
 ] as const;
@@ -78,7 +78,7 @@ export default function Page() {
             <p className="eyebrow">Demo</p>
             <h2>Order a real board.</h2>
             <p className="body">
-              The sample is an open-source motor driver. Prices, suppliers and delays are simulated.
+              Upload a KiCad board, a placement file or a Gerber zip. Prices, suppliers and delays are simulated.
             </p>
             <div id="demo">
               <Demo />
