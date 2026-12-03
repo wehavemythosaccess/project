@@ -45,7 +45,7 @@ export default function Page() {
             rel="noreferrer"
           >
             Built at
-            <img src="/arctic-express-hero.png" alt="Arctic Express Hackathon, by Aaltoes and Iterate" width={726} height={244} />
+            <img className="rough-md" src="/arctic-express-hero.png" alt="Arctic Express Hackathon, by Aaltoes and Iterate" width={1376} height={425} />
           </a>
         </section>
 
