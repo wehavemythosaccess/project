@@ -33,6 +33,7 @@
     {
       "line_id": 1,
       "mpn": "MAX17502FATB+T",
+      "kind": "mpn",
       "qty_per_board": 1,
       "need_qty": 10,
       "description": "buck converter",
@@ -80,6 +81,7 @@
           "seller": "DigiKey",
           "seller_class": "standard",
           "offered_mpn": "MAX17502FATB+T",
+          "supplier_pn": "175-MAX17502FATB+TCT-ND",
           "stock": 15402,
           "stock_raw": "15,402",
           "moq": 1,
@@ -156,6 +158,7 @@
     {
       "line_id": 2,
       "mpn": "CSD88599Q5DC",
+      "kind": "mpn",
       "qty_per_board": 6,
       "need_qty": 60,
       "description": "power stage",

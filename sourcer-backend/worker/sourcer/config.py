@@ -1,0 +1,66 @@
+"""Runtime settings of the worker, read from the environment (see CONTRACT.md, "Environment")."""
+from __future__ import annotations
+
+import os
+import socket
+from dataclasses import dataclass
+
+
+class ConfigError(Exception):
+    """A required environment variable is missing or a value is malformed."""
+
+
+def _int(name: str, default: int, minimum: int = 1) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be an integer, got {raw!r}") from None
+    if value < minimum:
+        raise ConfigError(f"{name} must be at least {minimum}, got {value}")
+    return value
+
+
+def _float(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ConfigError(f"{name} must be a number, got {raw!r}") from None
+    if value <= 0:
+        raise ConfigError(f"{name} must be positive, got {value}")
+    return value
+
+
+@dataclass(frozen=True)
+class Config:
+    anchor_result_set: str          # any existing result set id (one-row cross join in S0 and T0)
+    build_qty: int = 10
+    destination: str = "FI"
+    batch_lines: int = 15
+    max_attempts: int = 2           # tries per query (first try included)
+    poll_interval: float = 3.0      # seconds between polls of the run queue
+    worker_id: str = ""
+    max_concurrent_runs: int = 1
+    max_shards: int = 0             # 0: one shard per key; otherwise at most this many shards
+
+    @classmethod
+    def from_env(cls) -> "Config":
+        anchor = os.environ.get("SOURCER_ANCHOR_RESULT_SET", "").strip()
+        if not anchor:
+            raise ConfigError("SOURCER_ANCHOR_RESULT_SET is required (id of any existing result set)")
+        return cls(
+            anchor_result_set=anchor,
+            build_qty=_int("SOURCER_BUILD_QTY", 10),
+            destination=os.environ.get("SOURCER_DESTINATION", "").strip().upper() or "FI",
+            batch_lines=_int("SOURCER_BATCH_LINES", 15),
+            max_attempts=_int("SOURCER_MAX_ATTEMPTS", 2),
+            poll_interval=_float("SOURCER_POLL_INTERVAL_S", 3.0),
+            worker_id=os.environ.get("SOURCER_WORKER_ID", "").strip() or f"{socket.gethostname()}-{os.getpid()}",
+            max_concurrent_runs=_int("SOURCER_MAX_CONCURRENT_RUNS", 1),
+            max_shards=_int("SOURCER_MAX_SHARDS", 0, minimum=0),
+        )

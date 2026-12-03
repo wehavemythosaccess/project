@@ -1,0 +1,303 @@
+# sourcer-backend: contract between its parts
+
+`sourcer-backend` is a separate service. It takes a BOM, runs a chain of Keenable SELECT
+queries across several API keys in parallel, and streams every stage's rows into
+SpacetimeDB the moment they arrive. The frontend subscribes to the database; there is no
+export step.
+
+```
+frontend ──request_run──▶ SpacetimeDB module (module/) ◀──subscribe── frontend
+                                 ▲  reducers over HTTP
+                         worker (worker/sourcer/, Python stdlib only)
+                                 │  MCP over HTTP, one session per query
+                         Keenable SELECT (select.keenable.ai/mcp), N API keys
+```
+
+A stage whose template file does not exist is skipped with a warning (and so are the stages that read its output). A run that was interrupted or failed can be resumed with `python -m sourcer run --bom FILE --run-id ID` (same BOM, same keys, same `SOURCER_MAX_SHARDS`): `create_run` accepts the existing run, and a stage query that finished earlier with identical SQL is not run again, its result set id is reused. Queries that read rows back (`XV`, `XC`) are run again. Result set paging: every page is a charged query, so `fetch_all(result_set_id, order_by, page, total_rows)` stops at `total_rows` and keeps the page size that worked last. A SEM_* stage whose input is empty makes the server answer "produced 0 rows"; for `S6R` the worker treats that as "no offers for the alternatives" and skips `S6` and `S6V`.
+
+No tests are written for this service. Python is stdlib only (3.11+). No secrets in the
+repo: keys and tokens come from the environment.
+
+## Layout and ownership
+
+| Path | Content |
+|---|---|
+| `module/` | SpacetimeDB 2.17 TypeScript module: tables, reducers, `assemble.ts` |
+| `worker/sourcer/keenable.py`, `keys.py`, `pool.py` | Keenable client, key loading, per-key concurrency |
+| `worker/sourcer/stages.py`, `worker/sourcer/sql/*.sql` | stage registry and SQL templates |
+| `worker/sourcer/stdb.py`, `mappers.py` | reducer calls and row mapping |
+| `worker/sourcer/pipeline.py`, `service.py`, `__main__.py`, `config.py` | chain per shard, run queue loop, CLI |
+| `schema/` | JSON Schema of the run document |
+| `README.md`, `.env.example`, `scripts/` | how to run it |
+
+`worker/sourcer/_ksel_reference.py` is the proven prototype client, kept only as reference
+for `keenable.py`; delete it when `keenable.py` exists.
+
+## Environment
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `KEENABLE_API_KEYS` | comma-separated keys | – |
+| `KEENABLE_KEYS_FILE` | file with one key per line (used if the variable above is unset) | – |
+| `KEENABLE_MAX_PARALLEL_PER_KEY` | queries at once per key | `2` |
+| `KEENABLE_MIN_START_GAP_S` | seconds between two query starts on one key | `3` |
+| `KEENABLE_TIMEOUT_S` | client timeout per query (an abandoned query is still charged) | `600` |
+| `STDB_URL` | SpacetimeDB base URL | `http://127.0.0.1:3000` |
+| `STDB_DB` | database name | `sourcer` |
+| `STDB_TOKEN` | bearer token of the worker identity | – |
+| `SOURCER_BUILD_QTY` | boards to build (need = qty_per_board × this) | `10` |
+| `SOURCER_DESTINATION` | ISO country of delivery | `FI` |
+| `SOURCER_BATCH_LINES` | BOM lines per batch query | `15` |
+| `SOURCER_MAX_SHARDS` | upper bound of shards per run (0: one shard per key) | `0` |
+
+A key is never logged, stored or sent to SpacetimeDB. Keys are referred to by label
+`k0`, `k1`, … in load order.
+
+## Stages
+
+Every stage is one SQL template. A template reads earlier result sets through
+placeholders `{{name}}` and scalar parameters through `{{param:name}}`. Result set ids
+change on every run, so the worker passes the ids returned by earlier responses.
+
+| Stage | Template | Reads | Web | Ingested into |
+|---|---|---|---|---|
+| `S0` | `s0_seed.sql` | `{{anchor}}` (any existing result set, for the one-row cross join) + `{{param:values}}` | no | `bom_line` |
+| `S1A` | `s1a_prelim_pages.sql` | `{{seed}}` | search | – |
+| `S1` | `s1_prelim.sql` | `{{s1a}}` | no | `prelim` |
+| `S2` | `s2_candidates.sql` | `{{seed}}`, `{{prelim}}` | no | – |
+| `S3R` | `s3_offers_raw.sql` | `{{candidates}}` | search + fetch | – |
+| `S3` | `s3_offers_norm.sql` | `{{offers_raw}}`, `{{candidates}}`, `{{transit}}`, `{{param:build_qty}}` | no | `offer` (stage `S3`) |
+| `S4` | `s4_verdict.sql` | `{{offers}}`, `{{seed}}` | no | `verdict` (stage `S4`) |
+| `S3BR` | `s3b_broker_raw.sql` | `{{verdict}}` (it selects the original lines that are UNAVAILABLE, NO_PRICE or NO_DATA), `{{candidates}}` | search + fetch | – |
+| `S3B` | `s3_offers_norm.sql` again | `{{offers_raw}}` = S3BR output | no | `offer` (stage `S3B`) |
+| `S5S` | `s5_alt_seed.sql` | `{{verdict}}`, `{{prelim}}`, `{{param:build_qty}}` | no | – |
+| `S5P` | `s5_alt_pages.sql` | `{{alt_seed}}` | search | – |
+| `S5X` | `s5_alt_extract.sql` | `{{alt_pages}}` (the side result set the server stores for S5P, named in its notes as "Per-row search pages saved as result set rXXXX", not S5P's own id), `{{alt_seed}}` | no (LLM) | – |
+| `S5` | `s5_alt_tag.sql` | `{{alt_extract}}`, `{{alt_seed}}` | no (LLM) | `alternative` |
+| `S6C` | `s6_alt_candidates.sql` | `{{alternatives}}` | no | – |
+| `S6R` | `s3_offers_raw.sql` again | `{{candidates}}` = S6C output | search + fetch | – |
+| `S6` | `s3_offers_norm.sql` again | S6R output | no | `offer` (stage `S6`) |
+| `S6V` | `s4_verdict.sql` again | S6 output | no | `verdict` (stage `S6V`) |
+| `S8R` | `s8r_refresh_raw.sql` | `{{picks}}` (offers behind each line's best answers; built by the worker's pure-SQL helper query `XP` from the merged offers and verdicts) | fetch | – |
+| `S8` | `s8_refresh.sql` | `{{picks}}`, `{{refresh_raw}}` (S8R output) | no | `offer_check` |
+| `T0` | `t0_transit.sql` | `{{anchor}}` | no | – (the transit table, once per shard) |
+
+`S1A`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R`, `S8R` are intermediate: their queries are recorded in
+the `query` table (stage name as above) but their rows are not ingested.
+
+Rules every template follows (proven on the live service):
+
+- Per-row `WEB_SEARCH` returns at most 10 pages per input row and has no `query` column:
+  fan out to one row per (line, phrase) by cross-joining a `VALUES` list of phrases.
+- Per-row `WEB_FETCH` takes exactly one URL expression per row.
+- Filter pages by the normalised MPN in url/title with exact SQL before any `SEM_*` call.
+  Normalisation: `regexp_replace(upper(x), '[^A-Z0-9.]', '', 'g')` (the dot is kept).
+- Extracted field names never equal a carried column (`mpn`, `line_id`, `url`); use `AS o`.
+- Explicit `CAST` in every `UNION ALL` branch.
+- `SEM_*` calls only in the outermost SELECT or in subqueries nested in FROM, never
+  inside a join, a CTE, a WHERE subquery or a set operation. Extract first, join after.
+- Any key can read any other key's result sets, so seed, shard outputs and merges may
+  live on different keys.
+- Breadth over accuracy: do not drop uncertain rows. Add a value to the `flags` list.
+  The only hard filter is "row is about a different part number".
+
+### Canonical output columns
+
+These names are the interface between the SQL templates and `mappers.py`.
+Extra columns are allowed; `mappers.py` keeps them verbatim in `extra_json`.
+
+`S0` → `line_id` BIGINT, `mpn`, `qty_per_board` BIGINT, `description`, `ref_price_usd` DOUBLE (nullable), `kind` (`mpn` | `generic`).
+
+`S1` → `line_id`, `bom_mpn`, `orderable_mpn`, `manufacturer`, `package`, `function`,
+`lifecycle` (`ACTIVE` | `NRND` | `LAST_TIME_BUY` | `OBSOLETE` | NULL), `lifecycle_sources`
+LIST<STRUCT(u, raw, ev)>, `n_pages`, `median_usd_unit_price`, `datasheet_url`, `product_url`.
+
+`S2`, `S6C` (candidates) → `line_id`, `mpn` (BOM part), `search_mpn` (what to search and
+match), `role` (`original` | `alternative`), `drop_in` (NULL for originals),
+`qty_per_board`.
+
+`S3R`, `S3BR`, `S6R` (raw offers, one row per offer on a page) → `line_id`, `search_mpn`,
+`role`, `src` (`search` | `digikey_fetch` | `broker_search` | `aggregator_fetch`), `url`,
+`domain`, `distributor`, `offered_mpn`, `supplier_pn` (the seller's own order code or SKU, not the manufacturer part number; NULL if none), `stock` (as written), `moq`, `price_breaks`
+(`qty=price;qty=price`), `currency`, `packaging`, `dispatch_days`, `factory_lead_weeks`,
+`next_incoming_date` (YYYY-MM-DD), `next_incoming_qty`, `ships_from` (ISO alpha-2),
+`date_code`, `condition`, `warranty_claim`, `buy_url`, `stock_evidence` LIST<VARCHAR>,
+`price_breaks_evidence` LIST<VARCHAR>.
+
+`S3`, `S3B`, `S6` (normalised offers, the rows the frontend sees) → every raw column plus:
+`seller_class` (`standard` | `standard_via_aggregator` | `broker` | `marketplace` | `unknown`),
+`dist_key` (canonical seller name), `stock_n` BIGINT, `need_qty`, `order_qty`,
+`breaks` LIST<STRUCT(q BIGINT, p DOUBLE)>, `unit_price_at_need` DOUBLE, `lead_weeks`,
+`search_url` (constructed search URL on the seller's site, when known),
+`eta_basis` (`in_stock` | `incoming_stock` | `factory_lead_time` | `unknown`),
+`eta_earliest` DATE, `eta_latest` DATE, `dispatch_days_used`, `transit_days_used`,
+`outside_eu` BOOLEAN, `shipping_basis` (text: which rule, which numbers are from the page),
+`flags` LIST<VARCHAR> (for example `non_usd`, `placeholder_stock`, `price_zero`,
+`stale_incoming_date`, `variant_suffix`, `aggregator_prose`, `no_evidence`).
+
+`S4`, `S6V` → `line_id`, `role`, `mpn` (= `search_mpn`), `verdict`
+(`OK` | `UNAVAILABLE` | `PRICE_CRAZY` | `NO_DATA`), `need_qty`, `total_auth_stock`,
+`best_auth_dist`, `best_auth_mpn`, `best_auth_unit_usd`, `best_auth_ext_usd`,
+`best_auth_url`, `ref_price`, `price_ratio`, `auth_lead_weeks_min`, `max_broker_stock`,
+`min_broker_usd`, `n_offers`, `eta_standard_earliest` DATE, `eta_overall_earliest` DATE,
+`eta_standard_url`, `eta_overall_url`.
+
+`S5` → `line_id`, `mpn`, `search_mpn` (the alternative), `role` = `alternative`,
+`alt_manufacturer`, `drop_in` (`drop_in` | `drop_in_check` | `not_drop_in` | `unverified`),
+`tag_basis`, `diff_class`, `pkg_match`, `alt_pkg`, `orderable`, `relations`, `compat`,
+`diffs`, `n_pages`, `n_hosts`, `evidence` LIST<VARCHAR>, `urls` LIST<VARCHAR>.
+
+`S8` → `line_id`, `search_mpn`, `role`, `url`, `distributor`, `check_status`
+(`confirmed` | `changed` | `unreadable`), `prev_stock_n`, `fresh_stock_n`,
+`prev_unit_price`, `fresh_unit_price`, `fresh_evidence` LIST<VARCHAR>.
+
+`T0` (transit table) → `seller_pattern` (regex on lower-case seller, or NULL), `origin`
+(ISO alpha-2 group key, or NULL), `dispatch_days`, `transit_days`, `sourced` BOOLEAN,
+`note`. One profile, the Germany figures, applied to every EU destination.
+
+## Python interfaces
+
+```python
+# keys.py
+@dataclass(frozen=True)
+class KeyRef: label: str; secret: str          # __repr__ never shows secret
+def load_keys() -> list[KeyRef]                 # from KEENABLE_API_KEYS or KEENABLE_KEYS_FILE
+
+# keenable.py
+@dataclass
+class SelectResult:
+    result_set_id: str; total_rows: int | None; columns: list[str]
+    rows: list[dict] | None        # None when the server returned only a preview
+    preview_only: bool; notes: list[str]; duration_ms: int
+    degraded: bool; skipped: int   # notes say some searches, fetches or extractions were skipped
+    side_result_sets: list[str]    # ids named in notes ("... saved as result set rXXXX")
+class KeenableError(Exception): status: int | None; retryable: bool; message: str
+class KeenableClient:
+    def __init__(self, key: KeyRef, timeout_s: int = 400): ...
+    def select(self, sql: str) -> SelectResult    # one MCP session per call; retries 429/503 and one hang
+    def fetch_all(self, result_set_id: str, order_by: str, page: int = 200, total_rows: int | None = None)
+        -> Iterator[tuple[int, list[dict], str]]  # (offset, rows, page_result_set_id)
+
+# pool.py
+class KeyPool:
+    def __init__(self, keys: list[KeyRef], max_parallel_per_key: int = 1): ...
+    def client(self, label: str) -> KeenableClient
+    def slot(self, label: str) -> ContextManager     # blocks until that key has a free slot
+    labels: list[str]
+
+# stages.py
+@dataclass(frozen=True)
+class Stage: name: str; template: str; reads: tuple[str, ...]; ingest: str | None; order_by: str | None
+STAGES: dict[str, Stage]
+def render(stage: str, ids: dict[str, str], params: dict[str, object] | None = None) -> str
+def seed_values(lines: list[dict]) -> str            # SQL VALUES body for S0, quotes escaped
+
+# mappers.py
+def map_rows(stage: str, rows: list[dict]) -> list[dict]   # canonical columns -> reducer wire rows
+
+# stdb.py
+class Stdb: call(reducer, args), sql(query) -> list[dict]
+class RunWriter: begin(...), page(...), fail(...), finish(...)
+
+# pipeline.py
+def run_shard(run_id: str, shard_label: str, lines: list[dict], key_label: str,
+              pool: KeyPool, stdb: Stdb, cfg: Config) -> None
+def run(run_id: str, lines: list[dict], pool: KeyPool, stdb: Stdb, cfg: Config) -> None
+    # splits lines into one shard per key, runs shards in threads
+
+# service.py
+def serve(pool, stdb, cfg) -> None    # polls for queued runs, claims one, runs it
+```
+
+CLI: `python -m sourcer serve` and `python -m sourcer run --bom file.csv|json [--run-id X]`.
+
+## Module: reducers and tables
+
+Start from the existing `module/src/index.ts`. Reducers called by the worker (identity
+listed in env `INGEST_IDENTITIES`): `claim_run`, `begin_query`, `ingest_seed`,
+`ingest_prelim`, `ingest_offers`, `ingest_verdicts`, `ingest_alternatives`,
+`ingest_checks`, `fail_query`, `finish_shard`, `rebuild_doc`. Reducers anyone may call:
+`request_run(run_id, bom_name, lines BomLineIn[], build_qty u32, destination string)`,
+which stores the lines and sets `run.status = 'queued'`; and
+`upload_bom_csv(run_id, bom_name, csv string, build_qty u32, destination string)`, which
+parses a CSV BOM inside the module (`module/src/csv.ts`) and then does the same.
+`create_run(run_id, bom_name, n_lines, build_qty, destination, shards ShardSpec[], note)` (writer-only) creates a run directly in `running` (CLI `run`; idempotent for the same shard labels). `finish_query(run_id, query_key, result_set_id, total_rows option, duration_ms option, notes, cost_usd)` closes an intermediate query. `delete_run` stays writer-only.
+
+Wire rows: the row types in `module/src/index.ts` are the source of truth, and `mappers.py` sends exactly their fields (an unknown or missing field is rejected). Optional fields, for example `seller_class`, are sent as `{"some": v}` / `{"none": []}`; `check_status`, `drop_in`, `verdict`, `role`, the mpns and the url of a check are plain. A query's rows replace the line's earlier rows of the same stage: the second verdict pass (batch number `b + 1000`, stage `S4`) is a newer query for the same lines and replaces the first pass's verdicts.
+
+Frontend flow: call `upload_bom_csv` with the file's text, subscribe to the tables
+filtered by that `run_id`, and render rows as they arrive. The worker (`serve`) sees the
+queued run, claims it with `claim_run`, reads `run_request_line` and starts the chain.
+CSV columns (header names matched loosely): part number (required), quantity,
+description, reference price, reference designators, and `kind` (aliases `kind`, `type`; optional). `kind` is `generic` for a
+line that has no manufacturer part number (the part number cell then holds a spec such as "100nF 0402") and `mpn` otherwise. An
+absent or empty cell is guessed (`guessKind` in `csv.ts`, the same rule in `bom.py`): generic when the term is a number with a
+unit (pF, nF, uF, uH, mH, k, M, R, ohm, also "4k7") optionally followed by qualifiers (package code such as 0402 or 0805,
+tolerance, voltage, dielectric), or when the description names a resistor, capacitor, inductor, LED or ferrite and no token of
+the term has 6 or more alphanumerics with both letters and digits. `kind` is carried on the request line, `bom_line`, the S0 seed
+and the document's line. Generic lines are only stored and flow through the stages unchanged for now; resolving them to part
+numbers is a separate stage that is not wired in yet.
+
+- `claim_run(run_id, worker_id, shards ShardSpec[])` moves a queued run to `running` and
+  creates the shards; it fails if the run is not `queued` (two workers cannot both win).
+- `run` gains `buildQty`, `destination`, `workerId`; status values
+  `queued | running | complete | partial | failed`.
+- `run_request_line` holds the requested BOM lines (`runId`, `lineId`, `mpn`,
+  `qtyPerBoard`, `description`, `refPriceUsd`, `kind`) until the worker seeds them.
+- `offer` gains the normalised and delivery columns listed above; `offer_check` is new
+  (id `${runId}:${lineId}:${hash(url)}`), fed by `ingest_checks`.
+- Stage order for staleness: `S0, S1, S3, S3B, S4, S5, S6, S6V, S8` (S4 is last of the first pricing round, so the second verdict pass does not make S3B stale).
+- Wire names are snake_case; options are `{"some": v}` / `{"none": []}`.
+- `assemble.ts` builds the run document. Its output must validate against
+  `schema/sourcing-run.schema.json`.
+
+## Run document (what `assemble.ts` returns and `run_doc.json` stores)
+
+```jsonc
+{
+  "schema_version": "1.0",
+  "run": { "run_id": "", "bom_name": "", "status": "complete", "build_qty": 10,
+           "destination": "FI", "created_at": "", "finished_at": "", "cost_usd": 0,
+           "queries_ok": 0, "shards": [{ "label": "", "key_label": "k0", "status": "done", "line_ids": [1] }] },
+  "lines": [{
+    "line_id": 1, "mpn": "", "kind": "mpn", "qty_per_board": 1, "need_qty": 10, "description": null, "ref_price_usd": null,
+    "identity": { "orderable_mpn": "", "manufacturer": "", "package": "", "function": "",
+                  "lifecycle": "ACTIVE", "lifecycle_sources": [{ "url": "", "raw": "", "quote": "" }],
+                  "datasheet_url": null, "product_url": null },
+    "verdict": { "verdict": "OK", "need_qty": 10, "total_standard_stock": 0,
+                 "best": { "seller": "", "mpn": "", "unit_price_usd": 0, "ext_price_usd": 0, "url": "" },
+                 "ref_price_usd": null, "price_ratio": null, "lead_weeks_min": null,
+                 "eta_standard_earliest": null, "eta_overall_earliest": null },
+    "offers": [ /* Offer */ ],
+    "alternatives": [{
+      "mpn": "", "manufacturer": null, "drop_in": "drop_in_check", "tag_basis": "",
+      "diff_class": null, "package_match": null, "package": null, "orderable": true,
+      "differences": null, "compatibility": null, "n_pages": 1, "n_hosts": 1,
+      "evidence": [""], "urls": [""],
+      "verdict": { /* same shape as the line verdict */ },
+      "offers": [ /* Offer */ ]
+    }],
+    "progress": { "S1": "done", "S3": "done" }
+  }]
+}
+```
+
+`Offer`:
+
+```jsonc
+{
+  "stage": "S3", "seller": "", "seller_class": "standard", "offered_mpn": "", "supplier_pn": null,
+  "stock": 0, "stock_raw": "", "moq": null, "currency": "USD",
+  "price_breaks": [{ "qty": 1, "price": 0 }], "unit_price_at_need": null, "order_qty": null,
+  "packaging": null, "date_code": null, "condition": null, "warranty_claim": null,
+  "delivery": { "basis": "in_stock", "eta_earliest": "2026-12-07", "eta_latest": "2026-12-09",
+                "ships_from": "US", "outside_eu": true, "dispatch_days": 0, "transit_days": 2,
+                "factory_lead_weeks": null, "next_incoming_date": null, "next_incoming_qty": null,
+                "shipping_basis": "" },
+  "links": { "source_url": "", "buy_url": null, "search_url": null },
+  "evidence": { "stock": [""], "price": [""] },
+  "check": { "status": "confirmed", "fresh_stock": 0, "fresh_unit_price": 0, "checked_at": "" },
+  "flags": [""],
+  "provenance": { "query_key": "", "result_set_id": "", "src": "search" }
+}
+```
