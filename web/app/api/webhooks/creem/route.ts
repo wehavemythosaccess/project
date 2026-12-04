@@ -12,6 +12,8 @@ import { getOrder, setOrderStatus, type OrderJson } from "@/lib/sourcer/server";
 // the raw body with CREEM_WEBHOOK_SECRET).
 //
 // checkout.completed of an order (metadata.orderId). The order is read from the sourcing backend:
+//   0. it must be `priced` with this checkout recorded (checkout id and charged amount); otherwise
+//      the route answers 409 and Creem retries,
 //   1. the paid amount must match what the checkout asked (charged_cents, less the promo code
 //      stored with the order, one percent tolerance for rounding); otherwise the order fails and
 //      nothing is bought,
@@ -31,6 +33,9 @@ const MAX_ORDER = Number(process.env.MOUSER_MAX_ORDER_EUR ?? 50);
 /** Mouser prices may move a little between checkout and payment. */
 const PRICE_TOLERANCE = 0.02;
 const PAID_TOLERANCE = 0.01;
+
+/** The payment does not belong to a checkout stored with the order: answered 409, so Creem retries it. */
+class CheckoutMismatch extends Error {}
 
 interface CreemEvent {
   id: string;
@@ -83,6 +88,11 @@ async function handleOrder(event: CreemEvent, order: OrderJson) {
   const payment = { checkoutId: checkout.id ?? "", paymentId: checkout.order?.id ?? "" };
   if (checkout.order?.status !== "paid") return { ignored: `payment ${checkout.order?.status}` };
   if (!["placed", "priced"].includes(order.status)) return { ignored: `order is ${order.status} already` };
+  // Only a checkout this app recorded can pay an order: its amount is what the payment is checked against.
+  if (order.status !== "priced" || !(order.charged_cents > 0) || (order.checkout_id && checkout.id !== order.checkout_id)) {
+    log("checkout_unknown", { order: order.id, checkout: checkout.id, recorded: order.checkout_id });
+    throw new CheckoutMismatch(`order ${order.id} has no recorded checkout ${checkout.id ?? ""}`);
+  }
 
   const expected = expectedPaidCents(order);
   if (!Number.isFinite(paidCents) || paidCents < expected * (1 - PAID_TOLERANCE)) {
@@ -188,5 +198,10 @@ export async function POST(request: Request) {
     log("unknown_order", { orderId, checkout: object.id });
     return Response.json({ ignored: "unknown order" });
   }
-  return Response.json(await handleOrder(event, order));
+  try {
+    return Response.json(await handleOrder(event, order));
+  } catch (error) {
+    if (error instanceof CheckoutMismatch) return Response.json({ error: error.message }, { status: 409 });
+    throw error;
+  }
 }

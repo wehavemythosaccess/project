@@ -159,7 +159,7 @@ export function recordCheckout(tx: Any, id: string, c: CheckoutRecord) {
     return b;
   };
   if ((c.cartKey ?? '').length > 20_000) throw new OrderError('cart_key is longer than 20000 characters');
-  for (const l of c.cartLines) {
+  for (const l of Array.isArray(c.cartLines) ? c.cartLines : []) {
     if (!l.key.startsWith(`${id}:`)) throw new OrderError(`key ${clip(l.key, 80)} is not a line of order ${clip(id, 80)}`);
     const row = tx.db.purchaseOrderLine.key.find(l.key);
     if (!row) continue;
