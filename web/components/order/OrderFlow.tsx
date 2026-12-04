@@ -20,6 +20,7 @@ import {
 import { cancelRun } from "@/lib/sourcer/orders";
 import { MODES } from "@/lib/sourcer/pricing";
 import { sourceBom } from "@/lib/sourcing";
+import { usePageRestore } from "@/lib/usePageRestore";
 import type { BomLine, LineProgress, Mode, Offer, Placement, RunProgress } from "@/lib/types";
 import AlternativesRow, { isObsolete } from "../Alternatives";
 import type { PartState } from "../BoardView";
@@ -39,6 +40,17 @@ const boardOf = (placements: Placement[], name: string, lines?: BomLine[], bomFi
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
+type CheckoutStep = "stopping" | "placing" | "checkout" | "redirect" | "order";
+
+/** What an order button says on its way from the click to Creem's checkout page. */
+const CHECKOUT_LABEL: Record<CheckoutStep, string> = {
+  stopping: "Stopping the run…",
+  placing: "Placing the order…",
+  checkout: "Opening Creem…",
+  redirect: "Redirecting to Creem…",
+  order: "Opening the order…",
+};
+
 /** The 3D export answered with a reason to show instead of the model. */
 class ModelRefused extends Error {}
 
@@ -50,6 +62,8 @@ export default function OrderFlow() {
   // Lines whose replacement suggestions are all shown. Kept here because a row remounts on progress.
   const [altsOpen, setAltsOpen] = useState<Record<string, boolean>>({});
   const [promo, setPromo] = useState("");
+  // Which order button is working, and how far it got on the way to the Creem checkout.
+  const [checkout, setCheckout] = useState<{ from: "found" | "all" | "remote"; step: CheckoutStep } | null>(null);
   const [history, setHistory] = useState<OrderSession[]>([]);
   /** A run in ?run= whose board is not stored in this browser (another device, or an agent's run). */
   const [remoteRun, setRemoteRun] = useState<string | null>(null);
@@ -325,8 +339,13 @@ export default function OrderFlow() {
   const placeOrder = async (stopFirst: boolean, runId = sessionRef.current) => {
     if (!runId) return;
     const local = runId === sessionRef.current;
+    const from = stopFirst ? "found" : local ? "all" : "remote";
     dispatch({ type: "busy", busy: true });
-    if (stopFirst) await stopRun();
+    if (stopFirst) {
+      setCheckout({ from, step: "stopping" });
+      await stopRun();
+    }
+    setCheckout({ from, step: "placing" });
     const picks: Record<string, string> = {};
     for (const [lineId, alt] of Object.entries(chosen)) {
       const runLine = progress?.lines[lineId]?.runLineId;
@@ -345,6 +364,7 @@ export default function OrderFlow() {
       order = data.order;
       unpriced = Array.isArray(data.unpriced) ? data.unpriced : [];
     } catch (e) {
+      setCheckout(null);
       dispatch({ type: "error", error: errorText(e, "The order could not be placed.") });
       return;
     }
@@ -352,6 +372,7 @@ export default function OrderFlow() {
       dispatch({ type: "ordered", orderId: order.id, unpriced });
       await updateSession(runId, { status: "ordered", orderId: order.id, unpriced, mode });
     }
+    setCheckout({ from, step: "checkout" });
     try {
       const res = await fetch("/api/checkout", {
         method: "POST",
@@ -360,14 +381,23 @@ export default function OrderFlow() {
       });
       const url = res.ok ? (await res.json().catch(() => null))?.url : undefined;
       if (typeof url === "string" && url) {
+        setCheckout({ from, step: "redirect" });
         window.location.assign(url);
         return;
       }
     } catch {
       // The order is stored; its page offers the payment again.
     }
+    setCheckout({ from, step: "order" });
     router.push(`/dashboard/orders/${encodeURIComponent(order.id)}`);
   };
+
+  // Back from Creem with the back button: the page returns as it was left, mid-redirect.
+  usePageRestore(() => {
+    setCheckout(null);
+    dispatch({ type: "busy", busy: false });
+  });
+  const busyOn = (from: "found" | "all" | "remote") => checkout?.from === from;
 
   // A chosen alternative replaces its line's offer in all three plans.
   const offerFor = useCallback(
@@ -510,8 +540,8 @@ export default function OrderFlow() {
               >
                 Upload a board instead
               </button>
-              <button className="btn" disabled={state.busy} aria-busy={state.busy} onClick={() => placeOrder(false, remoteRun)}>
-                {state.busy ? "Placing order…" : "Order this run"}
+              <button className="btn" disabled={state.busy} aria-busy={busyOn("remote")} onClick={() => placeOrder(false, remoteRun)}>
+                {busyOn("remote") ? CHECKOUT_LABEL[checkout!.step] : "Order this run"}
               </button>
             </div>
           </div>
@@ -657,19 +687,20 @@ export default function OrderFlow() {
               ) : (
                 <div className="order-actions">
                   {runActive && current.priced > 0 && (
-                    <button className="btn ghost" disabled={state.busy} onClick={() => placeOrder(true)}>
-                      Order what is found so far
+                    <button className="btn ghost" disabled={state.busy} aria-busy={busyOn("found")} onClick={() => placeOrder(true)}>
+                      {busyOn("found") ? CHECKOUT_LABEL[checkout!.step] : "Order what is found so far"}
                     </button>
                   )}
                   <button
                     className="btn big"
                     disabled={phase !== "ready" || state.busy || current.priced === 0}
+                    aria-busy={busyOn("all")}
                     onClick={() => placeOrder(false)}
                   >
-                    {runActive
-                      ? "Sourcing via Keenable…"
-                      : state.busy
-                        ? "Placing the order…"
+                    {busyOn("all")
+                      ? CHECKOUT_LABEL[checkout!.step]
+                      : runActive
+                        ? "Sourcing via Keenable…"
                         : `Order ${current.priced} priced ${current.priced === 1 ? "line" : "lines"} · Creem`}
                   </button>
                 </div>

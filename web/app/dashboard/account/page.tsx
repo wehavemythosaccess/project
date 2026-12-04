@@ -7,6 +7,7 @@ import type { Plan, Profile } from "@/lib/account";
 import { COUNTRIES, DEFAULT_COUNTRY } from "@/lib/countries";
 import { cents, day } from "@/lib/format";
 import { PLAN } from "@/lib/plan";
+import { usePageRestore } from "@/lib/usePageRestore";
 
 // Account & billing: company and delivery address, the monitoring plan (Creem subscription), data
 // export and deleting the account.
@@ -103,7 +104,12 @@ function ProfileForm({ initial }: { initial: Profile }) {
 
 function PlanCard({ plan, reload }: { plan: Plan; reload: () => void }) {
   const [busy, setBusy] = useState("");
+  const [redirecting, setRedirecting] = useState(false);
   const [error, setError] = useState("");
+  usePageRestore(() => {
+    setBusy("");
+    setRedirecting(false);
+  });
   const [kind, label] = PLAN_STATUS[plan.status] ?? ["off", plan.status];
   const live = LIVE.includes(plan.status);
 
@@ -113,6 +119,7 @@ function PlanCard({ plan, reload }: { plan: Plan; reload: () => void }) {
     setError("");
     const r = await send<{ url?: string; status?: string }>("/api/account/plan", "POST", { action });
     if (r.ok && r.body?.url) {
+      setRedirecting(true);
       window.location.assign(r.body.url);
       return;
     }
@@ -139,12 +146,12 @@ function PlanCard({ plan, reload }: { plan: Plan; reload: () => void }) {
         <div className="ws-actions">
           {!live && (
             <button className="btn" onClick={() => act("subscribe")} disabled={busy !== ""} aria-busy={busy === "subscribe"}>
-              {busy === "subscribe" ? "Opening Creem…" : plan.status === "none" ? "Start the free trial" : "Subscribe again"}
+              {busy === "subscribe" ? (redirecting ? "Redirecting to Creem…" : "Opening Creem…") : plan.status === "none" ? "Start the free trial" : "Subscribe again"}
             </button>
           )}
           {plan.creemCustomerId && (
             <button className="btn-s" onClick={() => act("portal")} disabled={busy !== ""} aria-busy={busy === "portal"}>
-              {busy === "portal" ? "Opening…" : live ? "Manage plan and receipts" : "Receipts and payment methods"}
+              {busy === "portal" ? (redirecting ? "Redirecting to Creem…" : "Opening Creem…") : live ? "Manage plan and receipts" : "Receipts and payment methods"}
             </button>
           )}
           {live && plan.creemSubscriptionId && (
