@@ -339,6 +339,8 @@ export default function PartDetail({
                     <th className="num">Stock</th>
                     <th className="num">Unit</th>
                     <th className="num">MOQ</th>
+                    <th className="num" title="Pieces bought for the whole need: raised to the MOQ, the order multiple or a cheaper price break">Buy</th>
+                    <th className="num">Total</th>
                     <th>Ships from</th>
                     <th>Earliest</th>
                   </tr>
@@ -357,9 +359,14 @@ export default function PartDetail({
                         <span className={`pd-class ${/broker/i.test(o.sellerClass) ? "broker" : ""}`}>{o.sellerClass}</span>
                         {o.offeredMpn && o.offeredMpn !== (ident.orderableMpn ?? line.val) && <span className="pd-sub">{o.offeredMpn}</span>}
                       </td>
-                      <td className={`num ${o.stock != null && o.stock < (facts?.needQty ?? line.qty) ? "pd-thin" : ""}`}>{fmt(o.stock)}</td>
+                      <td className={`num ${o.stock != null && o.stock < (o.buyQty ?? facts?.needQty ?? line.qty) ? "pd-thin" : ""}`}>{fmt(o.stock)}</td>
                       <td className="num">{price(o.unitPrice, o.currency)}</td>
-                      <td className="num">{fmt(o.moq)}</td>
+                      <td className="num">
+                        {fmt(o.moq)}
+                        {o.orderMultiple && o.orderMultiple > 1 && <span className="pd-sub">× {fmt(o.orderMultiple)}</span>}
+                      </td>
+                      <td className="num">{fmt(o.buyQty)}</td>
+                      <td className="num">{o.total != null ? price(o.total, o.currency) : "–"}</td>
                       <td>{o.shipsFrom ?? "–"}</td>
                       <td>
                         {o.eta ?? "–"}
@@ -380,7 +387,7 @@ export default function PartDetail({
                       <span className="pd-kicker">{m}</span>
                       <strong>{o.supplier}</strong>
                       <span className="dim">
-                        € {o.unitPrice.toFixed(o.unitPrice < 1 ? 4 : 2)} · {o.origin} · {o.carrier}
+                        {o.buyQty} pcs · € {o.total.toFixed(2)} (€ {o.unitPrice.toFixed(o.unitPrice < 1 ? 4 : 2)}/pc) · {o.origin} · {o.carrier}
                       </span>
                     </li>
                   ))}

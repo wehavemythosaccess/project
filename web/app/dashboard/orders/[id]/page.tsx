@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   Card,
   LineTag,
@@ -188,6 +188,9 @@ export default function OrderDetail() {
   const events = [...(order.events ?? [])].sort((a, b) => ms(a.at) - ms(b.at));
   const placed = ms(order.placed_at);
   const subtotal = order.lines.reduce((sum, l) => sum + l.unit_price_eur * l.qty, 0);
+  // One group per seller: each seller gets one purchase with these lines.
+  const bySeller = new Map<string, typeof order.lines>();
+  for (const l of order.lines) bySeller.set(l.supplier || "–", [...(bySeller.get(l.supplier || "–") ?? []), l]);
   const open = payable(order);
   const address = account.state === "ok" ? account.data.profile : null;
 
@@ -295,14 +298,17 @@ export default function OrderDetail() {
         )}
       </div>
 
-      <Card title="Lines" note={`${order.lines.length} lines · ${eur(subtotal)} at the quoted unit prices`}>
+      <Card
+        title="Lines"
+        note={`${order.lines.length} lines from ${bySeller.size} ${bySeller.size === 1 ? "seller" : "sellers"} · ${eur(subtotal)} at the quoted unit prices`}
+      >
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
                 <th>Part</th>
                 <th>MPN</th>
-                <th className="ws-num">Qty</th>
+                <th className="ws-num" title="Pieces bought; below, the pieces the boards need when the seller sells more at once">Qty</th>
                 <th>Supplier</th>
                 <th>Supplier part</th>
                 <th className="ws-num">Unit</th>
@@ -313,32 +319,50 @@ export default function OrderDetail() {
               </tr>
             </thead>
             <tbody>
-              {order.lines.map((l) => (
-                <tr key={l.key}>
-                  <td>
-                    {l.part || "–"}
-                    {l.detail && <span className="sub">{l.detail}</span>}
-                  </td>
-                  <td className="ws-mono">{l.mpn || "–"}</td>
-                  <td className="ws-num">{l.qty}</td>
-                  <td>{l.supplier || "–"}</td>
-                  <td className="ws-mono">
-                    {l.source_url && /^https?:\/\//.test(l.source_url) ? (
-                      <a className="link" href={l.source_url} target="_blank" rel="noreferrer">
-                        {l.supplier_pn || "Offer"}
-                      </a>
-                    ) : (
-                      l.supplier_pn || "–"
-                    )}
-                  </td>
-                  <td className="ws-num">{eur(l.unit_price_eur)}</td>
-                  <td className="ws-num">{eur(l.unit_price_eur * l.qty)}</td>
-                  <td>{placed && l.lead_days > 0 ? dateIn(placed, l.lead_days) : "–"}</td>
-                  <td>
-                    <LineTag status={l.status} />
-                  </td>
-                  <td className="ws-mono">{l.supplier_order_id || "–"}</td>
-                </tr>
+              {[...bySeller].map(([seller, lines]) => (
+                <Fragment key={seller}>
+                  {bySeller.size > 1 && (
+                    <tr className="group-row">
+                      <td colSpan={10}>
+                        <strong>{seller}</strong>{" "}
+                        <span className="muted">
+                          · {lines.length} {lines.length === 1 ? "line" : "lines"} ·{" "}
+                          {eur(lines.reduce((sum, l) => sum + l.unit_price_eur * l.qty, 0))}
+                        </span>
+                      </td>
+                    </tr>
+                  )}
+                  {lines.map((l) => (
+                    <tr key={l.key}>
+                      <td>
+                        {l.part || "–"}
+                        {l.detail && <span className="sub">{l.detail}</span>}
+                      </td>
+                      <td className="ws-mono">{l.mpn || "–"}</td>
+                      <td className="ws-num">
+                        {l.qty}
+                        {l.need_qty != null && l.need_qty > 0 && l.need_qty < l.qty && <span className="sub">need {l.need_qty}</span>}
+                      </td>
+                      <td>{l.supplier || "–"}</td>
+                      <td className="ws-mono">
+                        {l.source_url && /^https?:\/\//.test(l.source_url) ? (
+                          <a className="link" href={l.source_url} target="_blank" rel="noreferrer">
+                            {l.supplier_pn || "Offer"}
+                          </a>
+                        ) : (
+                          l.supplier_pn || "–"
+                        )}
+                      </td>
+                      <td className="ws-num">{eur(l.unit_price_eur)}</td>
+                      <td className="ws-num">{eur(l.unit_price_eur * l.qty)}</td>
+                      <td>{placed && l.lead_days > 0 ? dateIn(placed, l.lead_days) : "–"}</td>
+                      <td>
+                        <LineTag status={l.status} />
+                      </td>
+                      <td className="ws-mono">{l.supplier_order_id || "–"}</td>
+                    </tr>
+                  ))}
+                </Fragment>
               ))}
             </tbody>
           </table>

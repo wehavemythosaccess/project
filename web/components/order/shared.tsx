@@ -42,19 +42,35 @@ export const outlineOf = (parts: Placement[]): BoardArt => {
   return { x, y, width: Math.max(...xs) + 3 - x, height: Math.max(...ys) + 3 - y };
 };
 
-/** Total and latest arrival of one plan, over the lines that have an offer. Unpriced lines count for nothing. */
-export function summarize(lines: BomLine[], offerFor: (line: BomLine, mode: Mode) => Offer | undefined, mode: Mode) {
+/**
+ * Total, latest arrival and sellers of one plan, over the lines that have an offer. Unpriced lines
+ * count for nothing. A line costs what is bought (offer.total: MOQ, order multiple, price break),
+ * not unit price x need. Lines that the run pooled into one (`pooledInto` gives the same key) are
+ * bought once, so they are paid once.
+ */
+export function summarize(
+  lines: BomLine[],
+  offerFor: (line: BomLine, mode: Mode) => Offer | undefined,
+  mode: Mode,
+  pooledInto?: (line: BomLine) => string | number | undefined,
+) {
   let total = 0;
   let days = 0;
   let priced = 0;
+  const bought = new Set<string | number>();
+  const sellers = new Set<string>();
   for (const line of lines) {
     const offer = offerFor(line, mode);
     if (!offer) continue;
     priced++;
-    total += offer.unitPrice * line.qty;
     days = Math.max(days, offer.leadDays);
+    const key = pooledInto?.(line);
+    if (key !== undefined && bought.has(key)) continue;
+    if (key !== undefined) bought.add(key);
+    total += offer.total;
+    sellers.add(offer.supplier);
   }
-  return { total, days, priced };
+  return { total, days, priced, sellers: sellers.size };
 }
 
 /** The board in 3D, with its labels, the progress bar, a feed and buttons over it. */
@@ -175,7 +191,7 @@ export function ModeTabs({
 }: {
   mode: Mode;
   onMode: (mode: Mode) => void;
-  summary: (mode: Mode) => { total: number; days: number; priced: number };
+  summary: (mode: Mode) => { total: number; days: number; priced: number; sellers?: number };
   today: number;
   disabled?: boolean;
 }) {
@@ -194,7 +210,10 @@ export function ModeTabs({
           >
             <span className="label">{m}</span>
             <span className="mode-total">{s.priced ? eur(s.total) : "–"}</span>
-            <span className="label dim">{s.days > 0 ? `complete by ${dateIn(today, s.days)}` : "…"}</span>
+            <span className="label dim">
+              {s.days > 0 ? `complete by ${dateIn(today, s.days)}` : "…"}
+              {s.sellers ? ` · ${s.sellers} ${s.sellers === 1 ? "seller" : "sellers"}` : ""}
+            </span>
           </button>
         );
       })}
@@ -221,6 +240,8 @@ export interface RowDetail {
   onOpen?: () => void;
   /** Accessible name of the row's open action, e.g. "LM358: details". */
   openLabel?: string;
+  /** The part of an earlier row this line was pooled with: bought and paid there. */
+  pooledWith?: string;
 }
 
 /** Clicks on these, inside a clickable row, do their own thing and do not open the row. */
@@ -254,6 +275,7 @@ export function PartsTable({
   onHover,
   detail,
   tableRef,
+  boards = 1,
 }: {
   lines: BomLine[];
   offerFor: (line: BomLine) => Offer | undefined;
@@ -261,13 +283,15 @@ export function PartsTable({
   onHover: (lineId: string | null) => void;
   detail?: (line: BomLine) => RowDetail;
   tableRef?: React.Ref<HTMLDivElement>;
+  /** Boards built: a line needs qty per board x boards. */
+  boards?: number;
 }) {
   return (
     <div className="table-wrap" ref={tableRef} data-lenis-prevent>
       <table>
         <thead>
           <tr>
-            <th>Qty</th>
+            <th title="Pieces needed for all boards; below, what is bought when the seller sells more at once">Qty</th>
             <th>Part</th>
             <th>Refs</th>
             <th>Supplier</th>
@@ -299,7 +323,15 @@ export function PartsTable({
               <Fragment key={d.key ?? line.id}>
                 {offer ? (
                   <tr className={[d.className, openable].filter(Boolean).join(" ") || undefined} {...hover}>
-                    <td>{line.qty}</td>
+                    <td>
+                      {offer.needQty}
+                      {offer.buyQty > offer.needQty && !d.pooledWith && (
+                        <span className="sub surplus" title={`The seller sells at least ${offer.buyQty} (MOQ, order multiple or a cheaper price break)`}>
+                          buy {offer.buyQty}
+                        </span>
+                      )}
+                      {boards > 1 && <span className="sub">{line.qty}/board</span>}
+                    </td>
                     {part}
                     {refs}
                     <td>
@@ -322,12 +354,17 @@ export function PartsTable({
                         </span>
                       )}
                     </td>
-                    <td className="num">{eur(offer.unitPrice * line.qty)}</td>
+                    <td className="num">
+                      {d.pooledWith ? <span className="sub">with {d.pooledWith}</span> : eur(offer.total)}
+                    </td>
                     <td>{dateIn(today, offer.leadDays)}</td>
                   </tr>
                 ) : (
                   <tr className={["pending", d.className, openable].filter(Boolean).join(" ")} {...hover}>
-                    <td>{line.qty}</td>
+                    <td>
+                      {line.qty * boards}
+                      {boards > 1 && <span className="sub">{line.qty}/board</span>}
+                    </td>
                     {part}
                     {refs}
                     <td className="dim">{d.waiting ? <span className="skel" aria-hidden /> : (d.empty ?? "–")}</td>

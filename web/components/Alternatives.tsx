@@ -243,9 +243,9 @@ export default function AlternativesRow({
                   <span className="alt-price">
                     {alt.offer ? (
                       <>
-                        <b>{eur(alt.offer.unitPrice)}</b>
+                        <b>{eur(alt.offer.total)}</b>
                         <span>
-                          each at{" "}
+                          for {alt.offer.buyQty} ({eur(alt.offer.unitPrice)} each) at{" "}
                           {alt.offer.url ? (
                             <a href={alt.offer.url} target="_blank" rel="noreferrer">
                               {alt.offer.supplier} ↗

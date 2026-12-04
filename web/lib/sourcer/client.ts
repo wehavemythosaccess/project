@@ -39,6 +39,11 @@ interface Watched {
   onDelete(cb: () => void): void;
 }
 
+/** Boards per run: a whole number from 1 to MAX_BOARDS, else 1. */
+export const MAX_BOARDS = 100_000;
+export const boardCount = (n: number | undefined) =>
+  n !== undefined && Number.isInteger(n) && n >= 1 && n <= MAX_BOARDS ? n : 1;
+
 /**
  * Starts a run for the CSV and yields its document each time its rows change, with the number
  * of runs queued or running before ours. Ends after the finished document, after IDLE_MS without
@@ -64,7 +69,7 @@ export async function* watchRun(
   csv: string,
   deadline: number,
   signal: AbortSignal | undefined,
-  options: { destination: string; runId?: string; resume?: boolean; onReconnecting?: () => void },
+  options: { destination: string; buildQty?: number; runId?: string; resume?: boolean; onReconnecting?: () => void },
 ): AsyncGenerator<{ runId: string; doc: RunDoc; queueAhead: number; createdAt: number; queries: QueryRow[] }> {
   const [{ DbConnection }, { assembleRunDoc }] = await Promise.all([
     import("./module_bindings"),
@@ -189,10 +194,10 @@ export async function* watchRun(
       if (!db.run.runId.find(runId)) throw new RunNotFoundError(runId);
       changed = true;
     } else {
-      // One board, delivered to the customer's country.
+      // The boards the customer wants to build (default one), delivered to the customer's country.
       for (;;) {
         try {
-          await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: 1, destination: options.destination });
+          await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: boardCount(options.buildQty), destination: options.destination });
           break;
         } catch (error) {
           // An earlier try landed after all.

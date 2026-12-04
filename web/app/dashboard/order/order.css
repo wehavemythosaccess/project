@@ -1202,8 +1202,9 @@
   }
 }
 
-/* Delivery country of the next run, beside Upload file */
-.deliver-to {
+/* Delivery country and boards to build of the next run, beside Upload file */
+.deliver-to,
+.build-qty {
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -1229,4 +1230,26 @@
 
 .deliver-to option {
   background: var(--bg);
+}
+
+.build-qty input {
+  width: 5.5rem;
+  padding: 0.6rem 0;
+  background: transparent;
+  color: var(--fg);
+  border: 0;
+  font: inherit;
+  text-align: right;
+}
+
+.build-qty input:disabled {
+  opacity: 0.5;
+}
+
+.order-per-board {
+  margin-top: 0.2rem;
+}
+
+.sub.surplus {
+  color: var(--warn, #e3b77f);
 }

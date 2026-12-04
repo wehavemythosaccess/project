@@ -22,6 +22,7 @@ import {
   updateSession,
   type OrderSession,
 } from "@/lib/session";
+import { boardCount, MAX_BOARDS } from "@/lib/sourcer/client";
 import { cancelRun } from "@/lib/sourcer/orders";
 import { MODES } from "@/lib/sourcer/pricing";
 import { sourceBom } from "@/lib/sourcing";
@@ -95,6 +96,13 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
   const [deliverTo, setDeliverTo] = useState("");
   const deliverRef = useRef("");
   deliverRef.current = deliverTo;
+  /**
+   * Boards to build in the next run, chosen before it starts (an upload starts it). Each part is
+   * bought once for all boards, so MOQs, order multiples and price breaks apply to the whole need.
+   */
+  const [boards, setBoards] = useState(1);
+  const boardsRef = useRef(1);
+  boardsRef.current = boards;
 
   /** Names the shown run in the address: `?run=` here, the path on a run's page. */
   const showRun = useCallback(
@@ -195,7 +203,8 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
       };
       try {
         const to = opts.resume ? "" : await destination();
-        for await (const item of sourceBom(board.lines, controller.signal, { destination: to, onProgress, runId, resume: opts.resume })) {
+        const buildQty = opts.resume ? undefined : boardsRef.current;
+        for await (const item of sourceBom(board.lines, controller.signal, { destination: to, buildQty, onProgress, runId, resume: opts.resume })) {
           if (controller.signal.aborted) return;
           dispatch({ type: "item", item });
         }
@@ -306,6 +315,12 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
     // Once, on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // A reopened run brings its own board count; Start again uses it unless it is changed.
+  const runBuildQty = state.progress?.buildQty;
+  useEffect(() => {
+    if (runBuildQty) setBoards(runBuildQty);
+  }, [runBuildQty]);
 
   // Leaving the page only ends the stream: the run goes on and a reload re-attaches to it.
   useEffect(() => () => run.current?.abort(), []);
@@ -475,10 +490,22 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
     (line: BomLine, m: Mode = mode): Offer | undefined => chosen[line.id]?.offer ?? sourced[line.id]?.offers[m],
     [chosen, sourced, mode],
   );
-  const summary = useCallback((m: Mode) => summarize(lines, offerFor, m), [lines, offerFor]);
+  /** Lines with the same part go into one run line: bought (and paid) once, on the first of them. */
+  const pooledInto = useCallback(
+    (line: BomLine) => (chosen[line.id] ? undefined : sourced[line.id]?.runLineId),
+    [chosen, sourced],
+  );
+  const summary = useCallback((m: Mode) => summarize(lines, offerFor, m, pooledInto), [lines, offerFor, pooledInto]);
   const current = useMemo(() => summary(mode), [summary, mode]);
   const ordered = Boolean(orderId);
   const unpricedCount = lines.length - current.priced;
+  /** Boards the shown run buys for (the run's own count once it is read), else the next run's. */
+  const runBoards = progress?.buildQty ?? boards;
+  const firstOfRunLine = new Map<number, BomLine>();
+  for (const line of lines) {
+    const key = pooledInto(line);
+    if (key !== undefined && !firstOfRunLine.has(key)) firstOfRunLine.set(key, line);
+  }
 
   const states: Record<string, PartState> = {};
   for (const line of lines) if (offerFor(line)) states[line.id] = "sourced";
@@ -493,6 +520,11 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
     return {
       key: `${line.id}:${lp?.phase}:${lp?.nOffers}:${prelim ? 1 : 0}:${identity ? 1 : 0}:${lp?.nAlternatives}:${item ? 1 : 0}`,
       className: [prelim && "prelim", obsolete && "obsolete"].filter(Boolean).join(" ") || undefined,
+      pooledWith: (() => {
+        const key = pooledInto(line);
+        const first = key !== undefined ? firstOfRunLine.get(key) : undefined;
+        return first && first.id !== line.id ? first.val : undefined;
+      })(),
       waiting,
       empty: runActive ? lineStatus(lp, true) || "–" : "No price yet · needs a quote",
       tag: chosen[line.id] ? (
@@ -556,9 +588,9 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
   // The footnote: what the table shows right now, and where it comes from.
   const note = (() => {
     if (phase === "loaded")
-      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines through Keenable, for ${RUN_COST} credit, with delivery dates to ${countryName(deliverTo || DEFAULT_COUNTRY)}.`;
+      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines for ${boards} ${boards === 1 ? "board" : "boards"} through Keenable, for ${RUN_COST} credit, with delivery dates to ${countryName(deliverTo || DEFAULT_COUNTRY)}.`;
     if (!progress) return "";
-    const fx = "converted to EUR at the day's ECB rate";
+    const fx = `for ${runBoards} ${runBoards === 1 ? "board" : "boards"}, each part bought once for all of them at the seller's minimum order, order multiple or a cheaper price break, converted to EUR at the day's ECB rate`;
     const gaps = unpricedCount
       ? ` ${unpricedCount} ${unpricedCount === 1 ? "line has" : "lines have"} no price yet: ${unpricedCount === 1 ? "it needs" : "they need"} a quote and ${unpricedCount === 1 ? "is" : "are"} left out of the totals and the order.`
       : "";
@@ -654,7 +686,8 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
           }
           meta={
             lines.length > 0 &&
-            `${bomFile ? `BOM: ${bomFile}` : "BOM from board footprints"} · ${lines.length} lines · ${current.priced} priced`
+            `${bomFile ? `BOM: ${bomFile}` : "BOM from board footprints"} · ${lines.length} lines · ${current.priced} priced` +
+              (phase !== "loaded" ? ` · ${runBoards} ${runBoards === 1 ? "board" : "boards"}` : "")
           }
           progress={lines.length > 0 ? current.priced / lines.length : undefined}
           hud={
@@ -673,6 +706,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
           actions={
             !runPage && (
             <>
+              <BoardsField value={boards} onChange={setBoards} disabled={runActive} />
               <label className="deliver-to" title="Delivery dates (transit and customs) of the next sourcing run are computed for this country">
                 <span className="label dim">Deliver to</span>
                 <select
@@ -782,7 +816,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
               />
             )}
 
-            <PartsTable lines={lines} offerFor={offerFor} today={state.today} onHover={setHover} detail={detail} />
+            <PartsTable lines={lines} offerFor={offerFor} today={state.today} onHover={setHover} detail={detail} boards={runBoards} />
             {detailLine && (
               <PartDetail
                 key={detailLine.id}
@@ -801,6 +835,12 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                   {ordered ? "Order total" : `${current.priced} of ${lines.length} lines priced`}
                 </p>
                 <p className="display-s">{current.priced ? eur(current.total) : "–"}</p>
+                {current.priced > 0 && (
+                  <p className="label dim order-per-board">
+                    {runBoards > 1 && `${eur(current.total / runBoards)} per board · `}
+                    {current.sellers} {current.sellers === 1 ? "seller" : "sellers"}
+                  </p>
+                )}
               </div>
               {ordered ? (
                 <p className="status">
@@ -812,7 +852,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                 </p>
               ) : phase === "loaded" ? (
                 <button className="btn big" onClick={() => source({ name, placements, lines, bomFile })}>
-                  Start sourcing · {lines.length} lines · {RUN_COST} credit
+                  Start sourcing · {lines.length} lines · {boards} {boards === 1 ? "board" : "boards"} · {RUN_COST} credit
                 </button>
               ) : (
                 <div className="order-actions">
@@ -865,5 +905,38 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
         )}
       </div>
     </div>
+  );
+}
+
+/** Boards to build in the next run: typed, or one of the quick picks of the list. */
+function BoardsField({ value, onChange, disabled }: { value: number; onChange: (n: number) => void; disabled?: boolean }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  return (
+    <label className="build-qty" title="How many boards to build: each part is bought once for all of them, before the run starts">
+      <span className="label dim">Boards</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={MAX_BOARDS}
+        step={1}
+        list="build-qty-picks"
+        value={text}
+        disabled={disabled}
+        onChange={(e) => {
+          setText(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && boardCount(n) === n) onChange(n);
+        }}
+        onBlur={() => setText(String(value))}
+        aria-label="Boards to build"
+      />
+      <datalist id="build-qty-picks">
+        {[1, 5, 10, 100].map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+    </label>
   );
 }

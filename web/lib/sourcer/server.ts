@@ -75,6 +75,8 @@ export interface OrderLineJson {
   detail: string;
   category: string;
   origin: string;
+  /** Pieces the boards need; `qty` is what is bought from the supplier (MOQ, order multiple, price break). 0 on older lines. */
+  need_qty?: number;
 }
 
 export interface OrderEventJson {

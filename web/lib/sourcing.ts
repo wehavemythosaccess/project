@@ -20,7 +20,8 @@ const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 3600) *
  * cannot price never get an item: nothing is invented. `options.onProgress` gets the run's state
  * on every change; without a configured backend it reports `unreachable` and yields nothing.
  *
- * A new run is delivered to `options.destination`. `options.runId` names the run; with
+ * A new run builds `options.buildQty` boards (default 1; each part is bought once for all of them) and is
+ * delivered to `options.destination`. `options.runId` names the run; with
  * `options.resume` the stream re-attaches to that existing run instead of starting a new (paid)
  * one, and reports `missing` when the backend has no such run. A new run costs one credit; without
  * one the backend refuses it and the stream reports `no_credits`.
@@ -28,7 +29,7 @@ const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 3600) *
 export async function* sourceBom(
   lines: BomLine[],
   signal: AbortSignal | undefined,
-  options: { destination: string; onProgress?: (p: RunProgress) => void; runId?: string; resume?: boolean },
+  options: { destination: string; buildQty?: number; onProgress?: (p: RunProgress) => void; runId?: string; resume?: boolean },
 ): AsyncGenerator<SourcedItem> {
   const live = pickLiveLines(lines);
   let startedAt = Date.now();
@@ -46,6 +47,7 @@ export async function* sourceBom(
     const rates: Rates = await fetchRates(signal);
     const watch = watchRun("board", bomCsv(live), Date.now() + TIMEOUT_MS, signal, {
       destination: options.destination,
+      buildQty: options.buildQty,
       runId: options.runId,
       resume: options.resume,
       // Back to "connecting" until the replayed rows arrive; the next document clears it.
@@ -65,7 +67,7 @@ export async function* sourceBom(
         const key = JSON.stringify([offers, provisional]);
         if (sent.get(line.id) === key) continue;
         sent.set(line.id, key);
-        yield { lineId: line.id, runId, provisional, offers };
+        yield { lineId: line.id, runId, runLineId: found.line_id, provisional, offers };
       }
     }
   } catch (error) {
@@ -124,7 +126,7 @@ function simulatedOffers(line: BomLine): Record<Mode, Offer> {
   const base = basePrice(line);
   const eu = rnd(line.id, "eu") < 0.5;
   const offer = (supplier: string, origin: string, carrier: string, unitPrice: number, leadDays: number): Offer => ({
-    supplier, origin, carrier, broker: false, unitPrice, leadDays,
+    supplier, origin, carrier, broker: false, unitPrice, leadDays, buyQty: line.qty, needQty: line.qty, total: unitPrice * line.qty,
   });
   return {
     cheapest: offer("LCSC", "CN", "Standard air", base * 0.62, 9 + Math.floor(rnd(line.id, "c-days") * 8)),

@@ -13,6 +13,8 @@ export interface RunDoc {
     run_id: string;
     status: string;
     queries_ok?: number | null;
+    /** Boards the run buys parts for (need_qty = qty per board x build_qty). */
+    build_qty?: number | null;
     shards?: { label: string; status: string }[] | null;
   };
   lines: RunLine[];
@@ -229,6 +231,7 @@ export function runProgressOf(
   for (const line of lines) out[line.id] = lineProgress(doc ? docLineFor(doc, line) : undefined, doc ? raw : "queued", base.rates);
   return {
     runId: base.runId ?? doc?.run.run_id,
+    buildQty: doc?.run.build_qty != null ? Number(doc.run.build_qty) : undefined,
     status,
     queueAhead: status === "queued" ? base.queueAhead : undefined,
     startedAt: base.startedAt,

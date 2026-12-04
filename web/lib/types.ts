@@ -37,6 +37,8 @@ export interface SourcedItem {
   lineId: string;
   /** Sourcing run the offers came from. Absent on the landing demo's simulated items. */
   runId?: string;
+  /** The run's line this BOM line went into; lines with the same part share one and are bought once. */
+  runLineId?: number;
   /** Offers read before the line's verdict is final: they may still change. */
   provisional?: boolean;
   offers: Record<Mode, Offer>;
@@ -105,6 +107,8 @@ export interface StageActivity {
 
 export interface RunProgress {
   runId?: string;
+  /** Boards the run buys parts for; every line's need is qty per board x boards. Absent until the run is read. */
+  buildQty?: number;
   status: "connecting" | "queued" | "running" | "complete" | "partial" | "failed" | "cancelled" | "unreachable" | "missing" | "no_credits";
   /** Runs queued or running before ours, while ours waits. */
   queueAhead?: number;
