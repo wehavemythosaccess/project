@@ -27,4 +27,5 @@ export default __t.row({
   detail: __t.string(),
   category: __t.string(),
   origin: __t.string(),
+  needQty: __t.u32().name("need_qty"),
 });

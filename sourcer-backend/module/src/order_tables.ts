@@ -47,7 +47,7 @@ export const purchaseOrderLine = table(
     lineIndex: t.u32(), // position in the `lines_json` array of place_order
     part: t.string(), // part as shown to the customer
     mpn: t.string(), // manufacturer part number, '' if unknown
-    qty: t.u32(),
+    qty: t.u32(), // pieces bought from the supplier, at least the need
     supplier: t.string(),
     supplierPn: t.string(), // the supplier's order code, '' if unknown
     unitPriceEur: t.f64(),
@@ -58,6 +58,7 @@ export const purchaseOrderLine = table(
     detail: t.string(),
     category: t.string().default(''), // Capacitor, IC, ... as in the BOM, '' if unknown
     origin: t.string().default(''), // where the offer ships from, '' if unknown
+    needQty: t.u32().default(0), // pieces the boards need; `qty` is what is bought (MOQ, order multiple, price break); 0 on older lines
   }
 );
 
