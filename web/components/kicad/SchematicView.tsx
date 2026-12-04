@@ -16,6 +16,7 @@ import {
   type Sheet,
   type SheetBox,
 } from "@/lib/kicad/schematic";
+import { place } from "@/lib/kicad/nets";
 
 // Draws one KiCad schematic sheet as SVG in millimetres, close to KiCad's default colours.
 // Parts with a concrete part chosen get a green check at their top right corner.
@@ -26,19 +27,7 @@ interface Xf {
   mirror: "" | "x" | "y";
 }
 
-/** Library coordinates (y up) to sheet coordinates: flip y, rotate counter-clockwise, then mirror. */
-function apply(xf: Xf, p: Pt): Pt {
-  const a = (xf.angle * Math.PI) / 180;
-  const c = Math.round(Math.cos(a) * 1e6) / 1e6;
-  const s = Math.round(Math.sin(a) * 1e6) / 1e6;
-  const qx = p.x;
-  const qy = -p.y;
-  let x = qx * c + qy * s;
-  let y = -qx * s + qy * c;
-  if (xf.mirror === "x") y = -y;
-  if (xf.mirror === "y") x = -x;
-  return { x: xf.at.x + x, y: xf.at.y + y };
-}
+const apply = (xf: Xf, p: Pt): Pt => place(xf, p);
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const path = (ps: Pt[]) => ps.map((p, i) => `${i ? "L" : "M"}${r3(p.x)} ${r3(p.y)}`).join("");
@@ -170,7 +159,7 @@ const SymbolEl = memo(function SymbolEl({
   lib: LibSymbol | undefined;
   sheetPath: string;
   selected: boolean;
-  onSelect: (s: PlacedSymbol) => void;
+  onSelect: (s: PlacedSymbol, rect: DOMRect) => void;
 }) {
   const xf: Xf = { at: s.at, angle: s.angle, mirror: s.mirror };
   const units = (lib?.units ?? []).filter((u) => (u.unit === 0 || u.unit === s.unit) && u.style <= 1);
@@ -183,7 +172,7 @@ const SymbolEl = memo(function SymbolEl({
   return (
     <g
       className={`sv-symbol${part ? " part" : ""}${selected ? " selected" : ""}`}
-      onClick={part ? (e) => (e.stopPropagation(), onSelect(s)) : undefined}
+      onClick={part ? (e) => (e.stopPropagation(), onSelect(s, e.currentTarget.getBoundingClientRect())) : undefined}
     >
       {boardOnly && <title>{`${refOf(s, sheetPath)} · on the board only, not ordered${s.dnp ? " (DNP)" : ""}`}</title>}
       {part && (
@@ -260,6 +249,14 @@ const SymbolEl = memo(function SymbolEl({
           <path d="M-0.5 0H0.5" />
         </g>
       )}
+      {part && !chosen && (
+        <g className="sv-open" transform={`translate(${r3(box.max.x + 0.4)} ${r3(box.min.y - 0.4)})`}>
+          <circle r={1.15} />
+          <text y={0.05} fontSize={1.5} textAnchor="middle" dominantBaseline="central">
+            ?
+          </text>
+        </g>
+      )}
       {chosen && (
         <g className="sv-check" transform={`translate(${r3(box.max.x + 0.4)} ${r3(box.min.y - 0.4)})`}>
           <circle r={1.15} />
@@ -324,7 +321,7 @@ export default function SchematicView({
   sheet: Sheet;
   sheetPath: string;
   selected: string | null;
-  onSelect: (s: PlacedSymbol | null) => void;
+  onSelect: (s: PlacedSymbol | null, rect?: DOMRect) => void;
   onOpenSheet: (box: SheetBox) => void;
 }) {
   const page = useMemo(() => ({ x: 0, y: 0, w: sheet.paper.x, h: sheet.paper.y }), [sheet.paper]);
@@ -363,7 +360,7 @@ export default function SchematicView({
     return () => el.removeEventListener("wheel", onWheel);
   }, [toSvg, page.w]);
 
-  const select = useCallback((s: PlacedSymbol | null) => onSelect(s), [onSelect]);
+  const select = useCallback((s: PlacedSymbol | null, rect?: DOMRect) => onSelect(s, rect), [onSelect]);
 
   return (
     <div className="sv-wrap">

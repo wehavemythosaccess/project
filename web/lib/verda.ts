@@ -3,7 +3,8 @@
 // 60 s, and reasoning models need longer. The key stays on the server and is never logged.
 
 const BASE = (process.env.VERDA_INFERENCE_BASE_URL || "https://inference.verda.com").replace(/\/$/, "");
-const KEY = process.env.VERDA_INFERENCE_API_KEY?.trim() ?? "";
+// VERDA_INFERENCE_KEY is the name already set on the Vercel project; VERDA_INFERENCE_API_KEY the worker's.
+const KEY = (process.env.VERDA_INFERENCE_API_KEY || process.env.VERDA_INFERENCE_KEY || "").trim();
 export const VERDA_MODEL = process.env.VERDA_INFERENCE_MODEL?.trim() || "deepseek-4-1-flash-1017";
 export const verdaConfigured = KEY !== "";
 
@@ -44,9 +45,9 @@ function errorText(status: number, raw: string): string {
  */
 export async function streamChat(
   messages: ChatMessage[],
-  { maxTokens = 8000, signal }: { maxTokens?: number; signal?: AbortSignal } = {},
+  { maxTokens = 8000, signal, json = false }: { maxTokens?: number; signal?: AbortSignal; json?: boolean } = {},
 ): Promise<ReadableStream<Uint8Array>> {
-  if (!verdaConfigured) throw new VerdaError("VERDA_INFERENCE_API_KEY is not set.", 503);
+  if (!verdaConfigured) throw new VerdaError("VERDA_INFERENCE_KEY is not set.", 503);
   const res = await fetch(`${BASE}/v1/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", Accept: "text/event-stream" },
@@ -56,6 +57,7 @@ export async function streamChat(
       max_tokens: maxTokens,
       stream: true,
       stream_options: { include_usage: true },
+      ...(json ? { response_format: { type: "json_object" } } : {}),
     }),
     signal,
   });

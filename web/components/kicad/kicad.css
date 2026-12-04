@@ -241,7 +241,8 @@
 }
 
 .kc-open {
-  border: 1.5px solid #c3c8d0;
+  background: #e8710a;
+  color: #fff;
 }
 
 .kc-ok {
@@ -534,6 +535,17 @@
   stroke-linejoin: round;
 }
 
+.sv-open circle {
+  fill: #e8710a;
+  stroke: #fff;
+  stroke-width: 1.2px;
+}
+
+.sv-open text {
+  fill: #fff;
+  font-weight: 700;
+}
+
 .sv-skip circle {
   fill: #9aa1ac;
   stroke: #fff;
@@ -587,4 +599,175 @@
 .kicad-btn img {
   flex: none;
   border-radius: 4px;
+}
+
+/* "Click on element to select parts" above the drawing */
+.kc-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid #f6d3b3;
+  background: #fff4ea;
+  color: #8a4300;
+  font-weight: 600;
+}
+
+.kc-hint.done {
+  border-color: #cfe9da;
+  background: #eef8f2;
+  color: var(--good, #1a7f4b);
+}
+
+.kc-main {
+  position: relative;
+}
+
+/* Part chat beside the clicked part (PartChat.tsx) */
+.pchat {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  max-height: min(560px, calc(100% - 16px));
+  overflow: hidden;
+  background: var(--surface, #fff);
+  border: 1px solid var(--line, #e4e7ec);
+  border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(20, 22, 27, 0.22);
+}
+
+.pchat-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line, #e4e7ec);
+}
+
+.pchat-sub,
+.pchat-small {
+  color: var(--muted, #5d6470);
+  font-size: 12px;
+}
+
+.pchat-log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 120px;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.pchat-log p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.pchat-user {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--accent, #0162ff);
+  color: #fff;
+  white-space: pre-wrap;
+}
+
+.pchat-bot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pchat-qtext {
+  font-weight: 600;
+}
+
+.pchat-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.app .pchat-opt {
+  padding: 5px 10px;
+  border: 1px solid #cfd4dc;
+  border-radius: 99px;
+  background: var(--surface, #fff);
+  font-size: 12px;
+}
+
+.app .pchat-opt.rec {
+  border-color: var(--accent, #0162ff);
+  color: var(--accent, #0162ff);
+}
+
+.app .pchat-opt.on,
+.app .pchat-opt:hover:not(:disabled) {
+  background: var(--accent, #0162ff);
+  border-color: var(--accent, #0162ff);
+  color: #fff;
+}
+
+.pchat-spec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid #cfe9da;
+  border-radius: 8px;
+  background: #f4fbf7;
+}
+
+.pchat-spec ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.pchat-spec .btn {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.pchat-wait {
+  color: var(--muted, #5d6470);
+  font-style: italic;
+}
+
+.pchat-error {
+  color: var(--bad, #c0362c);
+}
+
+.pchat-send-all {
+  margin: 0 12px 8px;
+}
+
+.pchat-input {
+  display: flex;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line, #e4e7ec);
+}
+
+.app .pchat-input input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .pchat {
+    right: 8px !important;
+    left: 8px !important;
+    width: auto;
+  }
+}
+
+.kc-detail .kc-ask {
+  margin-top: 10px;
 }
