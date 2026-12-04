@@ -241,6 +241,7 @@ export default function Components() {
               line={{ id: open.key, val: open.part, pkg: "", category: open.progress.function ?? (open.kind === "generic" ? "Passive" : "Part"), refs: [], qty: open.needQty }}
               progress={open.progress}
               runId={open.runId}
+              fit={open.fit}
               autoRun
               onClose={() => {
                 setOpen(null);

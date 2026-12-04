@@ -17,35 +17,44 @@ const FIT: Record<string, { label: string; hint: string }> = {
 };
 const SHOWN = 3;
 
-type Check = { state: "checking" } | { state: "result"; result: FitResult } | { state: "error"; error: string };
+export type Check = { state: "checking" } | { state: "result"; result: FitResult } | { state: "error"; error: string };
 
-const VERDICT: Record<FitResult["verdict"], string> = {
+export const VERDICT: Record<FitResult["verdict"], string> = {
   fits: "Verified fit",
   differs: "Does not fit",
   unknown: "Could not verify",
 };
-const ISSUES = 4;
+export const ISSUES = 4;
+
+/** Where the board of a fit check comes from: the packed upload in this browser, or the id of a
+ *  run whose upload the server keeps (the components tab). */
+export type FitBoard = Uint8Array | string;
 
 // The fit checks, per board. They live outside the row because a row remounts on progress and a
 // check takes a minute or two: its result must still land. Forgetting the board forgets them.
 const checks = new WeakMap<Uint8Array, Map<string, Check>>();
+const runChecks = new Map<string, Map<string, Check>>();
 const watchers = new Set<() => void>();
-const watch = (fn: () => void) => {
+export const watchChecks = (fn: () => void) => {
   watchers.add(fn);
   return () => void watchers.delete(fn);
 };
-function setCheck(board: Uint8Array, key: string, check: Check) {
+export const checksOf = (board: FitBoard | null | undefined) =>
+  board == null ? undefined : typeof board === "string" ? runChecks.get(board) : checks.get(board);
+function setCheck(board: FitBoard, key: string, check: Check) {
   // A new map each time, so the rows see that something changed.
-  checks.set(board, new Map(checks.get(board)).set(key, check));
+  if (typeof board === "string") runChecks.set(board, new Map(runChecks.get(board)).set(key, check));
+  else checks.set(board, new Map(checks.get(board)).set(key, check));
   watchers.forEach((fn) => fn());
 }
 
 /** Asks /api/fit-check whether the replacement fits the part's place on the board. */
-async function runCheck(board: Uint8Array, key: string, job: FitJob) {
+export async function runCheck(board: FitBoard, key: string, job: FitJob) {
   setCheck(board, key, { state: "checking" });
   try {
     const form = new FormData();
-    form.append("board", new Blob([board as BlobPart], { type: "application/zip" }), "board.zip");
+    if (typeof board === "string") form.append("runId", board);
+    else form.append("board", new Blob([board as BlobPart], { type: "application/zip" }), "board.zip");
     form.append("job", JSON.stringify(job));
     const res = await fetch("/api/fit-check", { method: "POST", body: form });
     const body = await res.json().catch(() => null);
@@ -58,7 +67,7 @@ async function runCheck(board: Uint8Array, key: string, job: FitJob) {
 }
 
 /** What a finished check found, in full: the pins, what was read, and where it ran. */
-function FitDetails({ id, mpn, result }: { id: string; mpn: string; result: FitResult }) {
+export function FitDetails({ id, mpn, result }: { id: string; mpn: string; result: FitResult }) {
   const { pins, sources, drc } = result;
   return (
     <li id={id} className="alt-verify-details">
@@ -164,8 +173,8 @@ export default function AlternativesRow({
   original?: FitPart;
 }) {
   const done = useSyncExternalStore(
-    watch,
-    () => (board ? checks.get(board) : undefined),
+    watchChecks,
+    () => checksOf(board),
     () => undefined,
   );
   // The replacement whose check details are open, below the cards.
