@@ -9,7 +9,6 @@ const VIEWS = [
   ["Tracking", "/example/tracking", "Every late line, with a rescue order one click away."],
   ["Spending", "/example/spending", "Volume, margin and what rescues cost."],
   ["Suppliers", "/example/suppliers", "On-time share and lead times per supplier."],
-  ["Advice", "/example/insights", "What we tell each supplier to change."],
 ] as const;
 
 const FADE_MS = 170;

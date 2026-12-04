@@ -8,7 +8,6 @@ import ShaderBackground from "@/components/ShaderBackground";
 import SiteFooter from "@/components/SiteFooter";
 import SiteHeader from "@/components/SiteHeader";
 import SponsorBand from "@/components/SponsorBand";
-import SupplierInsights from "@/components/SupplierInsights";
 import "./landing.css";
 
 // What the demo below does with the sample board.
@@ -57,10 +56,6 @@ export default function Page() {
               Software ships in minutes. Hardware waits for the one part that went out of stock or
               arrived two weeks late. Sourcery turns a board file into one complete order, with one
               price, one checkout and one place to track it.
-            </p>
-            <p className="lead lead-second reveal">
-              Every order teaches us what really arrives on time. Suppliers get that picture back,
-              with advice on where to improve.
             </p>
           </section>
 
@@ -137,20 +132,6 @@ export default function Page() {
             </div>
           </section>
 
-          <section id="suppliers" className="pro-section">
-            <p className="eyebrow">For suppliers</p>
-            <h2>
-              See where your orders get stuck.
-            </h2>
-            <p className="body">
-              A distributor sees its own sales. We see every line of the board, who delivered it,
-              when, and at what price. So we can show a supplier the regions where delivery takes
-              too long, where customers pay too much, and where a supply center would win the
-              region back.
-            </p>
-            <SupplierInsights />
-          </section>
-
           <section className="pro-section pinned">
             <ControlPreview />
           </section>
@@ -166,9 +147,6 @@ export default function Page() {
               <div className="closing-actions">
                 <Link className="pro-btn" href="/dashboard/order">
                   Upload a board
-                </Link>
-                <Link className="pro-btn ghost" href="/example/suppliers">
-                  I supply parts: see a report
                 </Link>
               </div>
             </div>
