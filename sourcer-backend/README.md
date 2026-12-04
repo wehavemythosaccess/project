@@ -166,6 +166,10 @@ Generic lines (`kind` generic: a value and a package such as "100nF 0402 X7R 16V
 
 Keenable charges 0.10 USD per successful query. Every page that is read back from a large result set is a query too (offers pages of 25 rows were needed in the live test). A 6-line BOM measured about 25 queries, so roughly 2.50 USD; a 3-line BOM with one shard per line took 54 queries (5.40 USD) because every shard runs the whole chain, and a stage that lost rows is run again for halves of its batch. Treat that as a rough guide: the count grows with the number of lines (batches of `SOURCER_BATCH_LINES`), with one set of queries per shard, and with retries. An abandoned query (client timeout) is still charged. The run's cost so far is in `run.cost_usd` and per shard and query.
 
+## Part chat
+
+The schematic page's part chat goes through this service, so the web app needs no Verda key. The web server queues one turn per question with `POST /route/web/part-chat` and polls `GET /route/web/part-chat` for the answer; `python -m sourcer chat` (started next to the risk worker when `VERDA_INFERENCE_API_KEY` is set) answers the queued turns with the risk worker's model. The turns are in the private table `part_chat_turn` and are deleted after 24 h. Details: `CONTRACT.md`, "Part chat".
+
 ## Known limits
 
 - Standard-distributor coverage is mostly DigiKey, because other distributor sites block the page reader. Offers from other sellers are mostly seen through search results and aggregators.
@@ -177,4 +181,4 @@ Keenable charges 0.10 USD per successful query. Every page that is read back fro
 
 ## Layout
 
-`module/` SpacetimeDB module (tables, reducers, `assemble.ts`), `worker/sourcer/` Python worker (stdlib only), `schema/` JSON Schema of the run document, `scripts/` run scripts, `.env.example` all settings.
+`module/` SpacetimeDB module (tables, reducers, `assemble.ts`), `worker/sourcer/` Python worker (stdlib only; `part_chat.py` answers the part chat), `schema/` JSON Schema of the run document, `scripts/` run scripts, `.env.example` all settings.

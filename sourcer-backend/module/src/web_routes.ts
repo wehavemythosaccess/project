@@ -18,11 +18,15 @@
 //   GET  /web/credits?user=         {balance, purchased, spent} credits of a customer (one credit = one cent)
 //   POST /web/credits               {userId, credits, eventId, reason}: add (or with a negative number
 //                                   take) credits once per eventId; {booked: false} for a repeat
+//   POST /web/part-chat             {owner_id, context, messages}: queue one part chat turn -> {id};
+//                                   409 while the owner has a turn queued or running (chat_tables.ts)
+//   GET  /web/part-chat?id=&owner_id=  {status, answer?, error?}; 404 for an unknown id or another owner
 import { json, queryParam, fromWeb, forbidden, body, ms, isoOf, ecbRates } from './http_util';
 import { parseEcbRates, type Mode } from './pricing';
 import { grant, revokeAll } from './access';
 import { bookCredits, creditsOf, rescaleCredits } from './credits';
 import { createOrder, newOrderId, orderError, orderJson, recordCheckout, setLines, setStatus } from './orders';
+import { CHAT_MAX_OPEN, CHAT_OPEN, cleanChatRequest, expireTurn, pruneTurns, turnJson } from './chat_tables';
 
 type Any = any;
 
@@ -245,5 +249,42 @@ export function makeWebHandlers(deps: WebDeps) {
     }));
   });
 
-  return { credits, grantCredits, runs, run, orders, order, createOrder: createOrderRoute, checkout, status, ops, settings, rescue, profile, exportData, deleteAccount };
+  // Part chat: one turn per question, answered by the chat worker. Free; one open turn per owner.
+  const chatAsk = guard((ctx, req) => {
+    const b = body(req);
+    if (!b || typeof b.owner_id !== 'string' || !b.owner_id || b.owner_id === ALL || b.owner_id.length > 200)
+      return bad('owner_id is required');
+    const input = cleanChatRequest(b.context, b.messages);
+    if (typeof input === 'string') return bad(input);
+    const id = `pc-${ctx.newUuidV4().toString()}`;
+    const requestJson = JSON.stringify(input);
+    return ctx.withTx((tx: Any) => {
+      pruneTurns(tx);
+      const open = [...tx.db.partChatTurn.ownerId.filter(b.owner_id)].filter((r: Any) => CHAT_OPEN.includes(r.status) && !expireTurn(tx, r));
+      if (open.length > 0) return bad('The assistant is still answering your last message. Wait for it, then try again.', 409);
+      let waiting = 0;
+      for (const s of CHAT_OPEN) waiting += [...tx.db.partChatTurn.status.filter(s)].length;
+      if (waiting >= CHAT_MAX_OPEN) return bad('The assistant is busy. Try again in a minute.', 503);
+      tx.db.partChatTurn.insert({
+        id, ownerId: b.owner_id, status: 'queued', requestJson, answerJson: '', error: '', model: '',
+        createdAt: tx.timestamp, updatedAt: tx.timestamp,
+      });
+      return json({ id });
+    });
+  });
+
+  const chatTurn = guard((ctx, req) => {
+    const id = queryParam(req, 'id');
+    const owner = queryParam(req, 'owner_id');
+    if (!id || !owner) return bad('id and owner_id parameters are required');
+    const out = ctx.withTx((tx: Any) => {
+      const r = tx.db.partChatTurn.id.find(id);
+      if (!r || r.ownerId !== owner) return null;
+      expireTurn(tx, r);
+      return turnJson(tx.db.partChatTurn.id.find(id));
+    });
+    return out ? json(out) : bad('unknown part chat turn', 404);
+  });
+
+  return { chatAsk, chatTurn, credits, grantCredits, runs, run, orders, order, createOrder: createOrderRoute, checkout, status, ops, settings, rescue, profile, exportData, deleteAccount };
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Container entrypoint: start SpacetimeDB, publish the module, then start the worker.
+# Container entrypoint: start SpacetimeDB, publish the module, then start the workers.
 # All state (server JWT keys, CLI owner token, database, worker identity) lives under
 # SOURCER_DATA_DIR, a host volume. If SpacetimeDB or the worker exits, the container exits and
 # docker restarts it.
@@ -90,6 +90,17 @@ elif [ -n "${VERDA_INFERENCE_API_KEY:-}" ]; then
   log "risk worker started"
 else
   log "RISK WORKER NOT STARTED: set VERDA_INFERENCE_API_KEY"
+fi
+
+# 6. Part chat worker (schematic page): same key, its own process so chats never wait behind analyses.
+if [ "$published" = 0 ]; then
+  :
+elif [ -n "${VERDA_INFERENCE_API_KEY:-}" ]; then
+  (cd /app/worker && STDB_TOKEN=$(cat "$STATE/worker-token") exec python3 -m sourcer chat) &
+  pids+=($!)
+  log "part chat worker started"
+else
+  log "PART CHAT WORKER NOT STARTED: set VERDA_INFERENCE_API_KEY"
 fi
 
 wait -n "${pids[@]}" || true
