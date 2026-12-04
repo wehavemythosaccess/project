@@ -825,6 +825,10 @@
   color: #fff;
 }
 
+.btn-s[aria-busy="true"]:disabled {
+  background: #f3f4f7;
+}
+
 .app .btn[aria-busy="true"]::before,
 .btn-s[aria-busy="true"]::before {
   content: "";
@@ -838,6 +842,7 @@
 }
 
 /* The other buttons in the row step back while one is busy */
+.ws-actions:has([aria-busy="true"]) .btn:disabled:not([aria-busy="true"]),
 .ws-actions:has([aria-busy="true"]) .btn-s:disabled:not([aria-busy="true"]) {
   opacity: 0.5;
   cursor: default;

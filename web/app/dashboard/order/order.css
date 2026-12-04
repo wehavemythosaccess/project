@@ -209,6 +209,30 @@
   background: #eef3ff;
 }
 
+/* Busy on the way to Creem (dashboard.css draws the spinner): the clicked button keeps its colour,
+   the other one steps back */
+.app .order-demo .demo .btn[aria-busy="true"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.app .order-demo .demo .btn.big[aria-busy="true"]::before {
+  width: 16px;
+  height: 16px;
+}
+
+.app .order-demo .demo .order-actions .btn.ghost[aria-busy="true"]:disabled {
+  border: 0;
+  background: #eef3ff;
+  color: var(--blue);
+}
+
+.app .order-demo .demo .order-actions:has([aria-busy="true"]) .btn:disabled:not([aria-busy="true"]) {
+  opacity: 0.45;
+}
+
 /* Run controls in the status strip: Cancel, Start again, New board */
 .pro .demo .runstrip-actions {
   display: inline-flex;
@@ -593,7 +617,6 @@
 
 .app .order-demo .remote-run-actions .btn[aria-busy="true"]:disabled {
   background: var(--blue);
-  opacity: 0.7;
   cursor: progress;
 }
 
