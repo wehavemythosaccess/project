@@ -1,4 +1,5 @@
 import { SOURCER_DB, SOURCER_URL } from "../config";
+import { DEMO } from "../demo";
 import { sourcerToken } from "./auth";
 import { altsPending, isFinished, type QueryRow, type Rates, type RunDoc } from "./doc";
 
@@ -72,6 +73,15 @@ export async function* watchRun(
   signal: AbortSignal | undefined,
   options: { destination: string; buildQty?: number; runId?: string; resume?: boolean; onReconnecting?: () => void },
 ): AsyncGenerator<{ runId: string; doc: RunDoc; queueAhead: number; createdAt: number; queries: QueryRow[] }> {
+  if (DEMO) {
+    // The demo deployment (lib/demo.ts) plays the recorded document of the run.
+    const runId = options.runId ?? "";
+    const res = await fetch(`/demo/runs/${encodeURIComponent(runId)}.json`, { signal });
+    if (!res.ok) throw new RunNotFoundError(runId);
+    const doc = (await res.json()) as RunDoc;
+    yield { runId, doc, queueAhead: 0, createdAt: Date.parse((doc.run as { created_at?: string }).created_at ?? "") || Date.now(), queries: [] };
+    return;
+  }
   const [{ DbConnection }, { assembleRunDoc }] = await Promise.all([
     import("./module_bindings"),
     import("./assemble"),

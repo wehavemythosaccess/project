@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import UserShell from "@/components/workspace/UserShell";
 import { getCustomer, isTeam } from "@/lib/account";
+import { DEMO } from "@/lib/demo";
 import { grantSignupCredits } from "@/lib/creditPurchase";
 import { backendConfigured, getCredits } from "@/lib/sourcer/server";
 import "./dashboard.css";
@@ -25,6 +26,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 }
 
 async function Workspace({ children }: { children: React.ReactNode }) {
+  // The demo deployment (lib/demo.ts) has no sign-in; its pages read the recorded account in the browser.
+  if (DEMO) return <UserShell isAdmin={false} credits={null}>{children}</UserShell>;
   const customer = await getCustomer();
   if (!customer) redirect("/sign-in?redirect_url=/dashboard");
   // The run credits (null when the backend cannot say): without one, most pages show the credits offer

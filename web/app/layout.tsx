@@ -1,6 +1,8 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import { IBM_Plex_Sans, Inter } from "next/font/google";
+import DemoMode from "@/components/demo/DemoMode";
+import { DEMO } from "@/lib/demo";
 import "./globals.css";
 
 // Variable Inter with the optical-size axis: large type switches to the display cut.
@@ -20,6 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className={`${font.className} ${plex.variable}`}>
         <ClerkProvider signInUrl="/sign-in" signUpUrl="/sign-in" afterSignOutUrl="/">
           {children}
+          {DEMO && <DemoMode />}
         </ClerkProvider>
       </body>
     </html>

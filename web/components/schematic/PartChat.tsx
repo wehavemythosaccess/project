@@ -260,7 +260,10 @@ export default function PartChat({ ctx }: { ctx: OpenPartContext }) {
     // Once per part: the page keys this component by the part.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => bottom.current?.scrollIntoView({ block: "end" }), [messages, busy, search?.status]);
+  // Braces: current Chrome returns a promise from scrollIntoView, and an effect may return only a cleanup.
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: "end" });
+  }, [messages, busy, search?.status]);
 
   const answer = (text: string) => {
     const t = text.trim();
