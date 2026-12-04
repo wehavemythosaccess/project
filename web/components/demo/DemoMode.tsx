@@ -7,7 +7,7 @@ import type { PartChatMessage, PartSearch, SchematicPick, SchematicState } from 
 import type { UploadMeta } from "@/lib/uploads";
 
 // The demo deployment's runtime (lib/demo.ts): answers /api/* from public/demo/api.json, and the
-// arrow keys step through the demo script (→ next, ← back).
+// a click or → steps through the demo script, ← goes back.
 
 interface Fixtures {
   upload: UploadMeta;
@@ -77,45 +77,44 @@ if (DEMO && typeof window !== "undefined") {
   demoFixtures();
 }
 
-/** Arrow keys: next and previous step of the demo script. */
+/** A click anywhere or → goes to the next step of the demo script, ← back. "/" starts at the first step. */
 export default function DemoMode() {
   const router = useRouter();
   useEffect(() => {
+    if (window.location.pathname === "/") {
+      setDemoStep(0);
+      router.replace(STEPS[0].href);
+    }
     const go = (i: number) => {
       const step = STEPS[i];
-      if (!step) return;
+      if (!step || i === demoStep()) return;
       setDemoStep(i);
       if (!samePage(step.href)) router.push(step.href);
       else if (step.href.includes("?") && !window.location.search) window.history.replaceState(window.history.state, "", step.href);
-      scroll(step);
     };
+    const next = () => go(Math.min(STEPS.length - 1, demoStep() + 1));
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "ArrowRight") go(Math.min(STEPS.length - 1, demoStep() + 1));
+      if (e.key === "ArrowRight") next();
       else if (e.key === "ArrowLeft") go(Math.max(0, demoStep() - 1));
       else return;
       e.preventDefault();
     };
+    // Every click only steps on: links and buttons of the page do nothing in the demo.
+    const onClick = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      next();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("click", onClick, true);
+    };
   }, [router]);
   return null;
-}
-
-/** Landing steps: the top, or a slow scroll to below the hero. Frame by frame, since Lenis drops smooth scrollTo. */
-function scroll(step: DemoStep) {
-  if (step.href !== "/") return;
-  const from = window.scrollY;
-  const to = step.scroll ? window.innerHeight : 0;
-  const ms = step.scroll ? 2500 : 0;
-  const start = performance.now();
-  const frame = (now: number) => {
-    const t = ms ? Math.min(1, (now - start) / ms) : 1;
-    const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-    window.scrollTo({ top: from + (to - from) * eased, behavior: "instant" });
-    if (t < 1) requestAnimationFrame(frame);
-  };
-  setTimeout(() => requestAnimationFrame(frame), 50);
 }

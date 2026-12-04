@@ -14,9 +14,7 @@ export const DEMO_SEARCH_RUN = "5d3e1f0a-7c2b-4e8d-9a61-0b4c2f9e7d13";
 export interface DemoStep {
   /** Where the step is shown. */
   href: string;
-  /** Landing: scroll below the hero. */
-  scroll?: boolean;
-  /** Schematic: which state the upload has and what is selected. */
+  /** Schematic: which state the upload has and what is selected; none shows the drop card. */
   schematic?: {
     /** Messages of R4's part chat shown (0: none, chat closed). */
     chat: number;
@@ -33,9 +31,9 @@ export interface DemoStep {
 
 const SCHEMATIC = `/dashboard/schematic?upload=${DEMO_UPLOAD}`;
 
+/** From the schematic page's drop card (with the uDriver among the recent uploads) to the overview. */
 export const STEPS: DemoStep[] = [
-  { href: "/" },
-  { href: "/", scroll: true },
+  { href: "/dashboard/schematic" },
   { href: SCHEMATIC, schematic: { chat: 0 } },
   { href: SCHEMATIC, schematic: { chat: 1, select: true } },
   { href: SCHEMATIC, schematic: { chat: 3, select: true } },

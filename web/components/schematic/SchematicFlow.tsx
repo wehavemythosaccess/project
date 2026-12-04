@@ -46,7 +46,7 @@ import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, useClock } f
 import { PartsTable, type RowDetail } from "../order/shared";
 import "../kicad/kicad.css";
 import { demoFixtures, demoUploadState } from "../demo/DemoMode";
-import { DEMO, DEMO_UPLOAD, STEPS, demoStep, onDemoStep } from "@/lib/demo";
+import { DEMO, DEMO_UPLOAD, STEPS, demoStep, onDemoStep, samePage } from "@/lib/demo";
 
 // The schematic tool (/dashboard/schematic): upload a KiCad project, see its schematic and its
 // BOM lines, and source the lines that name a part. Lines without a part number ("open") stay out
@@ -385,8 +385,11 @@ export default function SchematicFlow({
     if (!DEMO) return;
     let demoFiles: ProjectFile[] | null = null;
     const apply = async () => {
-      const step = STEPS[demoStep()]?.schematic;
-      if (!step) return;
+      const at = STEPS[demoStep()];
+      if (!at || !samePage(at.href)) return;
+      const step = at.schematic;
+      // No state: the drop card, with the uDriver among the recent uploads.
+      if (!step) return reset();
       const f = await demoFixtures();
       demoFiles ??= filesOfZip(new Uint8Array(await (await fetch(`/api/uploads/${DEMO_UPLOAD}/file`)).arrayBuffer()));
       const { state: s, runId } = demoUploadState(f, step);
@@ -400,7 +403,7 @@ export default function SchematicFlow({
     };
     apply();
     return onDemoStep(apply);
-  }, [show]);
+  }, [show, reset]);
 
   // Leaving the page only ends the stream and sends what is queued.
   useEffect(
