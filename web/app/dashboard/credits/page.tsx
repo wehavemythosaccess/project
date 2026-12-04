@@ -17,24 +17,24 @@ export default function CreditsPage() {
 
   // Back from the checkout (?bought=n&checkout_id=…): ask the server to read the payment from Creem
   // and book it. The webhook books the same checkout too; whichever comes first adds the credits.
+  // true once there is nothing more to wait for; `final` shows the reason when the retries run out.
   const confirm = useCallback(
-    async (id: string): Promise<boolean> => {
-      const r = id ? await send<{ balance?: number; reason?: string }>("/api/account/credits/confirm", "POST", { checkoutId: id }) : null;
+    async (id: string, final = true): Promise<boolean> => {
+      if (!id) {
+        setResult({ done: true, text: "Creem sent no checkout id back, so the payment cannot be checked here. Credits arrive once Creem's webhook reaches us; otherwise write to us." });
+        return true;
+      }
+      const r = await send<{ balance?: number; reason?: string }>("/api/account/credits/confirm", "POST", { checkoutId: id });
       reload();
       window.dispatchEvent(new Event(CREDITS_CHANGED));
-      if (r?.ok && typeof r.body?.balance === "number") {
+      if (r.ok && typeof r.body?.balance === "number") {
         setResult({ done: true, text: `Payment confirmed. Your balance is ${r.body.balance} ${r.body.balance === 1 ? "credit" : "credits"}.` });
         return true;
       }
-      if (r && !r.ok && r.status !== 502) {
-        setResult({ done: true, text: r.body?.error ?? "The payment could not be checked." });
-        return true;
-      }
-      if (r?.body?.reason && !r.body.reason.startsWith("payment")) {
-        setResult({ done: true, text: `The payment could not be booked (${r.body.reason}). Write to us and we add the credits by hand.` });
-        return true;
-      }
-      return false;
+      const why = r.ok ? (r.body?.reason ?? "no answer") : (r.body?.error ?? `error ${r.status}`);
+      const fatal = (!r.ok && r.status !== 502) || (r.ok && !why.startsWith("payment"));
+      if (fatal || final) setResult({ done: fatal, text: `The credits could not be added yet: ${why} (checkout ${id}).` });
+      return fatal;
     },
     [reload],
   );
@@ -52,7 +52,8 @@ export default function CreditsPage() {
     let timer: ReturnType<typeof setTimeout>;
     const attempt = async () => {
       if (stopped) return;
-      if ((await confirm(id)) || ++tries >= 8) return;
+      const last = ++tries >= 8;
+      if ((await confirm(id, last)) || last) return;
       timer = setTimeout(attempt, 2500);
     };
     attempt();

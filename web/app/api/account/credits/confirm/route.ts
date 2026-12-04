@@ -20,6 +20,7 @@ export async function POST(request: Request) {
     if (checkout.metadata?.userId !== customer.id) return Response.json({ error: "This checkout belongs to another account." }, { status: 403 });
     return Response.json(await bookCreditsCheckout(checkout));
   } catch (error) {
+    console.error(JSON.stringify({ at: "credits/confirm", checkoutId, error: error instanceof Error ? error.message : String(error) }));
     const status = error instanceof CreemError && error.status === 404 ? 404 : 502;
     return Response.json({ error: error instanceof Error ? error.message : "Creem could not be reached." }, { status });
   }
