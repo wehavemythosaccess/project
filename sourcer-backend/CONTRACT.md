@@ -409,6 +409,13 @@ hashes the key (SHA-256) and looks it up in `api_key`. Tools:
   records it. The web app's Creem webhook moves it on (`paid`, `ordering`, `ordered`) through
   `/route/web/order/status`, as for every order.
 - `list_orders`, `get_order`: the caller's orders, read from `purchase_order` and its lines.
+- `get_credits`: the caller's `{balance, purchased, spent}` with `lineCost` (`LINE_COST`),
+  `cachedLineCost` (`CACHED_LINE_COST`), `linesAffordable` and `buyUrl` (`MCP_WEB_URL/dashboard/credits`).
+
+Credits: `source_bom` is charged by `queueRun` like any run (see "Credits"). Its reply adds
+`credits: {charged, balance}`; `get_quote` adds `creditsCharged`, the `run:` charge less the
+`cache:` and `refund:` events of that run. A refusal for want of credits is a tool error with the
+module's `No credits left: ...` text and the buy link; no quote or run is created.
 
 Sign-in (OAuth 2.1): agents that speak MCP OAuth (Codex, Claude Code) need no key. A request
 without a valid key (any method) gets 401 with `WWW-Authenticate: Bearer ...,
