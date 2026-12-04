@@ -113,13 +113,18 @@ export const isUnfinished = (s: Pick<OrderSession, "status">) => ACTIVE.has(s.st
 export const sortSessions = (sessions: OrderSession[]) => [...sessions].sort((a, b) => b.createdAt - a.createdAt);
 
 /**
- * The session to restore on page load: the one named by `?run=`, else the most recent
- * unfinished one. Undefined when there is none.
+ * The session to restore on page load: the one named by `?run=`. Without it the page starts
+ * empty; a run that goes on is listed on the orders page and opens on its own page.
  */
 export function pickSession(sessions: OrderSession[], runParam: string | null): OrderSession | undefined {
-  if (runParam) return sessions.find((s) => s.id === runParam);
-  return sortSessions(sessions).find(isUnfinished);
+  return runParam ? sessions.find((s) => s.id === runParam) : undefined;
 }
+
+/**
+ * Sent by the "New order" links when the order page is already open: the link does not remount
+ * it, so the page clears its board itself. The run of that board goes on.
+ */
+export const NEW_ORDER_EVENT = "sourcery:new-order";
 
 /** Puts the session's run id in the address bar (or removes it), without navigating. */
 export function setRunParam(id: string | null) {

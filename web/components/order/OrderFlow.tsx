@@ -13,6 +13,7 @@ import {
   getSessionFile,
   listSessions,
   pickSession,
+  NEW_ORDER_EVENT,
   fetchRunBoard,
   storeRunBoard,
   saveSession,
@@ -278,7 +279,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
     [stop, showUpload, source],
   );
 
-  // A reload restores the session in ?run=, else the latest unfinished one. ?board= opens a saved board.
+  // A reload restores the session in ?run=; without it the page starts empty. ?board= opens a saved board.
   // A run not stored in this browser comes from the server when it has its board.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -366,6 +367,24 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
     if (sessionRef.current) deleteSession(sessionRef.current);
     source({ name, placements, lines, bomFile }, { blob: blobRef.current });
   };
+
+  // "New order" while this page is open: back to the drop zone. Only the stream ends; the run
+  // goes on in the backend and stays on the orders page.
+  useEffect(() => {
+    if (runPage) return;
+    const onNew = () => {
+      stop(false);
+      ++boardToken.current;
+      sessionRef.current = "";
+      setRunParam(null);
+      blobRef.current = null;
+      setRemoteRun(null);
+      dispatch({ type: "art", model: "" });
+      dispatch({ type: "reset" });
+    };
+    window.addEventListener(NEW_ORDER_EVENT, onNew);
+    return () => window.removeEventListener(NEW_ORDER_EVENT, onNew);
+  }, [runPage, stop]);
 
   /** Forgets the board: deletes its session and stored file, back to the drop zone. */
   const remove = async () => {
