@@ -167,7 +167,7 @@ export default function Page() {
                 <Link className="pro-btn" href="/dashboard/order">
                   Upload a board
                 </Link>
-                <Link className="pro-btn ghost" href="/dashboard/suppliers">
+                <Link className="pro-btn ghost" href="/example/suppliers">
                   I supply parts: see a report
                 </Link>
               </div>

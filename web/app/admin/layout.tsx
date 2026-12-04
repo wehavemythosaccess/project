@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import Shell from "@/components/dashboard/Shell";
 import { getCustomer, isTeam } from "@/lib/account";
 import "../dashboard/dashboard.css";
@@ -13,7 +14,15 @@ export const metadata: Metadata = {
 
 // The team's control center. Only accounts listed in ADMIN_EMAILS get in; the API routes it
 // reads check the same list again.
-export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<div className="app" />}>
+      <Gate>{children}</Gate>
+    </Suspense>
+  );
+}
+
+async function Gate({ children }: { children: React.ReactNode }) {
   const viewer = await getCustomer();
   if (!viewer) redirect("/sign-in?redirect_url=/admin");
   if (!isTeam(viewer)) {
