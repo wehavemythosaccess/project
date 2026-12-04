@@ -324,7 +324,7 @@ class _Shard:
             # them with its DigiKey branch too; their prelim rows come from the best candidate, as for generic lines.
             spec_ids = [x["line_id"] for x in spec_lines]
             qkw = {"batch": b, "line_ids": spec_ids}
-            ids["spec"] = inline(spec_sql(spec_lines))
+            ids["spec"] = inline(spec_sql(spec_lines, seed_all))
             if self.soft("S1Q", "spec_raw", **qkw):
                 out = self.soft("S2Q", "cand_spec", **qkw)
                 if out and out.total_rows:
@@ -875,20 +875,26 @@ def spec_of(line: dict) -> dict | None:
                                  if isinstance(x, (str, int, float)) and str(x).strip()][:n]
     queries = clean(raw.get("queries"), MAX_SPEC_QUERIES, 100) or [str(line.get("mpn") or "").strip()[:100]]
     words = [re.sub(r"\s+", "", w.lower()) for w in clean(raw.get("words"), MAX_SPEC_WORDS, 30)]
-    return {"queries": [q for q in queries if q], "words": [w for w in words if w]}
+    queries = [q for q in queries if q]
+    if not queries:                         # nothing to search: the line goes the generic way
+        return None
+    return {"queries": queries, "words": [w for w in words if w]}
 
 
-def spec_sql(lines: list[dict]) -> str:
-    """{{spec}} of S1Q / S2Q as an inline table: line_id, spec (the line's part term), qty_per_board, queries, words."""
+def spec_sql(lines: list[dict], seed: str) -> str:
+    """{{spec}} of S1Q / S2Q as an inline table: line_id, spec (the line's part term), qty_per_board, queries, words.
+    The phrases and words are a VALUES list joined to the seed result set, because Keenable refuses a query that
+    reads FROM no result set, WEB_SEARCH or WEB_FETCH (a VALUES list alone is refused)."""
     def arr(items: list[str]) -> str:
         return "CAST([" + ", ".join(_q(x) for x in items) + "] AS VARCHAR[])"
     rows = []
     for x in lines:
-        sp = spec_of(x)
-        if sp and sp["queries"]:
-            rows.append(f"({int(x['line_id'])}, {_q(x['mpn'])}, {int(x.get('qty_per_board') or 1)}, "
-                        f"{arr(sp['queries'])}, {arr(sp['words'])})")
-    return "(SELECT * FROM (VALUES " + ", ".join(rows) + ") AS sq(line_id, spec, qty_per_board, queries, words))"
+        if sp := spec_of(x):
+            rows.append(f"({int(x['line_id'])}, {arr(sp['queries'])}, {arr(sp['words'])})")
+    return ("(SELECT CAST(s.line_id AS BIGINT) AS line_id, CAST(s.mpn AS VARCHAR) AS spec, "
+            "CAST(s.qty_per_board AS BIGINT) AS qty_per_board, sq.queries, sq.words "
+            f"FROM {seed} AS s JOIN (VALUES " + ", ".join(rows) + ") AS sq(line_id, queries, words) "
+            "ON s.line_id = sq.line_id)")
 
 
 def _q(v: str) -> str:
