@@ -15,10 +15,9 @@ Finding the right "10k resistor" means a parametric search with hundreds of filt
 - **One-click BOM ordering.** Every line gets suppliers, prices and delivery dates (LCSC, Mouser, DigiKey, Farnell, RS, Rutronik and more). Pay for the whole build through Creem.
 - **Live sourcing on the board.** The 3D view (KiCad → GLB) fades parts in as they are sourced; the table below fills up line by line.
 - **Supply chain risk.** Keenable web search flags obsolete and backordered parts and suggests drop-in replacements the customer can pick.
+- **Onboarding.** A guided onboarding flow takes new users from sign-up to their first sourced board.
 - **Control center.** `/dashboard` tracks orders, spending, suppliers and delivery status after ordering.
 - **For agents.** Codex, Claude Code and other MCP clients sign in over OAuth (Clerk) and can quote and order boards.
-
-Next up: a guided onboarding flow, faster queries and deeper part intelligence on supply chain risk.
 
 The original idea is in [`kontext/transcript-mvp-hardware-procurement.md`](kontext/transcript-mvp-hardware-procurement.md).
 
