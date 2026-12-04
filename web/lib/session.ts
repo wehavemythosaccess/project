@@ -113,44 +113,20 @@ export const isUnfinished = (s: Pick<OrderSession, "status">) => ACTIVE.has(s.st
 export const sortSessions = (sessions: OrderSession[]) => [...sessions].sort((a, b) => b.createdAt - a.createdAt);
 
 /**
- * The session to restore on page load: the one named by `?run=`, else the one this tab last
- * showed (finished or not), else the most recent unfinished one. Undefined when there is none.
+ * The session to restore on page load: the one named by `?run=`, else the most recent
+ * unfinished one. Undefined when there is none.
  */
-export function pickSession(
-  sessions: OrderSession[],
-  runParam: string | null,
-  lastShown: string | null = null,
-): OrderSession | undefined {
+export function pickSession(sessions: OrderSession[], runParam: string | null): OrderSession | undefined {
   if (runParam) return sessions.find((s) => s.id === runParam);
-  return (lastShown ? sessions.find((s) => s.id === lastShown) : undefined) ?? sortSessions(sessions).find(isUnfinished);
+  return sortSessions(sessions).find(isUnfinished);
 }
 
-const LAST_SHOWN = "order:last-session";
-
-/** The session this tab showed last, so leaving the order page and coming back reopens it. */
-export function lastShownSession(): string | null {
-  try {
-    return window.sessionStorage.getItem(LAST_SHOWN);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Puts the session's run id in the address bar (or removes it), without navigating, and
- * remembers it for this tab.
- */
+/** Puts the session's run id in the address bar (or removes it), without navigating. */
 export function setRunParam(id: string | null) {
   const url = new URL(window.location.href);
   if (id) url.searchParams.set("run", id);
   else url.searchParams.delete("run");
   window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-  try {
-    if (id) window.sessionStorage.setItem(LAST_SHOWN, id);
-    else window.sessionStorage.removeItem(LAST_SHOWN);
-  } catch {
-    // storage blocked: only the address bar keeps the run
-  }
 }
 
 /** The session's state in words, for the recent boards and the orders page. */

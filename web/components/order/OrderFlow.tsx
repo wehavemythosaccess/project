@@ -12,7 +12,6 @@ import {
   deleteSession,
   getSessionFile,
   listSessions,
-  lastShownSession,
   pickSession,
   saveSession,
   sessionStateLabel,
@@ -245,7 +244,6 @@ export default function OrderFlow() {
       if (!parts) {
         const stored = await getSessionFile(s.id);
         if (!stored) {
-          setRunParam(null);
           dispatch({ type: "error", error: "The file of this board is no longer stored in this browser." });
           return;
         }
@@ -265,15 +263,14 @@ export default function OrderFlow() {
     [stop, showUpload, source],
   );
 
-  // A reload restores the session in ?run=, else the one this tab showed last (coming back from
-  // another page), else the latest unfinished one. ?board= opens a saved board.
+  // A reload restores the session in ?run=, else the latest unfinished one. ?board= opens a saved board.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.has("board")) return;
     let stale = false;
     listSessions().then((all) => {
       if (stale) return;
-      const s = pickSession(all, params.get("run"), lastShownSession());
+      const s = pickSession(all, params.get("run"));
       if (s) restore(s).catch((e) => dispatch({ type: "error", error: errorText(e, "Could not restore that board.") }));
       else if (params.get("run")) setRemoteRun(params.get("run"));
     });
