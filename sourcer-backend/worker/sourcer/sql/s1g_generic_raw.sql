@@ -3,13 +3,13 @@
 -- LCSC is the only source (src column):
 --   search  : per-row WEB_SEARCH, one row per (line, phrase), 3 LCSC phrasings. A page is kept only when it is
 --             on lcsc.com and its text contains the spec's value token (or an equivalent unit form) and the
---             package token; at most 4 pages per line, product pages with prices first.
+--             package token; at most 3 pages per line, product pages with prices first.
 --   szlcsc_fetch : one constructed search URL per line,
 --             one WEB_FETCH expression per row. Markdown link targets are stripped and only the first 6,000 characters
 --             of a fetched page go to the extraction (the szlcsc result table is 40,000 characters
 --             of mostly link URLs and timed out at 16,000 and 14,000 characters; 6,000 is the retry).
 --             DigiKey keyword URLs were tried and dropped: for a value and package they return category pages.
--- Page count per line is at most 4 + 1 = 5, so a batch of 15 lines stays far below the 2,000-row LLM limit.
+-- Page count per line is at most 3 + 1 = 4, so a batch of 15 lines stays far below the 2,000-row LLM limit.
 -- SEM_EXTRACT_ALL then gives one row per listed product. Extracted names never equal carried columns.
 -- Carried helper columns for s2g: kind, pkg, val_alts (value token and equivalent unit forms, lower case,
 -- no spaces), pg_val / pg_pkg (page text contains the value / package token).
@@ -45,7 +45,7 @@ FROM (
     CAST(list_bool_or(list_transform(val_alts, a -> contains(lower(replace(replace(replace(content, ' ', ''), 'µ', 'u'), 'μ', 'u')), a))) AS BOOLEAN) AS pg_val,
     CAST(pkg = '' OR contains(content, pkg) AS BOOLEAN) AS pg_pkg
   FROM (
-    -- Branch A: fan-out search, 4 phrases per line, top 4 matching pages per line
+    -- Branch A: fan-out search, 3 phrases per line, top 3 matching pages per line
     SELECT
       CAST(line_id AS BIGINT) AS line_id, CAST(spec AS VARCHAR) AS spec, CAST(qty_per_board AS BIGINT) AS qty_per_board,
       CAST(src AS VARCHAR) AS src, CAST(url AS VARCHAR) AS url, CAST(kind AS VARCHAR) AS kind,
@@ -113,7 +113,7 @@ FROM (
       )
       WHERE keep
     )
-    WHERE rn <= 4
+    WHERE rn <= 3
     UNION ALL
     -- Branch B: constructed distributor search URLs, one WEB_FETCH expression per row
     SELECT

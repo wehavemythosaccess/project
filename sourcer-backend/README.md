@@ -123,7 +123,7 @@ One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `
 | `S1A` | `{{seed}}` | search | none |
 | `S1` | `{{s1a}}` | no | `prelim` |
 | `S2` | `{{seed}}`, `{{prelim}}` | no | none |
-| `S1G` | `{{generic}}` (built by a small SQL query `XG` from the seed: part number cell plus description) | search + fetch + LLM | none |
+| `S1G` | `{{generic}}` (inline subquery `XG` over the seed: part number cell plus description) | search + fetch + LLM | none |
 | `S2G` | `{{generic}}`, `{{generic_raw}}`, `SOURCER_MAX_GENERIC` | no | none |
 | `S3R` | `{{candidates}}` | search + fetch | none |
 | `S3` | `{{offers_raw}}`, `{{candidates}}`, `{{transit}}`, build quantity | no | `offer` (stage `S3`) |
@@ -142,7 +142,7 @@ One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `
 | `S8` | `{{picks}}`, `{{refresh_raw}}` | no | `offer_check` |
 | `T0` | `{{anchor}}` | no | none (transit table, once per shard) |
 
-Generic lines (`kind` generic: a value and a package such as "100nF 0402 X7R 16V", no part number) skip `S1A`, `S1`, `S2` and the alternatives branch. Per batch they go through `XG`, `S1G`, `S2G`, which choose up to `SOURCER_MAX_GENERIC` (default 3) part numbers per line; a batch with both kinds of lines merges the two candidate sets with one more SQL query (`XC`). Generic lines are sourced on LCSC only: `S1G` reads lcsc.com pages and the szlcsc search, the chosen part numbers are priced from lcsc.com pages alone (`S3R` with two LCSC searches per part number and no DigiKey lookup; `S3RA` when the batch has nothing but generic lines) and they get no broker stage. The line's offers are those of all its part numbers; its verdict is the best part number's. A batch without generic lines runs none of these; a batch with only generic lines runs no `S1A`, `S1`, `S2`.
+Generic lines (`kind` generic: a value and a package such as "100nF 0402 X7R 16V", no part number) skip `S1A`, `S1`, `S2` and the alternatives branch. Per batch they go through `XG`, `S1G`, `S2G`, which choose up to `SOURCER_MAX_GENERIC` (default 3) part numbers per line; a batch with both kinds of lines merges the two candidate sets in an inline subquery (`XC`). Each generic line then gets a `prelim` row (stage `S1`) from its best chosen part number, so it shows as identified. Generic lines are sourced on LCSC only: `S1G` reads lcsc.com pages and the szlcsc search, the chosen part numbers are priced from lcsc.com pages alone (`S3R` with two LCSC searches per part number and no DigiKey lookup; `S3RA` when the batch has nothing but generic lines) and they get no broker stage. The line's offers are those of all its part numbers; its verdict is the best part number's. A batch without generic lines runs none of these; a batch with only generic lines runs no `S1A`, `S1`, `S2`.
 
 ## Failures, resume, lost rows
 
@@ -150,7 +150,7 @@ Generic lines (`kind` generic: a value and a package such as "100nF 0402 X7R 16V
 - A stage that still fails fails only its batch's lines for that stage. The shard runs everything that can still run on what exists and ends `done` with the failed stages listed in its error. Batches run in parallel, each one start to end (identification, then offers, then alternatives) without waiting for the others. Runs can be cancelled with `cancel_run` (status `cancelled`); the worker claims the newest queued run first, runs `SOURCER_MAX_CONCURRENT_RUNS` (2) at once and cancels queued runs older than `SOURCER_QUEUE_TTL_S` (1800 s). A line that ends without a verdict gets a `NO_DATA` one.
 - A raw-offers stage that stops because one of its two branches (search, fetch) had nothing to read is run again one branch at a time, so a line is not left without offers because the other branch was empty.
 - When the worker starts, runs left in status `running` by a previous worker process are run again with their stored shards; finished stage queries with identical SQL are reused, so only the rest is run and charged.
-- The server notes of every query are read. If per-row searches were skipped or the 2,000-row limit of the LLM functions was hit, the stage is run again for the halves of the batch (down to single lines); what is still lost is written into the query notes. Rows whose extraction timed out on the server (90 s per row) are noted and not run again: the same rows time out again on smaller input.
+- The server notes of every query are read. If per-row searches were skipped or the 2,000-row limit of the LLM functions was hit, a phase-2 stage is run again once for the two halves of the batch; the identification stages (`S1A`, `S1G`) are not run again. What is still lost is written into the query notes. Rows whose extraction timed out on the server (90 s per row) are noted and not run again.
 
 ## Several API keys
 
