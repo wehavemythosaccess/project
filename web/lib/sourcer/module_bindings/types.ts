@@ -278,6 +278,8 @@ export const Offer = __t.object("Offer", {
   flags: __t.array(__t.string()),
   stockEvidence: __t.array(__t.string()),
   priceEvidence: __t.array(__t.string()),
+  orderMultiple: __t.option(__t.f64()),
+  fullReelQty: __t.option(__t.f64()),
 });
 export type Offer = __Infer<typeof Offer>;
 
@@ -350,6 +352,8 @@ export const OfferIn = __t.object("OfferIn", {
   flags: __t.array(__t.string()),
   stockEvidence: __t.array(__t.string()),
   priceEvidence: __t.array(__t.string()),
+  orderMultiple: __t.option(__t.f64()),
+  fullReelQty: __t.option(__t.f64()),
   extraJson: __t.string(),
 });
 export type OfferIn = __Infer<typeof OfferIn>;
@@ -486,6 +490,7 @@ export const PurchaseOrderLine = __t.object("PurchaseOrderLine", {
   detail: __t.string(),
   category: __t.string(),
   origin: __t.string(),
+  needQty: __t.u32(),
 });
 export type PurchaseOrderLine = __Infer<typeof PurchaseOrderLine>;
 

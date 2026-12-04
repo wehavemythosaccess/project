@@ -71,7 +71,7 @@ export function createOrder(tx: Any, id: string, doc: Any, o: NewOrder, today: n
       qty: l.qty, supplier: clip(l.offer.supplier, 120), supplierPn: clip(l.offer.orderCode ?? '', 120),
       unitPriceEur: l.offer.unitPrice, leadDays: Math.min(l.offer.leadDays, 3650), sourceUrl: clip(l.offer.url ?? '', 2000),
       status: 'pending', supplierOrderId: '', detail: l.replacedBy ? clip(`replaced by ${l.replacedBy}`, 1000) : '',
-      category: clip(category.get(l.lineId) ?? '', 40), origin: clip(l.offer.origin, 60),
+      category: clip(category.get(l.lineId) ?? '', 40), origin: clip(l.offer.origin, 60), needQty: l.qty,
     })
   );
   grant(tx, id, ownerIdentities(tx, o.runId));

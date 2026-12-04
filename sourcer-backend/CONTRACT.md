@@ -140,11 +140,14 @@ match), `role` (`original` | `alternative` | `generic_match`), `drop_in` (NULL f
 (`qty=price;qty=price`), `currency`, `packaging`, `dispatch_days`, `factory_lead_weeks`,
 `next_incoming_date` (YYYY-MM-DD), `next_incoming_qty`, `ships_from` (ISO alpha-2),
 `date_code`, `condition`, `warranty_claim`, `buy_url`, `stock_evidence` LIST<VARCHAR>,
-`price_breaks_evidence` LIST<VARCHAR>.
+`price_breaks_evidence` LIST<VARCHAR>, and optionally `order_multiple` (the seller sells only multiples of
+this quantity: reel, tray, tube or a stated multiple; NULL if the page states none) and `full_reel_qty` (pieces
+on one full reel when the offer is sold as full reels only; NULL otherwise).
 
 `S3`, `S3B`, `S6` (normalised offers, the rows the frontend sees) → every raw column plus:
 `seller_class` (`standard` | `standard_via_aggregator` | `broker` | `marketplace` | `unknown`),
-`dist_key` (canonical seller name), `stock_n` BIGINT, `need_qty`, `order_qty`,
+`dist_key` (canonical seller name), `stock_n` BIGINT, `need_qty`, `order_qty` (the quantity that would be
+bought for `need_qty`, see `s3_offers_norm.sql`), `order_multiple`, `full_reel_qty` (both nullable),
 `breaks` LIST<STRUCT(q BIGINT, p DOUBLE)>, `unit_price_at_need` DOUBLE, `lead_weeks`,
 `search_url` (constructed search URL on the seller's site, when known),
 `eta_basis` (`in_stock` | `incoming_stock` | `factory_lead_time` | `unknown`),
@@ -419,6 +422,7 @@ from the Creem webhook through `POST /web/credits`.
   "stage": "S3", "seller": "", "seller_class": "standard", "offered_mpn": "", "supplier_pn": null,
   "stock": 0, "stock_raw": "", "moq": null, "currency": "USD",
   "price_breaks": [{ "qty": 1, "price": 0 }], "unit_price_at_need": null, "order_qty": null,
+  "order_multiple": null, "full_reel_qty": null, "ext_price": null,
   "packaging": null, "date_code": null, "condition": null, "warranty_claim": null,
   "delivery": { "basis": "in_stock", "eta_earliest": "2026-12-07", "eta_latest": "2026-12-09",
                 "ships_from": "US", "outside_eu": true, "dispatch_days": 0, "transit_days": 2,
@@ -431,6 +435,11 @@ from the Creem webhook through `POST /web/credits`.
   "provenance": { "query_key": "", "result_set_id": "", "src": "search" }
 }
 ```
+
+`order_qty` is what would be bought from this seller for the line's whole `need_qty` (one order line per part,
+never split per board), `unit_price_at_need` the unit price at that quantity, and `ext_price` = `order_qty` ×
+`unit_price_at_need` in the offer's currency (null when either is unknown). `order_multiple` and `full_reel_qty`
+are as read from the page (`offer` table columns `order_multiple`, `full_reel_qty`, option f64, null on older rows).
 
 ## Dashboard (control center)
 
@@ -508,7 +517,7 @@ these rows record what was ordered and how far it got.
 | Table | Rows | Columns |
 |---|---|---|
 | `purchase_order` (public) | one per order | `id` (caller's order id), `run_id` (`""` without a sourcing run), `board`, `mode` (`cheapest` \| `best` \| `fastest`), `status` (see below), `total_cents` u64 (quoted to the customer), `currency` (`EUR`), `checkout_id` (Creem, `""` until known), `detail`, `placed_at`, `updated_at`, `cart_key` option string, `cart_total_cents` option u64, `extra_cents` u64 (0 until priced) |
-| `purchase_order_line` (public) | one per line | `key` (`<orderId>:<lineIndex>`), `order_id` (indexed), `line_index`, `part`, `mpn`, `qty` u32, `supplier`, `supplier_pn`, `unit_price_eur` f64, `lead_days` u32, `source_url`, `status` (`pending` \| `ordered` \| `skipped` \| `failed`), `supplier_order_id`, `detail` |
+| `purchase_order_line` (public) | one per line | `key` (`<orderId>:<lineIndex>`), `order_id` (indexed), `line_index`, `part`, `mpn`, `qty` u32, `supplier`, `supplier_pn`, `unit_price_eur` f64, `lead_days` u32, `source_url`, `status` (`pending` \| `ordered` \| `skipped` \| `failed`), `supplier_order_id`, `detail`, `category`, `origin`, `need_qty` u32 (pieces the boards need; `qty` is what is bought from the supplier and is at least that; 0 on lines from before the column) |
 | `creem_event` (private) | one per Creem webhook delivery | `id` (Creem event id), `body` (raw request body), `signature` (`creem-signature` header, `""` if absent), `received_at`, `handled` bool |
 
 `purchase_order_line.key` equals the `rescue` key and the `ref` of risk findings of scope `orders`.
@@ -533,9 +542,9 @@ snake_case, `POST /v1/database/sourcer/call/<reducer>` with a JSON object:
 
 - `place_order {"id", "run_id", "board", "mode", "total_cents", "lines_json"}`. `id` is 1..80
   characters of `[A-Za-z0-9_.:-]`; an existing `id` is refused. `lines_json` is a JSON array (1..2000 entries, at most 1 000 000 characters) of
-  `{"part", "mpn"?, "qty", "supplier", "supplier_pn"?, "unit_price_eur", "lead_days", "source_url"?}`;
+  `{"part", "mpn"?, "qty", "need_qty"?, "supplier", "supplier_pn"?, "unit_price_eur", "lead_days", "source_url"?}`;
   the array index is the line index. `part` and `supplier` are required, `qty` is an integer
-  1..10 000 000, `unit_price_eur` 0..1 000 000, `lead_days` an integer 0..3650; strings are bounded
+  1..10 000 000 (what is bought), `need_qty` an integer 0..10 000 000 (absent: 0), `unit_price_eur` 0..1 000 000, `lead_days` an integer 0..3650; strings are bounded
   (`part` 200, `mpn`/`supplier`/`supplier_pn` 120, `source_url` 2000, `board` is cut at 200). The
   order starts `placed`, `currency` `EUR`.
 - `set_order_status {"id", "status", "checkout_id", "detail"}`: moves the order as above. An empty

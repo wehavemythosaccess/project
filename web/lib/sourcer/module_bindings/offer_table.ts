@@ -67,4 +67,6 @@ export default __t.row({
   flags: __t.array(__t.string()),
   stockEvidence: __t.array(__t.string()).name("stock_evidence"),
   priceEvidence: __t.array(__t.string()).name("price_evidence"),
+  orderMultiple: __t.option(__t.f64()).name("order_multiple"),
+  fullReelQty: __t.option(__t.f64()).name("full_reel_qty"),
 });

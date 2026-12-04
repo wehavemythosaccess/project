@@ -244,6 +244,9 @@ const offer = table(
     priceBreaks: t.array(PriceBreak),
     packaging: t.option(t.string()),
     ...offerExtra,
+    // Added later, so at the end and with a default (deploy/README.md, "Schema changes").
+    orderMultiple: t.option(t.f64()).default(undefined), // the seller sells only multiples of this (reel, tray, "multiples of 10")
+    fullReelQty: t.option(t.f64()).default(undefined), // pieces on one full reel when the offer is sold as full reels only
   }
 );
 
@@ -393,6 +396,8 @@ const OfferIn = t.object('OfferIn', {
   priceBreaks: t.array(PriceBreak),
   packaging: t.option(t.string()),
   ...offerExtra,
+  orderMultiple: t.option(t.f64()),
+  fullReelQty: t.option(t.f64()),
   extraJson: t.string(),
 });
 const CheckIn = t.object('CheckIn', {
@@ -1476,6 +1481,7 @@ export const place_order = spacetimedb.reducer(
         leadDays: numField(l, 'lead_days', 0, 3650, true, at),
         sourceUrl: strField(l, 'source_url', 2000, false, at),
         status: 'pending', supplierOrderId: '', detail: '', category: '', origin: '',
+        needQty: l.need_qty === undefined ? 0 : numField(l, 'need_qty', 0, 10_000_000, true, at),
       };
     });
     const owner = runId ? ctx.db.run.runId.find(runId)?.ownerId ?? '' : '';
