@@ -154,10 +154,16 @@ bought for `need_qty`, see `s3_offers_norm.sql`), `order_multiple`, `full_reel_q
 `eta_earliest` DATE, `eta_latest` DATE, `dispatch_days_used`, `transit_days_used`,
 `outside_eu` BOOLEAN, `shipping_basis` (text: which rule, which numbers are from the page),
 `flags` LIST<VARCHAR> (for example `non_usd`, `placeholder_stock`, `price_zero`,
-`stale_incoming_date`, `variant_suffix`, `aggregator_prose`, `no_evidence`).
+`stale_incoming_date`, `over_need` (order_qty above need_qty: MOQ, order multiple or a cheaper larger break),
+`variant_suffix`, `aggregator_prose`, `no_evidence`).
+Buy quantity: `order_qty` starts at the largest of `need_qty`, `moq` (unknown: 1) and the smallest break, rounded
+up to `order_multiple` (else `full_reel_qty`, else 1); a larger break (rounded up the same way, not above a known
+stock) replaces it when `order_qty × unit_price_at_need` is lower or equal. `eta_basis` `in_stock` needs
+`stock_n >= order_qty`.
 
 `S4`, `S6V` → `line_id`, `role`, `mpn` (= `search_mpn`; for a generic line the best chosen part number), `verdict`
-(`OK` | `UNAVAILABLE` | `PRICE_CRAZY` | `NO_DATA`), `need_qty`, `total_auth_stock`,
+(`OK` | `UNAVAILABLE` | `PRICE_CRAZY` | `NO_DATA`; UNAVAILABLE = no authorised offer with `stock_n >= order_qty`;
+the best authorised offer is the one with the lowest `order_qty × unit_price_at_need`), `need_qty`, `total_auth_stock`,
 `best_auth_dist`, `best_auth_mpn`, `best_auth_unit_usd`, `best_auth_ext_usd`,
 `best_auth_url`, `ref_price`, `price_ratio`, `auth_lead_weeks_min`, `max_broker_stock`,
 `min_broker_usd`, `n_offers`, `eta_standard_earliest` DATE, `eta_overall_earliest` DATE,

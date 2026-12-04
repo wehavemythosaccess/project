@@ -7,6 +7,12 @@
 -- in stock: today + dispatch + transit; else a future next-incoming date with enough quantity: date + transit;
 -- else factory lead weeks: today + weeks * 7 + transit. eta_latest adds 2 business days for standard sellers,
 -- 5 for others. A date on Saturday or Sunday moves to Monday.
+-- Buy quantity (order_qty): the line's whole need (qty_per_board * build_qty) is bought as one order line from one
+-- seller. Start from the larger of the need, the MOQ (unknown: 1) and the smallest price break, rounded up to the
+-- order multiple (else the full reel quantity, else 1); every larger price break, rounded up the same way and not
+-- above the stock when the stock is known, is a candidate too. The candidate with the lowest extended cost
+-- (quantity * unit price at that quantity) wins, on a tie the larger one. unit_price_at_need = price of the largest
+-- break <= order_qty. In-stock and incoming-stock delivery compare the stock with order_qty, not the need.
 -- Compact rows (the rows are stored and read back in pages): evidence lists keep their first quote cut to 160
 -- characters, raw stock and price text 80, other free text 200; raw columns that mappers.py does not read
 -- (offer_maker and the three other *_evidence lists) are dropped. Identical offers (same line, candidate, seller,
@@ -56,6 +62,8 @@ o AS (
     SELECT * REPLACE (
       CAST(stock AS VARCHAR) AS stock,
       CAST(moq AS VARCHAR) AS moq,
+      CAST(order_multiple AS VARCHAR) AS order_multiple,
+      CAST(full_reel_qty AS VARCHAR) AS full_reel_qty,
       CAST(price_breaks AS VARCHAR) AS price_breaks,
       CAST(dispatch_days AS VARCHAR) AS dispatch_days,
       CAST(factory_lead_weeks AS VARCHAR) AS factory_lead_weeks,
@@ -115,7 +123,11 @@ k AS (
     TRY_CAST(regexp_extract(factory_lead_weeks, '[0-9]+(\.[0-9]+)?', 0) AS DOUBLE) AS lead_weeks,
     TRY_CAST(regexp_extract(dispatch_days, '[0-9]+(\.[0-9]+)?', 0) AS DOUBLE) AS dispatch_page,
     TRY_CAST(next_incoming_date AS DATE) AS inc_date,
-    TRY_CAST(regexp_replace(next_incoming_qty, '[^0-9]', '', 'g') AS BIGINT) AS inc_qty
+    TRY_CAST(regexp_replace(next_incoming_qty, '[^0-9]', '', 'g') AS BIGINT) AS inc_qty,
+    -- quantities written as numbers: the first number, thousands separators dropped ("2,500" -> 2500, "1.0" -> 1)
+    nullif(TRY_CAST(regexp_replace(regexp_extract(moq, '[0-9][0-9,'' ]*', 0), '[^0-9]', '', 'g') AS BIGINT), 0) AS moq_n,
+    nullif(TRY_CAST(regexp_replace(regexp_extract(order_multiple, '[0-9][0-9,'' ]*', 0), '[^0-9]', '', 'g') AS BIGINT), 0) AS mult_n,
+    nullif(TRY_CAST(regexp_replace(regexp_extract(full_reel_qty, '[0-9][0-9,'' ]*', 0), '[^0-9]', '', 'g') AS BIGINT), 0) AS reel_n
   FROM o
 ),
 b AS (
@@ -124,13 +136,49 @@ b AS (
     list_filter(breaks_all, s -> s.q IS NOT NULL AND s.q > 0 AND s.p IS NOT NULL AND s.p > 0) AS breaks,
     coalesce(dist_name, nullif(dom, '')) AS dist_key,
     seller_class IN ('standard', 'standard_via_aggregator') AS is_std,
-    CASE
-      WHEN stock_n >= need_qty THEN 'in_stock'
-      WHEN inc_date > current_date AND coalesce(inc_qty, need_qty) >= need_qty THEN 'incoming_stock'
-      WHEN lead_weeks IS NOT NULL THEN 'factory_lead_time'
-      ELSE 'unknown'
-    END AS eta_basis
+    coalesce(mult_n, reel_n, 1) AS mult
   FROM k
+),
+-- smallest quantity that can be bought: need, MOQ and smallest break, rounded up to the multiple
+bq AS (
+  SELECT
+    rid,
+    CAST(ceil(greatest(need_qty, coalesce(moq_n, 1), coalesce(list_min(list_transform(breaks, s -> s.q)), 1))
+              / CAST(mult AS DOUBLE)) * mult AS BIGINT) AS base_qty
+  FROM b
+),
+-- candidate buy quantities: the base quantity and every larger break rounded up to the multiple, within stock
+cq AS (
+  SELECT
+    b.rid,
+    b.breaks,
+    unnest(list_distinct(list_concat(
+      [bq.base_qty],
+      list_transform(
+        list_filter(b.breaks, s -> s.q > bq.base_qty
+          AND (b.stock_n IS NULL OR CAST(ceil(s.q / CAST(b.mult AS DOUBLE)) * b.mult AS BIGINT) <= b.stock_n)),
+        s -> CAST(ceil(s.q / CAST(b.mult AS DOUBLE)) * b.mult AS BIGINT))
+    ))) AS c
+  FROM b
+  JOIN bq ON bq.rid = b.rid
+),
+-- unit price at each candidate: the price of the largest break <= the quantity
+cp AS (
+  SELECT
+    rid,
+    c,
+    list_last(list_transform(list_sort(list_filter(breaks, s -> s.q <= c), 'ASC'), s -> s.p)) AS u
+  FROM cq
+),
+-- lowest extended cost wins, on a tie the larger quantity; offers without a price keep the base quantity
+pick AS (
+  SELECT rid, c, u
+  FROM (
+    SELECT *, row_number() OVER (PARTITION BY rid ORDER BY round(c * u, 6) ASC, c DESC) AS rn
+    FROM cp
+    WHERE u IS NOT NULL
+  )
+  WHERE rn = 1
 ),
 t AS (
   -- transit row per offer: seller pattern first, then origin, then the unknown-origin row
@@ -156,9 +204,18 @@ d AS (
     t.tr,
     coalesce(b.dispatch_page, t.tr.d) AS dispatch_used,
     t.tr.tr + t.tr.cu AS transit_used,
-    greatest(b.need_qty, coalesce(TRY_CAST(regexp_replace(b.moq, '[^0-9]', '', 'g') AS BIGINT), 1),
-             coalesce(list_min(list_transform(b.breaks, s -> s.q)), 1)) AS order_qty
+    coalesce(pick.c, bq.base_qty) AS order_qty,
+    pick.u AS unit_at_buy,
+    CASE
+      WHEN b.stock_n >= coalesce(pick.c, bq.base_qty) THEN 'in_stock'
+      WHEN b.inc_date > current_date AND coalesce(b.inc_qty, pick.c, bq.base_qty) >= coalesce(pick.c, bq.base_qty)
+        THEN 'incoming_stock'
+      WHEN b.lead_weeks IS NOT NULL THEN 'factory_lead_time'
+      ELSE 'unknown'
+    END AS eta_basis
   FROM b
+  JOIN bq ON bq.rid = b.rid
+  LEFT JOIN pick ON pick.rid = b.rid
   LEFT JOIN t ON t.rid = b.rid
 ),
 e AS (
@@ -176,8 +233,11 @@ e AS (
 fin AS (
 SELECT
   * EXCLUDE (rid, dom, mkey, okey, dist_name, om, cm, breaks_all, dispatch_page, inc_date, inc_qty, is_std, tr, dispatch_used, transit_used, eta_raw, margin_bd, customs_txt,
-             offer_maker, dispatch_days_evidence, factory_lead_weeks_evidence, next_incoming_date_evidence)
+             offer_maker, dispatch_days_evidence, factory_lead_weeks_evidence, next_incoming_date_evidence,
+             moq_n, mult_n, reel_n, mult, unit_at_buy)
   REPLACE (
+    mult_n AS order_multiple,
+    reel_n AS full_reel_qty,
     substr(stock, 1, 80) AS stock,
     substr(price_breaks, 1, 80) AS price_breaks,
     substr(supplier_pn, 1, 200) AS supplier_pn,
@@ -188,12 +248,7 @@ SELECT
     list_transform(list_slice(stock_evidence, 1, 1), x -> substr(x, 1, 160)) AS stock_evidence,
     list_transform(list_slice(price_breaks_evidence, 1, 1), x -> substr(x, 1, 160)) AS price_breaks_evidence
   ),
-  list_last(
-    list_transform(
-      list_sort(list_filter(breaks, s -> s.q <= order_qty), 'ASC'),
-      s -> s.p
-    )
-  ) AS unit_price_at_need,
+  unit_at_buy AS unit_price_at_need,
   CASE dist_key
     WHEN 'DigiKey' THEN 'https://www.digikey.com/en/products/result?keywords=' || url_encode(search_mpn)
     WHEN 'Mouser' THEN 'https://www.mouser.com/c/?q=' || url_encode(search_mpn)
@@ -238,6 +293,7 @@ SELECT
       CASE WHEN regexp_matches(coalesce(CAST(stock_n AS VARCHAR), ''), '^9{5,}$') OR stock_n >= 100000000 THEN 'placeholder_stock' END,
       CASE WHEN list_bool_or(list_transform(breaks_all, s -> s.q IS NOT NULL AND s.q > 0 AND s.p = 0)) THEN 'price_zero' END,
       CASE WHEN inc_date IS NOT NULL AND inc_date <= current_date THEN 'stale_incoming_date' END,
+      CASE WHEN order_qty > need_qty THEN 'over_need' END,
       CASE WHEN replace(okey, '.', '') <> replace(mkey, '.', '') AND length(okey) > length(mkey) THEN 'variant_suffix' END,
       CASE WHEN om <> '' AND cm <> '' AND om <> cm THEN 'other_maker' END,
       CASE WHEN seller_class = 'standard_via_aggregator'
@@ -249,7 +305,7 @@ SELECT
   ) AS flags,
   -- number of filled fields, to keep the fullest of several identical offers
   len(list_filter(
-    [moq, packaging, dispatch_days, factory_lead_weeks, next_incoming_date, next_incoming_qty, ships_from,
+    [moq, order_multiple, full_reel_qty, packaging, dispatch_days, factory_lead_weeks, next_incoming_date, next_incoming_qty, ships_from,
      date_code, condition, warranty_claim, buy_url, supplier_pn, url,
      CASE WHEN len(stock_evidence) > 0 THEN 'x' END, CASE WHEN len(price_breaks_evidence) > 0 THEN 'x' END],
     x -> x IS NOT NULL)) AS n_filled
