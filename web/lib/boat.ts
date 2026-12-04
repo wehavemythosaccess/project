@@ -90,16 +90,3 @@ export async function runCommand(
 export async function deleteSandbox(id: string): Promise<void> {
   await call("DELETE", `/sandboxes/${id}`, undefined, { "X-Ascii-Confirm-Delete": id }, 20_000).catch(() => undefined);
 }
-
-/** Saves the sandbox's disk under a name that later sandboxes start from. Returns once it is usable. */
-export async function saveSnapshot(id: string, name: string, timeoutMs = 600_000): Promise<void> {
-  await call("POST", "/saved-snapshots", { sandboxId: id, name });
-  const until = Date.now() + timeoutMs;
-  for (;;) {
-    await sleep(4000);
-    const { snapshot } = await call<{ snapshot: { status: string; error?: string } }>("GET", `/saved-snapshots/${name}`);
-    if (snapshot.status === "ready") return;
-    if (snapshot.status === "failed") throw new BoatError(`Saving the snapshot failed: ${snapshot.error ?? "no reason given"}.`, 502);
-    if (Date.now() > until) throw new BoatError("Saving the snapshot took too long.", 504);
-  }
-}

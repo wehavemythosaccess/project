@@ -106,10 +106,6 @@ export async function listSessions(): Promise<OrderSession[]> {
   return sortSessions(all ?? []);
 }
 
-const ACTIVE = new Set<SessionStatus>(["connecting", "queued", "running"]);
-/** A session whose run was still going when it was last seen. */
-export const isUnfinished = (s: Pick<OrderSession, "status">) => ACTIVE.has(s.status);
-
 export const sortSessions = (sessions: OrderSession[]) => [...sessions].sort((a, b) => b.createdAt - a.createdAt);
 
 /**

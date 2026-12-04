@@ -195,9 +195,6 @@
   }
 }
 
-/* Mode choice of a run ordered from another device (order page). */
-.ws-modes { display: flex; gap: 8px; margin: 12px 0; }
-
 /* Account page: company form, saved delivery addresses and the address form (6-column grid). */
 .ws-address {
   display: grid;

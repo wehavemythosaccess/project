@@ -1,6 +1,6 @@
 import "server-only";
 import { marginPct } from "./config";
-import { createOrderCheckout, MAX_CENTS, MIN_CENTS, promoPct } from "./creem";
+import { createOrderCheckout, MAX_CENTS, MIN_CENTS } from "./creem";
 import { createCart, findByMpns, mpnKey, searchableMpn, type CartItem } from "./mouser";
 import { isMouserOrderCode } from "./sourcer/pricing";
 import type { CheckoutRecord, OrderJson } from "./sourcer/server";
@@ -97,6 +97,3 @@ export async function checkoutFor(order: OrderJson, promoCode: string | undefine
 
 /** What the customer should have paid for an order, given its checkout and promo code, in cents. */
 export const expectedPaidCents = (order: OrderJson) => Math.round((order.charged_cents * (100 - (order.discount_pct || 0))) / 100);
-
-/** Percent off a code would give at checkout; used by the order page before paying. */
-export const promoPreview = (code: string) => promoPct(code);

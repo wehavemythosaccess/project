@@ -132,10 +132,6 @@
   font-size: 11px;
 }
 
-.top-note {
-  margin-left: auto;
-}
-
 /* Side menu */
 
 .side {
@@ -746,10 +742,6 @@
     width: auto;
   }
 
-  .top-note {
-    display: none;
-  }
-
   .top .btn {
     margin-left: auto;
   }
@@ -1007,20 +999,6 @@
   background: var(--bg);
   font-size: 13px;
   white-space: nowrap;
-}
-
-.mcp-tools {
-  margin-top: 14px;
-}
-
-.mcp-tools li {
-  justify-content: flex-start;
-  gap: 16px;
-}
-
-.mcp-tools code {
-  min-width: 96px;
-  font-size: 13px;
 }
 
 .mcp-note {
