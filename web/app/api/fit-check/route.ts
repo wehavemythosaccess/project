@@ -22,7 +22,7 @@ const CHECKS_PER_HOUR = 20;
 // Vercel functions take at most 4.5 MB per request body.
 const MAX_BYTES = 4_400_000;
 // The script's own budget; the rest of maxDuration is for starting and deleting the sandbox.
-const SCRIPT_SECONDS = 210;
+const SCRIPT_SECONDS = 130;
 // Tried in this order: the first one the Verda project has enabled answers.
 const MODELS = "deepseek-4-1-flash-1017,glm-5-4,kimi-k3-1-pro";
 

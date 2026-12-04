@@ -48,8 +48,8 @@ export async function createSandbox(opts: { from?: string; ttlSeconds: number; n
   return data.sandbox.id;
 }
 
-/** Waits until the sandbox takes commands. */
-export async function waitReady(id: string, timeoutMs = 90_000): Promise<void> {
+/** Waits until the sandbox takes commands: mostly a few seconds, now and then over a minute. */
+export async function waitReady(id: string, timeoutMs = 150_000): Promise<void> {
   const until = Date.now() + timeoutMs;
   for (;;) {
     const { sandbox } = await call<{ sandbox: { state: string } }>("GET", `/sandboxes/${id}`);

@@ -48,6 +48,10 @@ def find_board():
                 names = [n for n in z.namelist() if n.lower().endswith(".kicad_pcb") and not n.startswith("__MACOSX")]
                 if names:
                     z.extract(names[0], "board")
+                    # The project file holds the board's own design rules; the rule check needs it.
+                    pro = names[0][:-len(".kicad_pcb")] + ".kicad_pro"
+                    if pro in z.namelist():
+                        z.extract(pro, "board")
                     return os.path.join("board", names[0])
         except zipfile.BadZipFile:
             os.replace("board.zip", "board.kicad_pcb")   # a bare board sent under the zip name
@@ -140,12 +144,19 @@ def read_part(path, refs):
 
 
 def run_drc(path, out):
-    """KiCad's design rule check of the board as uploaded: the baseline the swap starts from."""
+    """KiCad's design rule check of the board as uploaded: the baseline the swap starts from.
+    Only with the project file beside the board: without it KiCad checks against its default rules,
+    and what it then reports says nothing about this board."""
+    if not os.path.exists(path[:-len(".kicad_pcb")] + ".kicad_pro"):
+        return
     try:
         subprocess.run(["kicad-cli", "pcb", "drc", "--format", "json", "--severity-error", "-o", "drc.json", path],
                        capture_output=True, timeout=110)
         report = json.load(open("drc.json"))
-        out["drc"] = {"violations": len(report.get("violations") or []), "unconnected": len(report.get("unconnected_items") or [])}
+        # The sandbox has no footprint libraries, so "footprint differs from the library" findings say nothing about the board.
+        real = [v for v in report.get("violations") or [] if not str(v.get("type", "")).startswith("lib_footprint")]
+        out["drc"] = {"violations": len(real), "unconnected": len(report.get("unconnected_items") or [])}
+        log("drc types:", sorted({str(v.get("type")) for v in real}))
     except Exception as e:
         log("drc:", repr(e))
 
@@ -153,9 +164,16 @@ def run_drc(path, out):
 # ---------- the datasheets ----------
 
 def fetch(url, limit=30_000_000):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/pdf,text/html;q=0.9,*/*;q=0.8"})
-    with urllib.request.urlopen(req, timeout=25) as r:
-        return r.read(limit), r.geturl()
+    # Some makers' sites refuse a request now and then; a second try a moment later mostly passes.
+    for attempt in (0, 1):
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9"})
+        try:
+            with urllib.request.urlopen(req, timeout=25) as r:
+                return r.read(limit), r.geturl()
+        except urllib.error.HTTPError as e:
+            if attempt or e.code not in (403, 429, 503):
+                raise
+            time.sleep(1.5)
 
 
 def pdf_pages(data):
@@ -260,13 +278,15 @@ def ask_model(prompt):
         raise RuntimeError("no model key")
     last = None
     for model in models:
+        if last is not None and time.time() - T0 > 70:   # the server waits 130 s for this script
+            break
         body = json.dumps({"model": model, "stream": True, "max_tokens": 7000, "temperature": 0,
                            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}).encode()
         req = urllib.request.Request(base + "/v1/chat/completions", data=body, headers={
             "Authorization": "Bearer " + key, "Content-Type": "application/json", "Accept": "text/event-stream"})
         try:
             content = []
-            with urllib.request.urlopen(req, timeout=170) as r:
+            with urllib.request.urlopen(req, timeout=max(15, 118 - (time.time() - T0))) as r:
                 for raw in r:
                     line = raw.decode("utf-8", "replace").strip()
                     if not line.startswith("data:") or line.endswith("[DONE]"):
@@ -317,7 +337,7 @@ def main():
     sources = {k: v[1] for k, v in sheets.items() if v[1]}
     base["sources"] = sources
     if not sheets["replacement"][0]:
-        drc.join(5)
+        drc.join(25)
         unknown("No datasheet could be read for %s, so its pins cannot be compared." % replacement.get("mpn", "the replacement"),
                 drc=extra.get("drc"), **base)
 
@@ -345,10 +365,10 @@ def main():
     try:
         answer, model = ask_model(prompt)
     except Exception as e:
-        drc.join(5)
+        drc.join(25)
         unknown("The board and the datasheets were read, but the comparison did not finish (%s)." % str(e)[:80],
                 drc=extra.get("drc"), **base)
-    drc.join(max(1, 185 - (time.time() - T0)))
+    drc.join(max(1, 120 - (time.time() - T0)))
 
     verdict = answer.get("verdict") if answer.get("verdict") in ("fits", "differs", "unknown") else "unknown"
     pins = []
