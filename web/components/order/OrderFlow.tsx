@@ -466,30 +466,43 @@ export default function OrderFlow() {
 
   if (remoteRun && phase === "idle") {
     return (
-      <div className="demo">
+      <div className="demo remote-run">
         <section className="card">
-          <div className="card-body">
-            <h2>Run {remoteRun}</h2>
+          <div className="remote-run-head">
+            <span className="label dim">Sourcing run</span>
+            <code className="remote-run-id">{remoteRun}</code>
+          </div>
+          <div className="remote-run-body">
             <p className="dim">
-              Its board is not stored in this browser: it was started on another device or by an agent. You can still
-              order what the run priced. The server prices the order; lines without a price are left out and listed on
-              the order page.
+              This run was started on another device or by an agent, so its board is not in this browser. You can
+              still order what it priced: the server prices the order, and lines without a price are left out and
+              listed on the order page.
             </p>
-            <p className="ws-modes">
-              {MODES.map((m) => (
-                <button key={m} className={m === mode ? "btn" : "btn-s"} aria-pressed={m === mode} onClick={() => dispatch({ type: "mode", mode: m })}>
-                  {m[0].toUpperCase() + m.slice(1)}
-                </button>
-              ))}
-            </p>
+            <div className="remote-run-field">
+              <span className="label dim">Price by</span>
+              <div className="seg" role="radiogroup" aria-label="Price by">
+                {MODES.map((m) => (
+                  <button
+                    key={m}
+                    role="radio"
+                    aria-checked={m === mode}
+                    aria-selected={m === mode}
+                    disabled={state.busy}
+                    onClick={() => dispatch({ type: "mode", mode: m })}
+                  >
+                    {m[0].toUpperCase() + m.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {state.error && <p className="remote-run-error">{state.error}</p>}
+          </div>
+          <div className="remote-run-foot">
             <PromoField value={promo} onChange={setPromo} disabled={state.busy} />
-            {state.error && <p className="dim">{state.error}</p>}
-            <p>
-              <button className="btn" disabled={state.busy} onClick={() => placeOrder(false, remoteRun)}>
-                Order this run
-              </button>{" "}
+            <div className="remote-run-actions">
               <button
                 className="btn-s"
+                disabled={state.busy}
                 onClick={() => {
                   setRemoteRun(null);
                   setRunParam(null);
@@ -497,7 +510,10 @@ export default function OrderFlow() {
               >
                 Upload a board instead
               </button>
-            </p>
+              <button className="btn" disabled={state.busy} aria-busy={state.busy} onClick={() => placeOrder(false, remoteRun)}>
+                {state.busy ? "Placing order…" : "Order this run"}
+              </button>
+            </div>
           </div>
         </section>
       </div>
