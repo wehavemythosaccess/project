@@ -28,6 +28,7 @@ import { useAccountSync } from "../useAccountSync";
 import { initialState, orderReducer, type Board, type FeedEvent } from "./orderReducer";
 import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, runLabel, useClock, type Timing } from "./RunStrip";
 import { ModeTabs, outlineOf, PartsTable, summarize, Viewer, type RowDetail } from "./shared";
+import KicadWindow from "../kicad/KicadWindow";
 
 // The real order flow (/dashboard/order): upload a board, watch its sourcing run, order it.
 // Prices come from the run only; a line without one is shown as needing a quote and stays off
@@ -64,6 +65,7 @@ export default function OrderFlow() {
   const feedId = useRef(0);
   const country = useRef<Promise<string> | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [kicadOpen, setKicadOpen] = useState(false);
 
   /** The delivery country of new runs: the account's, else the default. Asked once. */
   const destination = () =>
@@ -543,6 +545,10 @@ export default function OrderFlow() {
               <button className="btn" onClick={() => fileRef.current?.click()}>
                 Upload file
               </button>
+              <button className="btn ghost" onClick={() => setKicadOpen(true)}>
+                Connect KiCad
+              </button>
+              {kicadOpen && <KicadWindow onClose={() => setKicadOpen(false)} onUse={loadFile} />}
               <input
                 ref={fileRef}
                 type="file"

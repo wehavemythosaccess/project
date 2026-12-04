@@ -1,0 +1,516 @@
+/* KiCad window (components/kicad/KicadWindow.tsx) and schematic drawing (SchematicView.tsx) */
+
+.kc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(20, 22, 27, 0.45);
+}
+
+.kc-window {
+  display: flex;
+  flex-direction: column;
+  width: min(1400px, 100%);
+  height: min(900px, 100%);
+  overflow: hidden;
+  background: var(--surface, #fff);
+  color: var(--ink, #14161b);
+  border-radius: 10px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  font-size: 13px;
+}
+
+.kc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line, #e4e7ec);
+}
+
+.kc-title,
+.kc-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kc-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kc-live {
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: #eceef2;
+  color: var(--muted, #5d6470);
+  font-size: 12px;
+}
+
+.kc-live.on {
+  background: #e6f4ec;
+  color: var(--good, #1a7f4b);
+}
+
+.kc-live.on::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+}
+
+.kc-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  color: var(--muted, #5d6470);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.kc-close:hover {
+  background: #eceef2;
+}
+
+.kc-error {
+  margin: 0;
+  padding: 8px 14px;
+  background: #fbeceb;
+  color: var(--bad, #c0362c);
+}
+
+.kc-dim {
+  color: var(--muted, #5d6470);
+}
+
+.kc-small {
+  font-size: 12px;
+}
+
+.kc-connect {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex: 1;
+  padding: 32px;
+  text-align: center;
+}
+
+.kc-connect p {
+  max-width: 560px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.kc-big {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.kc-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.kc-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.kc-trail {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line, #e4e7ec);
+}
+
+.kc-crumb {
+  color: var(--accent, #0162ff);
+}
+
+.kc-crumb:hover {
+  text-decoration: underline;
+}
+
+.kc-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 290px;
+  padding: 14px;
+  overflow-y: auto;
+  border-left: 1px solid var(--line, #e4e7ec);
+  background: var(--bg, #f6f7f9);
+}
+
+.kc-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.kc-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #e4e7ec;
+}
+
+.kc-bar span {
+  display: block;
+  height: 100%;
+  background: var(--good, #1a7f4b);
+  transition: width 0.3s;
+}
+
+.kc-check,
+.kc-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.kc-check {
+  background: var(--good, #1a7f4b);
+  color: #fff;
+}
+
+.kc-open {
+  border: 1.5px solid #c3c8d0;
+}
+
+.kc-ok {
+  color: var(--good, #1a7f4b);
+  font-weight: 600;
+}
+
+.kc-label {
+  margin: 0 0 6px;
+  color: var(--muted, #5d6470);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.kc-detail {
+  padding: 10px;
+  border: 1px solid var(--line, #e4e7ec);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+}
+
+.kc-detail dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  margin: 8px 0 0;
+}
+
+.kc-detail dt {
+  color: var(--muted, #5d6470);
+}
+
+.kc-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.kc-sheets {
+  display: flex;
+  flex-direction: column;
+}
+
+.kc-sheet {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.kc-sheet:hover {
+  background: #e9ecf0;
+}
+
+.kc-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kc-list-head .kc-label {
+  margin: 0;
+}
+
+.kc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kc-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.kc-list button:hover,
+.kc-list button.on {
+  background: #e9ecf0;
+}
+
+.kc-ref {
+  flex: none;
+  width: 52px;
+  font-weight: 600;
+}
+
+.kc-val {
+  overflow: hidden;
+  color: var(--muted, #5d6470);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Schematic drawing, in millimetres */
+
+.sv-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #f0f1f3;
+}
+
+.sv {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  font-family: "Helvetica Neue", Arial, sans-serif;
+}
+
+.sv:active {
+  cursor: grabbing;
+}
+
+.sv path,
+.sv rect,
+.sv circle {
+  vector-effect: non-scaling-stroke;
+}
+
+.sv-page {
+  fill: #fff;
+  stroke: none;
+}
+
+.sv-frame {
+  fill: none;
+  stroke: #840000;
+  stroke-width: 0.6px;
+}
+
+.sv-wire {
+  fill: none;
+  stroke: #008400;
+  stroke-width: 1.2px;
+  stroke-linecap: round;
+}
+
+.sv-bus {
+  fill: none;
+  stroke: #000084;
+  stroke-width: 2.4px;
+}
+
+.sv-line {
+  fill: none;
+  stroke: #000084;
+  stroke-width: 0.8px;
+  stroke-dasharray: 4 3;
+}
+
+.sv-junction {
+  fill: #008400;
+}
+
+.sv-nc {
+  stroke: #000084;
+  stroke-width: 1px;
+}
+
+.sv-body {
+  stroke: #840000;
+  stroke-width: 1px;
+  stroke-linejoin: round;
+}
+
+.sv-body.fill-none {
+  fill: none;
+}
+
+.sv-body.fill-outline {
+  fill: #840000;
+}
+
+.sv-body.fill-background {
+  fill: #ffffc2;
+}
+
+.sv-pin {
+  fill: none;
+  stroke: #840000;
+  stroke-width: 1px;
+}
+
+.sv text {
+  stroke: none;
+  white-space: pre;
+}
+
+.sv-symtext,
+.sv-pinnum {
+  fill: #840000;
+}
+
+.sv-pinname {
+  fill: #008484;
+}
+
+.sv-field {
+  fill: #006464;
+}
+
+.sv-label text {
+  fill: #000;
+}
+
+.sv-label.global_label text {
+  fill: #840000;
+}
+
+.sv-label.hierarchical_label text {
+  fill: #846000;
+}
+
+.sv-label circle {
+  fill: none;
+  stroke: #846000;
+  stroke-width: 0.8px;
+}
+
+.sv-sheet {
+  cursor: pointer;
+}
+
+.sv-sheet rect {
+  fill: #fffbea;
+  stroke: #840084;
+  stroke-width: 1.4px;
+}
+
+.sv-sheet:hover rect {
+  fill: #fff3c4;
+}
+
+.sv-sheetname {
+  fill: #006464;
+  font-weight: 600;
+}
+
+.sv-sheetfile {
+  fill: #846000;
+}
+
+.sv-sheetpin {
+  fill: #846000;
+}
+
+.sv-symbol.part {
+  cursor: pointer;
+}
+
+.sv-symbol.part:hover .sv-body {
+  stroke: #0162ff;
+}
+
+.sv-select {
+  fill: rgba(1, 98, 255, 0.08);
+  stroke: #0162ff;
+  stroke-width: 1.2px;
+  stroke-dasharray: 4 2;
+}
+
+.sv-check circle {
+  fill: #1a7f4b;
+  stroke: #fff;
+  stroke-width: 1.2px;
+}
+
+.sv-check path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sv-zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 6px;
+}
+
+@media (max-width: 900px) {
+  .kc-backdrop {
+    padding: 0;
+  }
+
+  .kc-window {
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .kc-body {
+    flex-direction: column;
+  }
+
+  .kc-side {
+    width: auto;
+    max-height: 40%;
+    border-top: 1px solid var(--line, #e4e7ec);
+    border-left: none;
+  }
+}
