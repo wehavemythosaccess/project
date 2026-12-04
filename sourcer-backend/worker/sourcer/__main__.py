@@ -106,6 +106,31 @@ def _demo(args) -> int:
     return 0
 
 
+def _resolve(args) -> int:
+    """Offline check of the resolve step: the lines as the pipeline would get them, as JSON on stdout."""
+    import json
+    from . import resolve
+    from .bom import BomError, guess_kind, read_bom
+    lines = []
+    if args.bom:
+        try:
+            lines = read_bom(args.bom)
+        except (BomError, OSError, ValueError) as e:
+            _die(f"cannot read the BOM: {e}")
+    for text in args.line:
+        mpn, _, desc = text.partition("|")
+        lines.append({"line_id": len(lines) + 1, "mpn": mpn.strip(), "description": desc.strip() or None,
+                      "qty_per_board": 1, "kind": guess_kind(mpn, desc.strip() or None)})
+    if not lines:
+        _die("give --bom or --line")
+    res, summary = resolve.resolve(lines, args.timeout)
+    log.info("resolve: %s", summary)
+    for x in resolve.apply(lines, res):
+        print(json.dumps({k: x.get(k) for k in ("line_id", "mpn", "description", "kind", "route", "resolve")},
+                         ensure_ascii=False))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sourcer")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -116,6 +141,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--run-id", help="default: demo-<file name>")
     d.add_argument("--replace", action="store_true", help="delete an existing run of that id first")
     d.add_argument("--dry-run", action="store_true", help="read the file and print what would be written")
+    r = sub.add_parser("resolve", help="resolve BOM lines with the model and print the result (no search, no database)")
+    r.add_argument("--bom", help="BOM file (.csv with header, or .json list of objects)")
+    r.add_argument("--line", action="append", default=[],
+                   help="one line as 'part number' or 'part number|description' (repeatable)")
+    r.add_argument("--timeout", type=float, default=float(os.environ.get("SOURCER_RESOLVE_TIMEOUT_S") or 20),
+                   help="seconds (default SOURCER_RESOLVE_TIMEOUT_S or 20)")
     p = sub.add_parser("run", help="run one BOM in the foreground")
     p.add_argument("--bom", required=True, help="BOM file (.csv with header, or .json list of objects)")
     p.add_argument("--run-id", help="default: run-<UTC timestamp>")
@@ -129,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
         return _risk()
     if args.command == "demo":
         return _demo(args)
+    if args.command == "resolve":
+        return _resolve(args)
 
     lines = None
     if args.command == "run":

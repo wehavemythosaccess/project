@@ -61,6 +61,10 @@ for `keenable.py`; delete it when `keenable.py` exists.
 | `SOURCER_MAX_SHARDS` | upper bound of shards per run (0: one shard per key) | `0` |
 | `SOURCER_CACHE_TTL_S` | a line sourced at most this long ago is replayed from the line cache (0: cache off) | `86400` |
 | `SOURCER_CACHE_REPLAY_GAP_S` | seconds between two replayed lines; the pauses of one run add up to at most 20 s | `0.25` |
+| `SOURCER_RESOLVE` | `0`: no resolve step, lines are searched as uploaded (see "Resolve step") | on |
+| `SOURCER_RESOLVE_TIMEOUT_S` | the resolve step waits at most this long for the model, then the lines it has no answer for are searched as uploaded | `20` |
+| `SOURCER_RESOLVE_REASONING_EFFORT` | `reasoning_effort` sent with the resolve call | the model's default |
+| `VERDA_INFERENCE_API_KEY`, `VERDA_INFERENCE_MODEL`, `VERDA_INFERENCE_BASE_URL` | Verda inference for the resolve step, the same variables as the risk worker ("Dashboard"); without the key there is no resolve step | – |
 
 A key is never logged, stored or sent to SpacetimeDB. Keys are referred to by label
 `k0`, `k1`, … in load order.
@@ -74,10 +78,11 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | Stage | Template | Reads | Web | Ingested into |
 |---|---|---|---|---|
 | `S0` | `s0_seed.sql` | `{{anchor}}` (any existing result set, for the one-row cross join) + `{{param:values}}` | no | `bom_line` |
-| `S1A` | `s1a_prelim_pages.sql` | `{{seed}}` | search | – |
+| `XR` | no Keenable query: the resolve step (Verda), one record per shard, cost 0 | the BOM lines | no | – (resolution in the query notes, see "Resolve step") |
+| `S1A` | `s1a_prelim_pages.sql` | `{{seed}}`, `{{terms}}` (inline table: `line_id`, `term`, `excl`; the BOM string of each line plus the resolved spellings, and the excluded variants) | search | – |
 | `S1` | `s1_prelim.sql` | `{{s1a}}` | no | `prelim` |
 | `S2` | `s2_candidates.sql` | `{{seed}}`, `{{prelim}}` | no | – |
-| `XG` | inline subquery (no query of its own) | `{{seed}}` | no | – (`{{generic}}`: `line_id`, `spec` = part number cell plus description, `qty_per_board`, for the generic lines of the batch) |
+| `XG` | inline subquery (no query of its own) | `{{seed}}` | no | – (`{{generic}}`: `line_id`, `spec` = the resolved canonical spec, else part number cell plus description, `qty_per_board`, `ctype` = resolved component type or `''`, for the generic lines of the batch) |
 | `S1G` | `s1g_generic_raw.sql` | `{{generic}}` | search + fetch + LLM | – |
 | `S2G` | `s2g_generic_candidates.sql` | `{{generic}}`, `{{generic_raw}}`, `{{param:max_generic}}` | no | – |
 | `XC` | inline subquery (explicit casts, no query of its own) | S2 and S2G output | no | – (the phase-2 batch's candidates when it has both kinds of lines) |
@@ -102,6 +107,16 @@ change on every run, so the worker passes the ids returned by earlier responses.
 the `query` table (stage name as above) but their rows are not ingested.
 
 Generic lines (`kind` = `generic`) go per batch through `XG`, `S1G` and `S2G` instead of `S1A`, `S1`, `S2` (a batch with only generic lines runs none of those three; a batch without generic lines runs none of the three generic queries and no merge). Identification batches (`SOURCER_IDENT_BATCH_LINES`) hold one kind of line each; a phase-2 batch reads the union of its identification batches' seeds, prelims and candidates as inline subqueries (`XC` when both kinds are in it). From there a generic line is like any other: its candidates (role `generic_match`, `mpn` = the spec, `search_mpn` = a chosen part number, up to `SOURCER_MAX_GENERIC` per line) are priced by `S3R`/`S3` (an offer is kept only when its offered part number matches the `search_mpn` of its own candidate, so several `search_mpn` under one `line_id` do not mix), `S4` keeps one verdict row per generic line (the best part number's: OK, PRICE_CRAZY, NO_PRICE, UNAVAILABLE, NO_DATA in that order, then the lowest extended price; its `mpn` is that part number) and the offers of all chosen part numbers stay under the line. Generic lines are sourced on LCSC only: `S1G` keeps lcsc.com search pages and the szlcsc search page, `S3R` searches a `generic_match` candidate with two LCSC phrasings, keeps only lcsc.com pages and leaves it out of the DigiKey branch (a batch whose candidates are all generic matches runs `S3RA`, the search branch alone), and `S3BR` does not run for them. `S8R`/`S8` re-read the picks as usual. The alternatives branch (`S5S` ... `S6V`) skips generic lines (it selects role `original` and joins the prelim, which a generic line does not have). After `S2G` a pure-SQL query (stage `S1`, batch `8000000 + identification batch`) ingests one `prelim` row per generic line from its best `S2G` candidate: `orderable_mpn` = the chosen part number, `manufacturer`, `package`, `function` (the product description, else the spec), `lifecycle` null.
+
+### Resolve step (`resolve.py`, query stage `XR`)
+
+Before the shards start (`pipeline.run`), the lines of the shards (not the cached ones) are sent to Verda inference in one JSON-mode chat completion per 40 lines, all chunks at once, `temperature` 0, at most `SOURCER_RESOLVE_TIMEOUT_S` (20 s) in all. Input per line: the part number cell and the description. The answer per line is checked in Python and kept only when the model says `confidence: high`:
+
+- `kind` `mpn`: `terms`, the part number as distributors list it plus other spellings (at most 2, each sharing a run of 5 characters with a digit with the BOM string; one that is part of the BOM string would only widen the page filter and is dropped), and `exclude`, near variants that must not be matched (at most 4, as dotless upper-case keys; one that is part of the BOM string or a term, or only a packaging form of it, a `T` inserted or `R`/`T` swapped at the end, is dropped). `S1A` searches every term with the 4 phrases (the key of each row is the key of its term, so a page is kept when it names any of them) and drops pages whose url or title contains an excluded key; `S1` drops pages whose extracted part number is an excluded key.
+- `kind` `generic`: a canonical spec built from the type, the value in base units, the package and dielectric, voltage, tolerance and power, in the form the `S1G` regexes read: `4.3kohm 0603 resistor`, `180mohm 0805 resistor`, `100pF 0603 capacitor`, `100nF 0402 X7R 16V capacitor`, `red 0603 LED`. It replaces the part number cell plus description in `{{generic}}`, and `ctype` (the type) replaces S1G's guess of the kind, which defaults to resistor.
+- The line is routed by the resolved kind (`mpn` lines through `S1A`/`S1`/`S2`, `generic` lines through `XG`/`S1G`/`S2G`). `bom_line.mpn` and `bom_line.kind` stay as uploaded, as does everything in the run document, so the line cache key (`kind|mpn|need|destination`) is the same as before and a cached line is replayed without a model call.
+
+Each shard gets one `query` row with stage `XR`, batch 0, cost 0, `n_queries` 0 (no Keenable query; the web app does not show `X` stages as steps). Its notes are `sourcer resolve: <summary>` (model, lines resolved, time, the reason when it fell back) and one `sourcer resolve: {"line_id":…,"bom":…,"kind":…,"terms"|"spec":…}` per resolved line. A resumed run takes the resolution from these notes instead of asking again, so its queries keep their SQL and are reused. Without `VERDA_INFERENCE_API_KEY`, with `SOURCER_RESOLVE=0`, on a Verda error, a timeout or unparseable output, the lines concerned are searched exactly as uploaded; the step never fails a run.
 
 Rules every template follows (proven on the live service):
 
@@ -245,7 +260,7 @@ def run(run_id: str, lines: list[dict], pool: KeyPool, stdb: Stdb, cfg: Config) 
 def serve(pool, stdb, cfg) -> None    # polls for queued runs, claims one, runs it
 ```
 
-CLI: `python -m sourcer serve` and `python -m sourcer run --bom file.csv|json [--run-id X]`.
+CLI: `python -m sourcer serve` and `python -m sourcer run --bom file.csv|json [--run-id X]`. `python -m sourcer resolve --bom file | --line 'part|description' ...` runs only the resolve step and prints each line with its `route` and `resolve` (no search, no database).
 
 ## Module: reducers and tables
 

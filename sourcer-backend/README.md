@@ -120,7 +120,8 @@ One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `
 | Stage | Reads | Web | Ingested into |
 |---|---|---|---|
 | `S0` | `{{anchor}}` + BOM values | no | `bom_line` |
-| `S1A` | `{{seed}}` | search | none |
+| `XR` | BOM lines, Verda (no Keenable query, cost 0) | no | none (resolution in the query notes) |
+| `S1A` | `{{seed}}`, `{{terms}}` | search | none |
 | `S1` | `{{s1a}}` | no | `prelim` |
 | `S2` | `{{seed}}`, `{{prelim}}` | no | none |
 | `S1G` | `{{generic}}` (inline subquery `XG` over the seed: part number cell plus description) | search + fetch + LLM | none |
@@ -141,6 +142,8 @@ One line per stage, from `CONTRACT.md`. Each stage is one SQL template; `S1A`, `
 | `S8R` | `{{picks}}` (offers behind each line's best answers) | fetch | none |
 | `S8` | `{{picks}}`, `{{refresh_raw}}` | no | `offer_check` |
 | `T0` | `{{anchor}}` | no | none (transit table, once per shard) |
+
+Before any search, one model call per run (Verda, at most 20 s) resolves the lines: whether a line is a part number or a generic value, the part number as distributors list it plus near variants that must not be matched (`S1A` searches both, drops the variants), and for a generic line a canonical spec such as `4.3kohm 0603 resistor` for `4k3 0603` (handed to `S1G` with the component type). The BOM's part number and kind stay the line's identity; the resolution is in the notes of a zero-cost `XR` query per shard. Without `VERDA_INFERENCE_API_KEY`, or when the call fails or times out, lines are searched as uploaded. Details: `CONTRACT.md`, "Resolve step".
 
 Generic lines (`kind` generic: a value and a package such as "100nF 0402 X7R 16V", no part number) skip `S1A`, `S1`, `S2` and the alternatives branch. Per batch they go through `XG`, `S1G`, `S2G`, which choose up to `SOURCER_MAX_GENERIC` (default 3) part numbers per line; a batch with both kinds of lines merges the two candidate sets in an inline subquery (`XC`). Each generic line then gets a `prelim` row (stage `S1`) from its best chosen part number, so it shows as identified. Generic lines are sourced on LCSC only: `S1G` reads lcsc.com pages and the szlcsc search, the chosen part numbers are priced from lcsc.com pages alone (`S3R` with two LCSC searches per part number and no DigiKey lookup; `S3RA` when the batch has nothing but generic lines) and they get no broker stage. The line's offers are those of all its part numbers; its verdict is the best part number's. A batch without generic lines runs none of these; a batch with only generic lines runs no `S1A`, `S1`, `S2`.
 

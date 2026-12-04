@@ -1,16 +1,22 @@
 -- S1a: preliminary identity / lifecycle / availability, one extracted row per relevant page.
--- Reads the BOM seed {{seed}}. Fan-out: one row per (line, phrase), 4 phrases, one WEB_SEARCH expression per row
+-- Reads the BOM seed {{seed}} and the search terms {{terms}} (line_id, term, excl; built by the worker, see
+-- pipeline.terms_sql): the BOM string of every line, plus the spellings the resolve step found (the part number as
+-- distributors list it), and the line's excluded near variants (dotless keys joined by '|', '' for none).
+-- Fan-out: one row per (line, term, phrase), 4 phrases, one WEB_SEARCH expression per row
 -- (the 'eol' and 'package' phrases were dropped for speed: lifecycle and datasheet pages carry the same data)
 -- (lateral search returns at most 10 pages per input row).
 -- key = normalised MPN (dots kept); p_01's vendor-prefix regex is kept but falls back to the full
 -- normalised MPN when the MPN has no 4-digit run (p_01 returned '' there, which matches every page).
 -- Prefilter: normalised url+title contains key (dots kept) OR dotless url+title contains dotless key
--- (DigiKey/Mouser URLs turn '.' into '-').
+-- (DigiKey/Mouser URLs turn '.' into '-'); the key is that of the term the page was found for, so a page is kept
+-- when it names the BOM string or one of the resolved spellings. A page whose dotless url+title contains an
+-- excluded variant is dropped. excl is carried so that S1 drops pages whose extracted part number is excluded.
 SELECT
   line_id,
   bom_mpn,
   key,
   phrase,
+  excl,
   url,
   title,
   SEM_EXTRACT(
@@ -36,18 +42,21 @@ FROM (
     bom_mpn,
     key,
     phrase,
+    excl,
     UNNEST(WEB_SEARCH(q), recursive := true)
   FROM (
     SELECT
       s.line_id,
       s.mpn AS bom_mpn,
       coalesce(
-        nullif(regexp_extract(regexp_replace(upper(s.mpn), '[^A-Z0-9.]', '', 'g'), '[A-Z]*[0-9]{4,}.*', 0), ''),
-        regexp_replace(upper(s.mpn), '[^A-Z0-9.]', '', 'g')
+        nullif(regexp_extract(regexp_replace(upper(t.term), '[^A-Z0-9.]', '', 'g'), '[A-Z]*[0-9]{4,}.*', 0), ''),
+        regexp_replace(upper(t.term), '[^A-Z0-9.]', '', 'g')
       ) AS key,
+      CAST(t.excl AS VARCHAR) AS excl,
       v.phrase,
-      s.mpn || v.suffix AS q
+      t.term || v.suffix AS q
     FROM {{seed}} AS s
+    JOIN {{terms}} AS t ON t.line_id = s.line_id
     CROSS JOIN (VALUES
       ('datasheet', ' datasheet'),
       ('lifecycle', ' product status lifecycle'),
@@ -56,6 +65,8 @@ FROM (
     ) AS v(phrase, suffix)
   )
 )
-WHERE contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9.]', '', 'g'), key)
-   OR contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), replace(key, '.', ''))
+WHERE (contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9.]', '', 'g'), key)
+   OR contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), replace(key, '.', '')))
+  AND NOT (excl <> '' AND list_bool_or(list_transform(string_split(excl, '|'),
+        e -> contains(regexp_replace(upper(url || ' ' || coalesce(title, '')), '[^A-Z0-9]', '', 'g'), e))))
 ORDER BY line_id, url
