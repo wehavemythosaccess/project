@@ -58,6 +58,25 @@ export function ensureSchema(): Promise<void> {
         country text not null default '',
         updated_at timestamptz not null default now()
       )`;
+    // Saved delivery addresses. The default one is mirrored into profiles (lib/account.ts syncDefault),
+    // so orders and the sourcing backend keep reading a single address from there.
+    await sql`
+      create table if not exists addresses (
+        id uuid primary key default gen_random_uuid(),
+        user_id text not null,
+        label text not null default '',
+        contact text not null default '',
+        phone text not null default '',
+        address1 text not null default '',
+        address2 text not null default '',
+        postal_code text not null default '',
+        city text not null default '',
+        country text not null default '',
+        is_default boolean not null default false,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now()
+      )`;
+    await sql`create index if not exists addresses_user on addresses (user_id, created_at)`;
     // The monitoring plan, as Creem's webhooks report it.
     await sql`
       create table if not exists subscriptions (

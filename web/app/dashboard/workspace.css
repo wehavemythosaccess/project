@@ -197,3 +197,111 @@
 
 /* Mode choice of a run ordered from another device (order page). */
 .ws-modes { display: flex; gap: 8px; margin: 12px 0; }
+
+/* Account page: company form, saved delivery addresses and the address form (6-column grid). */
+.ws-address {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px 16px;
+  max-width: 720px;
+}
+
+.ws-address-title {
+  grid-column: 1 / -1;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ws-address label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.ws-address .ws-label {
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 500;
+}
+
+.ws-address .ws-label i {
+  color: var(--bad);
+  font-style: normal;
+}
+
+.ws-address input,
+.ws-address select {
+  width: 100%;
+}
+
+.ws-address label.invalid input,
+.ws-address label.invalid select {
+  border-color: var(--bad);
+}
+
+.ws-form .ws-field-error,
+.ws-form label span.ws-field-error {
+  color: var(--bad);
+}
+
+.ws-warn,
+.ws-form label span.ws-warn {
+  margin: 0;
+  color: var(--warn);
+}
+
+.ws-addr-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-addr {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.ws-addr.default {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.ws-addr.editing {
+  grid-column: 1 / -1;
+  background: var(--bg);
+}
+
+.ws-addr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ws-addr address {
+  font-style: normal;
+  line-height: 1.5;
+}
+
+.ws-addr .ws-actions {
+  margin-top: auto;
+}
+
+@media (max-width: 640px) {
+  .ws-address label {
+    grid-column: 1 / -1 !important;
+  }
+}
