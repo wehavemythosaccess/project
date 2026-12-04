@@ -65,6 +65,8 @@ export default function OrderFlow() {
   // Lines whose replacement suggestions are all shown. Kept here because a row remounts on progress.
   const [altsOpen, setAltsOpen] = useState<Record<string, boolean>>({});
   const [detailOf, setDetailOf] = useState<string | null>(null);
+  // The packed KiCad board of the upload, kept for the fit check of a replacement. Null without one.
+  const [kicad, setKicad] = useState<Uint8Array | null>(null);
   const [promo, setPromo] = useState("");
   // Which order button is working, and how far it got on the way to the Creem checkout.
   const [checkout, setCheckout] = useState<{ from: "found" | "all" | "remote"; step: CheckoutStep } | null>(null);
@@ -197,6 +199,7 @@ export default function OrderFlow() {
       sessionRef.current = "";
       setRunParam(null);
       blobRef.current = null;
+      setKicad(null);
       dispatch({ type: "art", model: "" });
       dispatch({ type: "board", board: boardOf(parts, label), phase: "loaded", sessionId: "", at: Date.now() });
     },
@@ -208,6 +211,7 @@ export default function OrderFlow() {
     const upload = await readUpload(file);
     const art = upload.art;
     const token = ++boardToken.current;
+    setKicad(upload.board ?? null);
     dispatch({ type: "art", art, model: upload.board ? "exporting" : "" });
     if (upload.board) {
       // KiCad export on Verda, about 10-30 s. The parts start as boxes and switch to their models.
@@ -247,6 +251,7 @@ export default function OrderFlow() {
         parts = (await showUpload(blob)).placements;
       } else {
         ++boardToken.current;
+        setKicad(null);
         dispatch({ type: "art", model: "" });
       }
       blobRef.current = blob;
@@ -353,6 +358,7 @@ export default function OrderFlow() {
     sessionRef.current = "";
     setRunParam(null);
     blobRef.current = null;
+    setKicad(null);
     dispatch({ type: "art", model: "" });
     dispatch({ type: "reset" });
   };
@@ -494,6 +500,14 @@ export default function OrderFlow() {
           onToggle={() => setAltsOpen((prev) => ({ ...prev, [line.id]: !prev[line.id] }))}
           onEnter={() => setHover(line.id)}
           onLeave={() => setHover(null)}
+          board={kicad}
+          refs={line.refs}
+          original={{
+            mpn: lp?.orderableMpn ?? line.val,
+            manufacturer: lp?.manufacturer,
+            package: lp?.package,
+            urls: [lp?.datasheetUrl, lp?.productUrl].filter((u): u is string => Boolean(u)),
+          }}
         />
       ),
     };

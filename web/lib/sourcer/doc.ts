@@ -44,6 +44,7 @@ export interface RunAlternative {
   package?: string | null;
   differences?: string | null;
   compatibility?: string | null;
+  urls?: string[] | null;
   offers?: RunOffer[] | null;
 }
 
@@ -75,6 +76,11 @@ export const docLineFor = (doc: RunDoc, line: BomLine) =>
 
 const STATUSES = new Set<RunProgress["status"]>(["queued", "running", "complete", "partial", "failed", "cancelled"]);
 const text = (v: string | null | undefined) => (v && v.trim() ? v.trim() : undefined);
+/** A list without its empty entries; undefined when nothing is left. */
+const texts = (v: (string | null)[] | null | undefined) => {
+  const kept = (v ?? []).map(text).filter((t): t is string => Boolean(t));
+  return kept.length ? kept : undefined;
+};
 
 /** Where one document line stands, given the run status. Missing line: not yet in the run. */
 export function lineProgress(
@@ -122,6 +128,7 @@ export function lineProgress(
           package: text(a.package),
           differences: text(a.differences),
           compatibility: text(a.compatibility),
+          urls: texts(a.urls),
           offer: altOffer(a, found.need_qty, today, rates),
         }))
       : undefined,
