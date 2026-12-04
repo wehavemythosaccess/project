@@ -20,6 +20,7 @@ import { countryName } from "@/lib/countries";
 import { cents, dateIn, dateTime, eur } from "@/lib/format";
 import { usePageRestore } from "@/lib/usePageRestore";
 import type { OrderEventJson, OrderJson } from "@/lib/sourcer/server";
+import { ORDERING_ENABLED, ORDERING_PAUSED } from "@/lib/ordering";
 
 // One order of the signed-in customer: timeline, lines and payment. The order only becomes paid
 // when Creem's signed webhook reaches the server; this page never marks anything paid, it reads
@@ -272,7 +273,7 @@ export default function OrderDetail() {
                 <input disabled={busy !== ""} value={promo} onChange={(e) => setPromo(e.target.value)} placeholder="Promo code (optional)" maxLength={40} aria-label="Promo code" />
               </label>
               <div className="ws-actions">
-                <button className="btn" onClick={pay} disabled={busy !== ""} aria-busy={busy.startsWith("pay")}>
+                <button className="btn" onClick={pay} disabled={!ORDERING_ENABLED || busy !== ""} title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED} aria-busy={busy.startsWith("pay")}>
                   {busy === "pay" ? "Opening the checkout…" : busy === "pay-redirect" ? "Redirecting to Creem…" : "Pay now"}
                 </button>
                 <button className="btn-s danger" onClick={cancel} disabled={busy !== ""} aria-busy={busy === "cancel"}>
