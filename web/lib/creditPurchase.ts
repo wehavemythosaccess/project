@@ -1,5 +1,5 @@
 import { saveCreemCustomer } from "@/lib/account";
-import { CREDIT, MAX_CREDITS, SIGNUP_CREDITS } from "@/lib/credits";
+import { CREDIT, MAX_CREDITS, OLD_CREDIT, SIGNUP_CREDITS } from "@/lib/credits";
 import { addCredits, type Credits } from "@/lib/sourcer/server";
 
 // Books a paid Creem checkout of run credits (metadata.kind = "credits"). Called by the webhook
@@ -26,7 +26,7 @@ export type CreditsBooking =
 export async function bookCreditsCheckout(checkout: CreemCheckout): Promise<CreditsBooking> {
   const metadata = checkout.metadata ?? {};
   const userId = typeof metadata.userId === "string" ? metadata.userId : "";
-  const credits = Number(metadata.credits);
+  let credits = Number(metadata.credits);
   const paidCents = Math.round(Number(checkout.order?.amount));
   if (metadata.kind !== "credits") return { credited: false, reason: "not a credits checkout" };
   if (checkout.order?.status !== "paid") return { credited: false, reason: `payment ${checkout.order?.status ?? "not completed"}` };
@@ -34,6 +34,8 @@ export async function bookCreditsCheckout(checkout: CreemCheckout): Promise<Cred
     log("credits_invalid", { checkout: checkout.id, userId, credits });
     return { credited: false, reason: "credits checkout without user or count" };
   }
+  // A checkout opened under the old pricing (one credit per run, 5 EUR) and paid now: booked in today's credits.
+  if (credits <= OLD_CREDIT.max && paidCents >= credits * OLD_CREDIT.priceCents * (1 - PAID_TOLERANCE)) credits *= OLD_CREDIT.credits;
   const expected = credits * CREDIT.priceCents;
   if (!Number.isFinite(paidCents) || paidCents < expected * (1 - PAID_TOLERANCE)) {
     log("credits_amount_mismatch", { checkout: checkout.id, userId, paidCents, expected });

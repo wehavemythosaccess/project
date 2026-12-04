@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import BuyCredits, { CREDITS_CHANGED } from "@/app/dashboard/credits/BuyCredits";
-import { RUN_COST } from "@/lib/credits";
+import { LINE_COST } from "@/lib/credits";
 import { NEW_ORDER_EVENT } from "@/lib/session";
 
 // Frame of the signed-in customer's workspace (/dashboard/*): top bar, side menu and the page.
@@ -92,11 +92,11 @@ function Paywall() {
         <div>
           <h1>Buy credits to use your workspace</h1>
           <p className="muted">
-            Every sourcing run costs {RUN_COST} credit. Your account, orders and receipts stay open without one.
+            A sourcing run costs {LINE_COST} credits per component. Your account, orders and receipts stay open without credits.
           </p>
         </div>
       </header>
-      <BuyCredits title="Run credits" />
+      <BuyCredits title="Credits" />
     </>
   );
 }
@@ -109,7 +109,7 @@ export default function UserShell({ isAdmin, credits: initialCredits, children }
   const gated =
     !isAdmin &&
     credits !== null &&
-    credits < RUN_COST &&
+    credits < LINE_COST &&
     !UNGATED.some((p) => path === p || path.startsWith(`${p}/`)) &&
     !(path === "/dashboard/order" && query.get("run"));
   // Sub-pages (/dashboard/orders/<id>, /dashboard/agents/authorize) belong to their parent item;

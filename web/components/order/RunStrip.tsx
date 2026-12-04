@@ -58,7 +58,7 @@ export function runLabel(p: RunProgress, timing: Timing, now: number): string {
     case "missing":
       return "Run not found on the sourcing backend";
     case "no_credits":
-      return "No credits left: buy credits to start this run";
+      return "Not enough credits: buy credits to start this run";
   }
 }
 

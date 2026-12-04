@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { promoCodes } from "./config";
 import type { CreemCheckout } from "./creditPurchase";
-import { CREDIT, MAX_CREDITS } from "./credits";
+import { buyable, CREDIT, CREDIT_UNIT, MAX_CREDITS } from "./credits";
 import { PLAN } from "./plan";
 
 // Server-side Creem client. Everything Sourcery does with Creem goes through here:
@@ -10,8 +10,8 @@ import { PLAN } from "./plan";
 //
 // Env: CREEM_API_KEY, CREEM_PRODUCT_ID (fallback product charged with a custom
 // price), optional CREEM_API_BASE (defaults to the test API),
-// CREEM_PLAN_PRODUCT_ID (skips the lookup of the monitoring plan), CREEM_CREDIT_PRODUCT_ID (skips
-// the lookup of the run credit) and SOURCERY_PROMO_CODES (lib/config.ts).
+// CREEM_PLAN_PRODUCT_ID (skips the lookup of the monitoring plan), CREEM_CREDITS_100_PRODUCT_ID (skips
+// the lookup of the credits product) and SOURCERY_PROMO_CODES (lib/config.ts).
 
 const API_BASE = process.env.CREEM_API_BASE ?? "https://test-api.creem.io";
 
@@ -230,11 +230,14 @@ const planProductId = async () =>
     tax_category: "saas",
   });
 
-/** One run credit; a checkout buys several as units. */
+/**
+ * One unit of CREDIT_UNIT credits; a checkout buys several as units. CREEM_CREDIT_PRODUCT_ID named
+ * the product of the old pricing (one run, 5 EUR) and is no longer read.
+ */
 let creditProduct: Promise<string> | null = null;
 const creditProductId = () =>
-  process.env.CREEM_CREDIT_PRODUCT_ID ||
-  (creditProduct ??= namedProductId(CREDIT.name, CREDIT.priceCents, {
+  process.env.CREEM_CREDITS_100_PRODUCT_ID ||
+  (creditProduct ??= namedProductId(CREDIT.name, CREDIT_UNIT * CREDIT.priceCents, {
     description: CREDIT.description,
     billing_type: "onetime",
     tax_mode: "inclusive",
@@ -245,15 +248,15 @@ const creditProductId = () =>
   }));
 
 /**
- * Checkout for `credits` run credits at CREDIT.priceCents each. The webhook, or the return to the
+ * Checkout for `credits` credits at CREDIT.priceCents each, sold in units of CREDIT_UNIT. The webhook, or the return to the
  * credits page, adds them to `userId` once Creem reports the payment (lib/creditPurchase.ts).
  */
 export async function createCreditsCheckout(credits: number, successUrl: string, userId: string, email: string, customerId?: string) {
-  if (!Number.isInteger(credits) || credits < 1 || credits > MAX_CREDITS) throw new CreemError(400, `Buy between 1 and ${MAX_CREDITS} credits.`);
+  if (!buyable(credits)) throw new CreemError(400, `Buy between ${CREDIT_UNIT} and ${MAX_CREDITS} credits, in steps of ${CREDIT_UNIT}.`);
   const checkout = await creem<{ checkout_url?: string }>("POST", "/v1/checkouts", {
     product_id: await creditProductId(),
     request_id: `credits-${crypto.randomUUID()}`,
-    units: credits,
+    units: credits / CREDIT_UNIT,
     ...(customerId ? { customer: { id: customerId } } : email ? { customer: { email } } : {}),
     success_url: successUrl,
     metadata: { kind: "credits", credits, userId },

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LineFacts, PartRiskEvent, PartRiskRequest, PartRiskResult } from "@/lib/partRisk/types";
+import { ANALYSIS_COST } from "@/lib/credits";
 import type { BomLine, LineProgress, Mode, Offer } from "@/lib/types";
 
 // The detail view of one part on /dashboard/order: everything the run knows about it (identity,
@@ -98,7 +99,6 @@ export default function PartDetail({
   progress,
   runId,
   plans,
-  autoRun,
   lookup,
   onClose,
 }: {
@@ -107,7 +107,7 @@ export default function PartDetail({
   runId?: string;
   /** The offer each pricing mode picked, shown when the run's full offer list cannot be read. */
   plans?: Partial<Record<Mode, Offer>>;
-  /** Start a fresh analysis when the panel opens (unless one for this part is already running). */
+  /** No longer used: an analysis costs credits (ANALYSIS_COST), so it starts only on a click. */
   autoRun?: boolean;
   /** No run: read the facts and the stored analysis by the part term (an MPN looked up by hand). */
   lookup?: boolean;
@@ -172,15 +172,6 @@ export default function PartDetail({
       line: { val: line.val, pkg: line.pkg, category: line.category, qty: line.qty, refs: line.refs },
       progress,
     });
-
-  // Once per opening; the module store ignores a second start for a part still running.
-  const autoStarted = useRef(false);
-  useEffect(() => {
-    if (!autoRun || autoStarted.current) return;
-    autoStarted.current = true;
-    analyze();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoRun]);
 
   const ident = {
     manufacturer: facts?.manufacturer ?? progress?.manufacturer,
@@ -280,7 +271,7 @@ export default function PartDetail({
             )}
             {analysis?.status !== "running" && (
               <button className="btn-s" onClick={analyze}>
-                {analysis ? "Run again" : "Analyze risk"}
+                {analysis ? "Run again" : "Analyze risk"} · {ANALYSIS_COST} credits
               </button>
             )}
           </div>
