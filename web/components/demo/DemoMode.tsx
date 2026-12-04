@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { DEMO, DEMO_BOARD_RUN, DEMO_UPLOAD, STEPS, demoStep, samePage, setDemoStep, type DemoStep } from "@/lib/demo";
 import type { PartChatMessage, PartSearch, SchematicPick, SchematicState } from "@/lib/kicad/uploadState";
 import type { UploadMeta } from "@/lib/uploads";
@@ -80,6 +81,10 @@ if (DEMO && typeof window !== "undefined") {
 /** A click anywhere or → goes to the next step of the demo script, ← back. "/" starts at the first step. */
 export default function DemoMode() {
   const router = useRouter();
+  /** The layer above the page, mounted once hydration is done (a portal into <body>). */
+  const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   useEffect(() => {
     if (window.location.pathname === "/") {
       setDemoStep(0);
@@ -102,19 +107,44 @@ export default function DemoMode() {
       else return;
       e.preventDefault();
     };
-    // Every click only steps on: links and buttons of the page do nothing in the demo.
+    // Every click only steps on: links and buttons of the page do nothing in the demo. The layer above
+    // the page takes the clicks; this also catches those in a modal dialog, which sits above any layer.
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
       next();
     };
+    // The wheel still scrolls what is under the pointer (the chat, the parts table), not only the page.
+    const onWheel = (e: WheelEvent) => {
+      for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+        if (el === layer) continue;
+        for (let n: Element | null = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+          const style = getComputedStyle(n);
+          const y = /(auto|scroll)/.test(style.overflowY) && n.scrollHeight > n.clientHeight;
+          const x = /(auto|scroll)/.test(style.overflowX) && n.scrollWidth > n.clientWidth;
+          if (y || x) {
+            e.preventDefault();
+            n.scrollBy({ top: y ? e.deltaY : 0, left: x ? e.deltaX : 0 });
+            return;
+          }
+        }
+        return;
+      }
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("click", onClick, true);
+    layer?.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("click", onClick, true);
+      layer?.removeEventListener("wheel", onWheel);
     };
-  }, [router]);
-  return null;
+  }, [router, layer]);
+  return hydrated
+    ? createPortal(
+        <div ref={setLayer} aria-hidden style={{ position: "fixed", inset: 0, zIndex: 2147483647, background: "transparent", cursor: "default" }} />,
+        document.body,
+      )
+    : null;
 }
