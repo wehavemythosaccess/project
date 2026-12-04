@@ -1,6 +1,6 @@
 import { SOURCER_DB, SOURCER_URL } from "../config";
 import { sourcerToken } from "./auth";
-import { isFinished, type QueryRow, type Rates, type RunDoc } from "./doc";
+import { altsPending, isFinished, type QueryRow, type Rates, type RunDoc } from "./doc";
 
 export { sourcerConfigured } from "../config";
 
@@ -21,6 +21,7 @@ const TABLES = [
   "offer_check",
   "verdict",
   "alternative",
+  "alt_request",
 ];
 // A run in flight during a backend deploy stays `running` forever. Not counted while it is queued.
 const IDLE_MS = 5 * 60_000;
@@ -166,7 +167,7 @@ export async function* watchRun(
     if (signal?.aborted) return;
 
     const db = conn.db;
-    const watched = [db.run, db.runRequestLine, db.shard, db.query, db.lineStage, db.bomLine, db.prelim, db.offer, db.offerCheck, db.verdict, db.alternative, db.runQueue];
+    const watched = [db.run, db.runRequestLine, db.shard, db.query, db.lineStage, db.bomLine, db.prelim, db.offer, db.offerCheck, db.verdict, db.alternative, db.altRequest, db.runQueue];
     for (const table of watched as Watched[]) {
       table.onInsert(bump);
       table.onUpdate(bump);
@@ -213,6 +214,7 @@ export async function* watchRun(
     lastChange = Date.now();
 
     let status = "queued";
+    let altQueued = false; // an alternatives request waits for a worker: no idle limit, as for a queued run
     while (!signal?.aborted && Date.now() < deadline) {
       if (failure) throw failure;
       if (offlineSince !== null) {
@@ -220,7 +222,7 @@ export async function* watchRun(
         await wait(5_000);
         continue;
       }
-      if (status !== "queued" && Date.now() - lastChange > IDLE_MS) {
+      if (status !== "queued" && !altQueued && Date.now() - lastChange > IDLE_MS) {
         console.warn(`Sourcing run ${runId} has not changed for ${IDLE_MS / 60_000} minutes, giving up on it`);
         return;
       }
@@ -246,9 +248,12 @@ export async function* watchRun(
             checks: [...db.offerCheck.iter()],
             verdicts: [...db.verdict.iter()],
             alternatives: [...db.alternative.iter()],
+            altRequests: [...db.altRequest.iter()],
           });
           yield { runId, doc, queueAhead, createdAt: mine, queries };
-          if (isFinished(doc)) return;
+          // A finished run is watched on while alternatives asked for after it are searched.
+          if (isFinished(doc) && !altsPending(doc)) return;
+          altQueued = doc.lines.some((l) => l.alt_search === "queued");
         }
         await new Promise((resolve) => setTimeout(resolve, THROTTLE_MS));
         continue;

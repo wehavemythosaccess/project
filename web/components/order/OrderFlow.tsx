@@ -22,6 +22,7 @@ import {
   updateSession,
   type OrderSession,
 } from "@/lib/session";
+import { altEligibleIds, altSearching, requestAlternatives } from "@/lib/sourcer/alternatives";
 import { boardCount, MAX_BOARDS } from "@/lib/sourcer/client";
 import { cancelRun } from "@/lib/sourcer/orders";
 import { MODES } from "@/lib/sourcer/pricing";
@@ -29,6 +30,7 @@ import { sourceBom } from "@/lib/sourcing";
 import { usePageRestore } from "@/lib/usePageRestore";
 import type { BomLine, LineProgress, Mode, Offer, Placement, RunProgress } from "@/lib/types";
 import AlternativesRow, { isObsolete } from "../Alternatives";
+import FindAlternatives from "../FindAlternatives";
 import type { PartState } from "../BoardView";
 import { PromoField } from "../CreemPanel";
 import { useAccountSync } from "../useAccountSync";
@@ -82,6 +84,8 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
   /** A run in ?run= whose board is not stored in this browser (another device, or an agent's run). */
   const [remoteRun, setRemoteRun] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
+  /** Follows a finished run while the alternatives asked for after it are searched. */
+  const altWatch = useRef<AbortController | null>(null);
   /** The current session (run) id, for callbacks that outlive a render. */
   const sessionRef = useRef("");
   /** The uploaded file of the current board, kept for "Start again". */
@@ -132,6 +136,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
    */
   const stop = useCallback(async (cancel: boolean) => {
     run.current?.abort();
+    altWatch.current?.abort();
     run.current = null;
     const id = sessionRef.current;
     if (!cancel || !id) return;
@@ -323,7 +328,10 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
   }, [runBuildQty]);
 
   // Leaving the page only ends the stream: the run goes on and a reload re-attaches to it.
-  useEffect(() => () => run.current?.abort(), []);
+  useEffect(() => () => {
+    run.current?.abort();
+    altWatch.current?.abort();
+  }, []);
 
   // The empty state lists the stored sessions.
   useEffect(() => {
@@ -414,6 +422,36 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
     setKicad(null);
     dispatch({ type: "art", model: "" });
     dispatch({ type: "reset" });
+  };
+
+  /**
+   * Asks for alternatives for every line of the finished run that has none, then follows the run
+   * (without resetting the board or the chosen replacements) until they are searched.
+   */
+  const findAlternatives = async () => {
+    const runId = sessionRef.current;
+    if (!runId || !progress) return "No run to search alternatives for.";
+    const error = await requestAlternatives(runId, altEligibleIds(Object.values(progress.lines)));
+    if (error) return error;
+    if (runActive) return null; // the run's own stream is still open and shows the search
+    altWatch.current?.abort();
+    const controller = new AbortController();
+    altWatch.current = controller;
+    const onProgress = (p: RunProgress) =>
+      // Only the finished run's documents: while the stream connects or drops, the run stays as shown.
+      altWatch.current === controller && (p.status === "complete" || p.status === "partial") &&
+      dispatch({ type: "progress", progress: p, events: [], at: Date.now(), resumed: true });
+    (async () => {
+      try {
+        for await (const item of sourceBom(lines, controller.signal, { destination: "", onProgress, runId, resume: true })) {
+          if (controller.signal.aborted) return;
+          dispatch({ type: "item", item });
+        }
+      } catch (e) {
+        console.warn("Following the alternatives search failed:", e);
+      }
+    })();
+    return null;
   };
 
   /**
@@ -557,11 +595,11 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
       ),
       onOpen: () => setDetailOf(line.id),
       openLabel: `${line.val}: details and risk analysis`,
-      after: obsolete && (
+      after: (obsolete || Boolean(lp?.nAlternatives) || Boolean(lp?.altSearch)) && (
         <AlternativesRow
           part={lp?.orderableMpn ?? line.val}
           alternatives={lp?.alternatives}
-          searching={runActive && lp?.phase !== "done"}
+          searching={(runActive && lp?.phase !== "done") || altSearching(lp)}
           colSpan={8}
           all={Boolean(altsOpen[line.id])}
           chosen={chosen[line.id]?.mpn}
@@ -807,6 +845,9 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                       <button className="btn ghost small" onClick={startAgain} title={`Starts a new sourcing run for this board for ${RUN_COST} credit`}>
                         Start again
                       </button>
+                    )}
+                    {!ordered && (progress.status === "complete" || progress.status === "partial") && (
+                      <FindAlternatives lines={Object.values(progress.lines)} onFind={findAlternatives} />
                     )}
                     <button className="btn ghost small" onClick={remove} title="Removes this board and its stored file from this browser">
                       New board
