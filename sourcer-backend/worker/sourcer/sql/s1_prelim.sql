@@ -4,6 +4,7 @@
 -- (dot-insensitive) match of the BOM key over longer listed MPNs (LM358DR must not drift to LM358DR2G);
 -- manufacturer/package/pins/body taken from pages whose listed MPN matches the key exactly when any do. The key is
 -- that of the search term the page was found for (BOM string or a resolved spelling, see s1a_prelim_pages.sql).
+-- Lines in {{commodity}} (line_id; commodity passives, see resolve.py) get no lifecycle.
 WITH p AS (
   SELECT
     line_id,
@@ -21,6 +22,9 @@ WITH p AS (
     x.lifecycle AS lifecycle_raw,
     x.lifecycle_evidence AS lifecycle_evidence,
     CASE
+      -- commodity passives ({{commodity}}, resolve step): any maker's part of the same value and package replaces
+      -- one, so one maker's "obsolete" page says nothing about the line
+      WHEN line_id IN (SELECT line_id FROM {{commodity}}) THEN NULL
       WHEN regexp_matches(x.lifecycle, '(?i)obsolete|discontinu|end.of.life|\bEOL\b') THEN 'OBSOLETE'
       WHEN regexp_matches(x.lifecycle, '(?i)last.time|\bLTB\b') THEN 'LAST_TIME_BUY'
       WHEN regexp_matches(x.lifecycle, '(?i)NRND|not recommended|not for new design') THEN 'NRND'

@@ -3,7 +3,9 @@
 For every line the model reads the part number cell and the description and says:
 - `kind`: `mpn` (a manufacturer part number) or `generic` (a value and a package, no part number);
 - for `mpn`: the part number as distributors list it for ordering and other spellings worth searching (`terms`),
-  and near variants that must not be matched (`exclude`);
+  near variants that must not be matched (`exclude`), and whether the part is a commodity passive (`commodity`: a
+  chip resistor, ceramic capacitor, ferrite bead, chip inductor or LED that any maker's part of the same value,
+  package and rating replaces);
 - for `generic`: the component type, the value in base units (ohm, farad, henry) or the colour of an LED, the
   package and tolerance, voltage or dielectric when given. From these the worker writes a canonical spec in the
   form the S1G regexes parse, e.g. `4.3kohm 0603 1% resistor`.
@@ -12,6 +14,13 @@ The result is a search aid only: the BOM's own part number (and the kind it was 
 identity everywhere, so the line cache keys do not change. A line the model is unsure about, an answer that does
 not pass the checks below, no VERDA_INFERENCE_API_KEY, a Verda error, a timeout or unparseable output leave the
 line exactly as uploaded. Nothing here raises into the run.
+
+A commodity line keeps its route (it is still searched by its part number) but gets no lifecycle: `S1` writes
+`lifecycle` null for it, so an "obsolete" page about one maker's 10k 0603 resistor does not flag the line, start
+the alternatives branch or become a risk finding. Besides the model, a fixed rule (`commodity_rule`: the part
+number series of the common resistor, MLCC, ferrite bead and chip inductor lines, or a distributor-style
+description such as "RES 10K OHM 1% 0603" or "CAP CER 100NF 50V X7R 0603") marks a line commodity, so this does not
+depend on the model answering.
 
 Python stdlib only.
 """
@@ -59,6 +68,12 @@ For "mpn":
   other grade) and that a search for "part" is likely to return; at most 4 strings, [] if none. Never list the part
   itself or a packaging variant of it (tape and reel "T", "+T", "#TR", "#PBF", TI reel letters R/T at the end,
   "-ND" style distributor numbers): those are the same device.
+- "commodity": true when the part is a standard generic passive that any maker's part with the same value, package
+  and ratings replaces: a fixed resistor (thick film, thin film, metal film, current sense), a ceramic capacitor
+  (MLCC), a ferrite bead, a chip inductor or a plain indicator LED. Examples: RC0603FR-0710KL, CRCW060310K0FKEA,
+  ERJ-3EKF1002V, GRM188R71H104KA93D, CL10A106MQ8NNNC, BLM18PG221SN1D. false for everything else: ICs, transistors,
+  other diodes, crystals, connectors, electrolytic, tantalum and film capacitors, power inductors, resistor arrays
+  and networks, potentiometers, thermistors, varistors, fuses.
 For "generic":
 - "type": one of resistor, capacitor, inductor, led, ferrite_bead, diode, crystal, fuse, other.
 - "value": the value as a plain number in base units: ohms for resistors and ferrite beads (impedance), farads for
@@ -176,6 +191,49 @@ def generic_spec(a: dict) -> tuple[str, str] | None:
     return " ".join(parts), TYPES[ctype]
 
 
+# Part number series of commodity passives (resistors, MLCCs, ferrite beads, chip inductors), matched on the upper-case
+# part number with spaces removed. A series that also holds non-commodity parts is not listed.
+_SIZE = r"(?:01005|0201|0402|0603|0805|1206|1210|1812|2010|2512)"
+_COMMODITY_MPN = re.compile("|".join((
+    rf"^(?:RC|RT|AC|RL){_SIZE}[A-Z]",                          # Yageo resistors (RC0603FR-0710KL)
+    rf"^CC{_SIZE}[A-Z]",                                       # Yageo MLCC (CC0603KRX7R9BB104)
+    rf"^(?:CRCW|TNPW|RCG|RCS){_SIZE}",                         # Vishay resistors
+    r"^ERJ-?[0-9A-Z]{2,3}[A-Z]{2,3}\d", r"^ERA-?\d[A-Z]",     # Panasonic resistors (ERJ-3EKF1002V, ERA-3AEB103V)
+    r"^ECJ-?\d",                                              # Panasonic MLCC
+    rf"^(?:RMCF|RNCP|RNCS){_SIZE}",                            # Stackpole resistors
+    r"^RK73[BHZ]\d",                                          # KOA resistors
+    rf"^CR{_SIZE}-", rf"^CRG{_SIZE}",                          # Bourns and TE resistors
+    rf"^{_SIZE}W[A-Z]{{1,2}}\d",rf"^{_SIZE}(?:YC|ZC|5C|3C|1C|DC|XC)\d{{3}}",   # UniOhm resistors, Kyocera AVX MLCC
+    r"^RC(?:1005|1608|2012|3216)[A-Z]",                        # Samsung resistors
+    r"^CL(?:03|05|10|21|31|32)[ABC]\d",                       # Samsung MLCC (CL10A106MQ8NNNC)
+    r"^(?:GRM|GCM|GRT|GCJ|GJM)\d{3}", r"^BLM\d{2}[A-Z]{2}\d", r"^LQ[GWP]\d{2}[A-Z]",   # Murata MLCC, beads, chip L
+    r"^C(?:0402|0603|0805|1206|1210)C\d",                     # KEMET MLCC (C0603C104K5RACTU)
+    r"^C(?:0603|1005|1608|2012|3216|3225)[A-Z0-9]{3}", r"^CGA\d[A-Z]", r"^(?:MPZ|MMZ)\d{4}",   # TDK MLCC, beads
+    r"^(?:EMK|JMK|LMK|TMK|UMK|GMK)\d{3}",                     # Taiyo Yuden MLCC
+    r"^8850\d{8}", r"^74279\d{2}",                           # Wurth MLCC, ferrite beads
+)))
+# Distributor-style descriptions of commodity passives, and the words that rule a line out.
+_COMMODITY_DESC = re.compile(
+    r"\b(?:res(?:istor)?|thick film|thin film|metal film)\b"
+    r"|\bmlcc\b|\bcap(?:acitor)?\b.*\b(?:cer(?:amic)?|x[5-8][rstpv]|c0g|np0)\b"
+    r"|\b(?:cer(?:amic)?|x[5-8][rstpv]|c0g|np0)\b.*\bcap(?:acitor)?\b"
+    r"|\bferrite\b|\bchip bead\b", re.I)
+_NOT_COMMODITY = re.compile(
+    r"array|network|\bnet\b|potentiometer|\bpot\b|trimmer|\btrim|rheostat|thermistor|varistor|\bntc\b|\bptc\b"
+    r"|fuse|electrolytic|\balum|tantalum|polymer|super ?cap|feed.?through|\besd\b|\btvs\b|crystal|resonator"
+    r"|\bfilm cap|connector|\bic\b|regulator", re.I)
+
+
+def commodity_rule(mpn: str, description: str | None) -> bool:
+    """True when the part number is in a commodity passive series, or the description is a distributor-style one
+    of a commodity passive (and nothing in the line names an array, a potentiometer, a thermistor and the like)."""
+    key = re.sub(r"\s+", "", str(mpn or "").upper())
+    text = f"{mpn or ''} {description or ''}"
+    if _NOT_COMMODITY.search(text):
+        return False
+    return bool(_COMMODITY_MPN.match(key) or (description and _COMMODITY_DESC.search(description)))
+
+
 def check(line: dict, a: dict) -> dict | None:
     """The resolution of one line from the model's answer for it, or None (line stays as uploaded)."""
     if not isinstance(a, dict) or str(a.get("confidence") or "").lower() != "high":
@@ -207,9 +265,13 @@ def check(line: dict, a: dict) -> dict | None:
                 exclude.append(k)
             if len(exclude) == MAX_EXCLUDE:
                 break
-        if not terms and not exclude and line.get("kind") != "generic":
+        commodity = a.get("commodity") is True
+        if not terms and not exclude and not commodity and line.get("kind") != "generic":
             return None                      # nothing to change
-        return {"kind": "mpn", "terms": terms, "exclude": exclude}
+        out = {"kind": "mpn", "terms": terms, "exclude": exclude}
+        if commodity:
+            out["commodity"] = True
+        return out
     if kind == "generic":
         spec = generic_spec(a)
         if not spec:
@@ -307,13 +369,16 @@ def resolve(lines: list[dict], timeout_s: float = 20.0, client: Verda | None = N
 # ---------------------------------------------------------------- the run
 
 def apply(lines: list[dict], res: dict[int, dict]) -> list[dict]:
-    """Copies of the lines with `resolve` (the resolution) and `route` (the kind the pipeline routes the line by)
-    set. `mpn` and `kind` stay as uploaded."""
+    """Copies of the lines with `resolve` (the resolution), `route` (the kind the pipeline routes the line by) and
+    `commodity` (an mpn line of a commodity passive: the model said so or `commodity_rule` matches) set. `mpn` and
+    `kind` stay as uploaded."""
     out = []
     for x in lines:
         r = res.get(x["line_id"])
         y = dict(x)
         y["route"] = r["kind"] if r else ("generic" if x.get("kind") == "generic" else "mpn")
+        y["commodity"] = y["route"] == "mpn" and bool((r and r.get("commodity"))
+                                                      or commodity_rule(x["mpn"], x.get("description")))
         if r:
             y["resolve"] = r
         out.append(y)
