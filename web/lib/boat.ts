@@ -19,12 +19,16 @@ export class BoatError extends Error {
 }
 
 async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, timeoutMs = 90_000): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${KEY}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  const send = () =>
+    fetch(`${BASE}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${KEY}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  // A connection that never opened did not reach Boat, so sending again cannot run anything twice.
+  const unopened = (e: unknown) => (e as { cause?: { code?: string } })?.cause?.code === "UND_ERR_CONNECT_TIMEOUT";
+  const res = await send().catch((e) => (unopened(e) ? send() : Promise.reject(e)));
   const data = (await res.json().catch(() => null)) as (T & { ok?: boolean; code?: string; message?: string }) | null;
   if (!res.ok || !data || data.ok === false) {
     throw new BoatError(data?.message || `Boat answered ${res.status}.`, res.status, data?.code ?? "");

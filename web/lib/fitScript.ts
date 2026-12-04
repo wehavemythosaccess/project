@@ -165,15 +165,15 @@ def run_drc(path, out):
 
 def fetch(url, limit=30_000_000):
     # Some makers' sites refuse a request now and then; a second try a moment later mostly passes.
-    for attempt in (0, 1):
+    for attempt in (0, 1, 2):
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9"})
         try:
             with urllib.request.urlopen(req, timeout=25) as r:
                 return r.read(limit), r.geturl()
         except urllib.error.HTTPError as e:
-            if attempt or e.code not in (403, 429, 503):
+            if attempt == 2 or e.code not in (403, 429, 503):
                 raise
-            time.sleep(1.5)
+            time.sleep(1.5 + 2 * attempt)
 
 
 def pdf_pages(data):
@@ -261,12 +261,14 @@ Rules:
 - Use only the datasheet text given. If it does not show the replacement's pin table or its package, the verdict is "unknown". Never guess a pinout from memory.
 - "fits" only when the package matches and no connected pad has a conflict. "differs" when there is at least one definite conflict.
 - Differences that keep the part working but need a look (voltage range, current limit, timing, an extra feature) go into "issues" and do not change a "fits" verdict, unless the nets on the board make them a definite conflict.
-Answer with one JSON object and nothing else:
-{"verdict": "fits" | "differs" | "unknown",
- "summary": "one plain sentence for the buyer, at most 160 characters, naming the decisive fact",
+Answer with one JSON object and nothing else, its keys in this order:
+{"pins": [{"pad": "1", "net": "GND", "original": "pin name and job in the original", "replacement": "pin name and job in the replacement", "ok": true}],
  "package_match": true | false | null,
- "pins": [{"pad": "1", "net": "GND", "original": "pin name and job in the original", "replacement": "pin name and job in the replacement", "ok": true}],
- "issues": ["short sentences, most important first, at most 6"]}
+ "issues": ["short sentences, most important first, at most 6"],
+ "verdict": "fits" | "differs" | "unknown",
+ "summary": "one plain sentence for the buyer, at most 160 characters, naming the decisive fact"}
+Work through the pins first; the issues, the verdict and the summary must agree with them (name a pad only as the pins list has it).
+"issues" holds only what the buyer has to act on or check: conflicts and real differences. Nothing that is the same in both parts, no reassurance. An empty list is a good answer.
 List every pad when the part has up to 48 pads; otherwise list every pad that conflicts and up to 20 others."""
 
 
