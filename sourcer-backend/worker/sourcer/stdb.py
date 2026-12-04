@@ -233,6 +233,35 @@ class RunQueue:
                                    "build_qty": int(build_qty), "destination": str(destination),
                                    "shards": specs, "note": str(note)})
 
+    # -- alternatives on request (module alt_request, CONTRACT.md "Alternatives on request")
+    def alt_requests(self, status):
+        """Alternatives requests in `status`, oldest first."""
+        rows = self.s.sql(f"SELECT * FROM alt_request WHERE status = {_lit(status)}")
+        return sorted(rows, key=lambda r: int(r.get("created_at") or 0))
+
+    def alt_request(self, req_id):
+        rows = self.s.sql(f"SELECT * FROM alt_request WHERE id = {_lit(req_id)}")
+        return rows[0] if rows else None
+
+    def run_row(self, run_id):
+        rows = self.s.sql(f"SELECT * FROM run WHERE run_id = {_lit(run_id)}")
+        return rows[0] if rows else None
+
+    def claim_alternatives(self, req_id, worker_id):
+        """Claim a queued request; returns its row as claimed (status running, or done when no line was left),
+        or None when the module refuses (already claimed, run not finished)."""
+        try:
+            self.s.call("claim_alternatives", {"id": req_id, "worker_id": worker_id})
+        except ReducerError as e:
+            if e.status == 530:
+                log.info("claim_alternatives %s refused: %s", req_id, e.message[:200])
+                return None
+            raise
+        return self.alt_request(req_id)
+
+    def finish_alternatives(self, req_id, status, error=""):
+        self.s.call("finish_alternatives", {"id": req_id, "status": status, "error": str(error)[:1000]})
+
 
 class RunWriter:
     """What the orchestrator calls around each Keenable query of one shard."""

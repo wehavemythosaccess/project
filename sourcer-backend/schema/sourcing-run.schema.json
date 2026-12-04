@@ -272,7 +272,17 @@
           "items": {
             "$ref": "#/$defs/alternative"
           },
-          "description": "Present for lines whose verdict is not OK or whose lifecycle is not ACTIVE."
+          "description": "Present for lines whose verdict is not OK or whose lifecycle is not ACTIVE, and for lines whose alternatives were asked for (alt_search)."
+        },
+        "alt_search": {
+          "enum": [
+            "queued",
+            "running",
+            "done",
+            "failed",
+            null
+          ],
+          "description": "Status of the newest alternatives request (request_alternatives) that covers this line; null when none was made."
         },
         "progress": {
           "type": "object",
@@ -404,14 +414,35 @@
             "number",
             "null"
           ],
-          "description": "Unit price at order_qty, in the offer's currency."
+          "description": "Unit price at order_qty (the price break that order_qty falls in), in the offer's currency."
         },
         "order_qty": {
           "type": [
             "number",
             "null"
           ],
-          "description": "Quantity one would have to order: the larger of need, MOQ and the smallest price break."
+          "description": "Quantity that would be bought for the line's need_qty: the smallest quantity of at least need_qty, the MOQ and the smallest price break that is a multiple of order_multiple (else full_reel_qty), or a larger price break when that costs no more in total."
+        },
+        "order_multiple": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The seller sells this offer only in multiples of this quantity (reel, tray, tube or a stated multiple); null when the page states none."
+        },
+        "full_reel_qty": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Pieces on one full reel when the offer is sold as full reels only; null otherwise."
+        },
+        "ext_price": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "order_qty x unit_price_at_need, in the offer's currency: what buying this offer for the line costs."
         },
         "packaging": {
           "type": [

@@ -2,7 +2,8 @@
 -- Output follows the S1 contract columns (lifecycle = authoritative page first, else any; datasheet_url / product_url
 -- picked by URL pattern from exact-match pages). Changes vs p_02: manufacturer sites generalised (not only ti/analog/maxim); orderable MPN prefers an exact
 -- (dot-insensitive) match of the BOM key over longer listed MPNs (LM358DR must not drift to LM358DR2G);
--- manufacturer/package/pins/body taken from pages whose listed MPN matches the key exactly when any do.
+-- manufacturer/package/pins/body taken from pages whose listed MPN matches the key exactly when any do. The key is
+-- that of the search term the page was found for (BOM string or a resolved spelling, see s1a_prelim_pages.sql).
 WITH p AS (
   SELECT
     line_id,
@@ -38,6 +39,8 @@ WITH p AS (
     x.currency AS currency,
     x.lead_time AS lead_time
   FROM {{s1a}}
+  -- pages whose extracted part number is one of the line's excluded near variants (resolve step) do not count
+  WHERE NOT (excl <> '' AND list_contains(string_split(excl, '|'), regexp_replace(upper(coalesce(x.listed_mpn, '')), '[^A-Z0-9]', '', 'g')))
 ),
 m AS (
   SELECT

@@ -68,6 +68,12 @@ export interface FactOffer {
   unitPrice: number | null;
   currency: string;
   moq?: number;
+  /** The seller sells only multiples of this. */
+  orderMultiple?: number;
+  /** Pieces bought for the whole need from this offer (MOQ, multiple, cheaper break), and their price. */
+  buyQty?: number;
+  /** buyQty x unitPrice, in `currency`. */
+  total?: number;
   eta?: string;
   shipsFrom?: string;
   basis?: string;

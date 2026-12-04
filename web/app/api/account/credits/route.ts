@@ -2,8 +2,8 @@ import { getCustomer, getPlan, unauthorized } from "@/lib/account";
 import { CreemError, createCreditsCheckout, isConfigured } from "@/lib/creem";
 import { BackendError, backendConfigured, getCredits } from "@/lib/sourcer/server";
 
-// Run credits of the signed-in customer. Every sourcing run costs one; the sourcing backend keeps
-// the balance and charges it when it queues a run.
+// Credits of the signed-in customer (one credit = one cent). The sourcing backend keeps the balance
+// and charges it per line when it queues a run.
 //   GET                   { balance, purchased, spent }
 //   POST { credits: n }   { url } of a Creem checkout for n credits; the webhook adds them once paid
 

@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 
-from . import cache, demo, pipeline
+from . import alternatives, cache, demo, pipeline
 from .config import Config
 from .pipeline import STOPPED
 from .pool import KeyPool
@@ -14,6 +14,7 @@ from .stdb import Stdb, RunQueue
 
 log = logging.getLogger("sourcer.service")
 SHUTDOWN_GRACE_S = 20
+ALT_KEY = "alt:"                # key prefix in `active` of an alternatives request (the rest is the request id)
 STALE_RUNNING_S = 30 * 60       # a run left running whose last update is older than this is closed, not resumed
 
 
@@ -41,6 +42,7 @@ def serve(pool: KeyPool, stdb: Stdb, cfg: Config) -> None:
     for r in stale:
         log.info("run %s was left running and not updated for 30 min, closing it as cancelled", r["run_id"])
         _close(queue, r["run_id"], "left running by a stopped worker")
+    alt_pending = _alt_orphans(queue)   # alternatives requests a previous worker process left running
     log.info("worker %s polling every %.1f s, keys: %s", cfg.worker_id, cfg.poll_interval, ", ".join(pool.labels))
     demo.start_autoload(stdb, cfg.cache_ttl_s)          # recorded demo runs, replayed through the line cache
     try:
@@ -48,7 +50,7 @@ def serve(pool: KeyPool, stdb: Stdb, cfg: Config) -> None:
             for run_id in [r for r, a in active.items() if not a.thread.is_alive()]:
                 del active[run_id]
             for run_id, a in active.items():            # cancelled from the web (cancel_run): stop its shards
-                if a.stop.is_set():
+                if a.stop.is_set() or run_id.startswith(ALT_KEY):
                     continue
                 try:
                     if queue.status_of(run_id) == "cancelled":
@@ -77,6 +79,8 @@ def serve(pool: KeyPool, stdb: Stdb, cfg: Config) -> None:
                         break
                     if item["run_id"] not in active:
                         _try_start(queue, item, pool, stdb, cfg, active)
+            if len(active) < cfg.max_concurrent_runs:     # runs first, then alternatives on request
+                _poll_alternatives(queue, pool, stdb, cfg, active, alt_pending)
             time.sleep(cfg.poll_interval)
     except KeyboardInterrupt:
         log.info("stopping")
@@ -232,4 +236,100 @@ def _launch(run_id: str, lines: list[dict], shards: list[dict], pool: KeyPool, s
     active[run_id] = entry
     log.info("%s run %s (%d lines, %d of them from the cache, %d shards)", what, run_id, len(lines), len(cached),
              len(shards))
+    entry.thread.start()
+
+
+# ---------------------------------------------------------------- alternatives on request
+
+def _finish_alt(queue: RunQueue, req_id: str, status: str, error: str = "") -> None:
+    try:
+        queue.finish_alternatives(req_id, status, error)
+    except Exception as e:                              # noqa: BLE001
+        log.error("could not finish alternatives request %s: %s", req_id, e)
+
+
+def _alt_orphans(queue: RunQueue) -> list[dict]:
+    """Alternatives requests in status running when this process starts: run again (finished queries with the same
+    SQL are reused). One claimed more than 30 minutes ago is failed instead; its lines can be asked for again."""
+    try:
+        rows = queue.alt_requests("running")
+    except Exception as e:                              # noqa: BLE001 - serving new runs matters more
+        log.error("could not read the alternatives requests left running: %s", e)
+        return []
+    keep = []
+    for r in rows:
+        if _age_s(r, "updated_at") > STALE_RUNNING_S:
+            log.info("alternatives request %s was left running for 30 min, failing it", r["id"])
+            _finish_alt(queue, r["id"], "failed", "left running by a stopped worker")
+        else:
+            keep.append(r)
+    if keep:
+        log.info("alternatives requests left running, to be resumed: %s", ", ".join(r["id"] for r in keep))
+    return keep
+
+
+def _poll_alternatives(queue: RunQueue, pool: KeyPool, stdb: Stdb, cfg: Config, active: dict[str, _Active],
+                       resume: list[dict]) -> None:
+    """Start alternatives requests while there is room: those left running first, then queued ones, oldest first.
+    A request waits while its run is queued or running; one whose run failed, was cancelled or is gone fails."""
+    while resume and len(active) < cfg.max_concurrent_runs:
+        req = resume.pop(0)
+        try:
+            run = queue.run_row(req["run_id"])
+        except Exception as e:                          # noqa: BLE001
+            log.error("could not read run %s of alternatives request %s: %s", req["run_id"], req["id"], e)
+            continue
+        if not run:
+            _finish_alt(queue, req["id"], "failed", "the run is gone")
+            continue
+        _launch_alternatives(queue, req, run, pool, stdb, cfg, active, "resumed")
+    if len(active) >= cfg.max_concurrent_runs:
+        return
+    try:
+        queued = queue.alt_requests("queued")
+    except Exception as e:                              # noqa: BLE001 - keep polling
+        log.error("could not read the alternatives requests: %s", e)
+        return
+    for req in queued:
+        if len(active) >= cfg.max_concurrent_runs:
+            break
+        if ALT_KEY + req["id"] in active:
+            continue
+        try:
+            run = queue.run_row(req["run_id"])
+            status = run.get("status") if run else None
+            if status in ("queued", "running"):
+                continue                                # asked before the run ended: it waits for the run
+            if status not in ("complete", "partial"):
+                _finish_alt(queue, req["id"], "failed", f"the run is {status or 'gone'}")
+                continue
+            claimed = queue.claim_alternatives(req["id"], cfg.worker_id)
+        except Exception as e:                          # noqa: BLE001
+            log.error("could not claim alternatives request %s: %s", req["id"], e)
+            continue
+        if claimed and claimed.get("status") == "running":
+            _launch_alternatives(queue, claimed, run, pool, stdb, cfg, active, "claimed")
+
+
+def _launch_alternatives(queue: RunQueue, req: dict, run: dict, pool: KeyPool, stdb: Stdb, cfg: Config,
+                         active: dict[str, _Active], what: str) -> None:
+    run_cfg = dataclasses.replace(cfg, build_qty=int(run.get("build_qty") or cfg.build_qty),
+                                  destination=run.get("destination") or cfg.destination)
+    entry = _Active(run["run_id"], [])
+
+    def target() -> None:
+        try:
+            failures = alternatives.run_request(req, run, pool, stdb, run_cfg, entry.stop)
+            status, error = ("failed", "; ".join(failures)) if failures else ("done", "")
+        except Exception as e:                          # noqa: BLE001
+            log.exception("alternatives request %s crashed", req["id"])
+            status, error = "failed", f"{type(e).__name__}: {e}"
+        if entry.stop.is_set():                         # the worker stops: the next one resumes the request
+            return
+        _finish_alt(queue, req["id"], status, error)
+        log.info("alternatives request %s finished: %s", req["id"], status)
+
+    entry.thread = threading.Thread(target=target, name=f"alts-{req['id']}", daemon=True)
+    active[ALT_KEY + req["id"]] = entry
+    log.info("%s alternatives request %s (run %s, %d lines)", what, req["id"], run["run_id"], len(req.get("line_ids") or []))
     entry.thread.start()

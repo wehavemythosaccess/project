@@ -1,13 +1,21 @@
-// Run credits. A customer buys credits through the web app (Creem); every run a customer queues costs
-// one credit, debited here in the same transaction that queues the run, so neither the browser
-// (upload_bom_csv, request_run) nor an agent (MCP source_bom) can start a run without one.
+// Credits. One credit is one cent. A customer buys credits through the web app (Creem); every run a
+// customer queues costs LINE_COST per BOM line, debited here in the same transaction that queues the
+// run, so neither the browser (upload_bom_csv, request_run) nor an agent (MCP source_bom) can start
+// a run without them. A line the worker answers from the line cache costs CACHED_LINE_COST: the
+// difference goes back when plan_cache finds the hit. The web app books a part risk analysis itself
+// (POST /web/credits with a negative number).
 // Both tables are private: only the module's reducers and HTTP handlers (web_routes.ts) read them.
 import { table, t, SenderError } from 'spacetimedb/server';
 
 type Any = any;
 
-/** What one run costs. */
-export const RUN_COST = 1;
+/** What one BOM line of a run costs: one component searched at the suppliers. */
+export const LINE_COST = 50;
+/** What a line costs that is answered from the line cache. */
+export const CACHED_LINE_COST = 5;
+/** Old credits (one per run, 5 EUR) are worth this many of today's (one cent). */
+const RESCALE = 500;
+const RESCALED = 'rescale:done';
 
 export const creditAccount = table(
   { name: 'credit_account' },
@@ -24,7 +32,7 @@ export const creditAccount = table(
 export const creditEvent = table(
   { name: 'credit_event' },
   {
-    id: t.string().primaryKey(), // `creem:<checkout id>`, `run:<run id>`, `refund:<run id>`, ...
+    id: t.string().primaryKey(), // `creem:<checkout id>`, `run:<run id>`, `cache:<run id>:<line id>`, `refund:<run id>`, ...
     userId: t.string().index('btree'),
     delta: t.i32(),
     reason: t.string(),
@@ -51,12 +59,14 @@ export function creditsOf(tx: Any, userId: string): Credits {
  */
 export function bookCredits(tx: Any, userId: string, eventId: string, delta: number, reason: string): boolean {
   if (!userId) throw new SenderError('credits need a customer');
-  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 100_000) throw new SenderError('credit change must be a whole number');
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 10_000_000) throw new SenderError('credit change must be a whole number');
+  rescaleCredits(tx);
   if (tx.db.creditEvent.id.find(eventId)) return false;
   const now = creditsOf(tx, userId);
   if (now.balance + delta < 0)
     throw new SenderError(
-      `No credits left: every sourcing run costs ${RUN_COST} credit. Buy credits in your Sourcery workspace (Credits page).`
+      `No credits left: this costs ${-delta} credits and the account has ${now.balance}. ` +
+        `A sourcing run costs ${LINE_COST} credits per line. Buy credits in your Sourcery workspace (Credits page).`
     );
   const isRefund = reason === 'refund';
   const row = {
@@ -72,13 +82,38 @@ export function bookCredits(tx: Any, userId: string, eventId: string, delta: num
   return true;
 }
 
-/** Charges a customer's run. Runs without an owner (worker, CLI, staff) are free. */
-export function chargeRun(tx: Any, runId: string, ownerId: string) {
-  if (ownerId) bookCredits(tx, ownerId, `run:${runId}`, -RUN_COST, 'run');
+/**
+ * Once, after the deploy that made a credit one cent: every balance of the old kind (one credit per
+ * run, 5 EUR) is multiplied by RESCALE. Called before every booking and from the worker's calls.
+ */
+export function rescaleCredits(tx: Any) {
+  if (tx.db.creditEvent.id.find(RESCALED)) return;
+  for (const a of [...tx.db.creditAccount.iter()]) {
+    tx.db.creditAccount.userId.update({
+      ...a, balance: a.balance * RESCALE, purchased: a.purchased * RESCALE, spent: a.spent * RESCALE, updatedAt: tx.timestamp,
+    });
+    if (a.balance > 0)
+      tx.db.creditEvent.insert({ id: `rescale:${a.userId}`, userId: a.userId, delta: a.balance * (RESCALE - 1), reason: 'rescale', at: tx.timestamp });
+  }
+  tx.db.creditEvent.insert({ id: RESCALED, userId: '', delta: 0, reason: 'rescale', at: tx.timestamp });
 }
 
-/** Gives the credit back for a run that was cancelled before a worker started it. */
-export function refundRun(tx: Any, runId: string, ownerId: string) {
+/** Charges a customer's run by its lines. Runs without an owner (worker, CLI, staff) are free. */
+export function chargeRun(tx: Any, runId: string, ownerId: string, nLines: number) {
+  if (ownerId) bookCredits(tx, ownerId, `run:${runId}`, -nLines * LINE_COST, 'run');
+}
+
+/** A line of a queued run is answered from the cache: all but CACHED_LINE_COST of its price goes back. */
+export function refundCachedLine(tx: Any, runId: string, lineId: number, ownerId: string) {
   if (!ownerId || !tx.db.creditEvent.id.find(`run:${runId}`)) return;
-  bookCredits(tx, ownerId, `refund:${runId}`, RUN_COST, 'refund');
+  bookCredits(tx, ownerId, `cache:${runId}:${lineId}`, LINE_COST - CACHED_LINE_COST, 'refund');
+}
+
+/** Gives back what a run still holds (its charge less the cache refunds) when it is cancelled before a worker started it. */
+export function refundRun(tx: Any, runId: string, ownerId: string) {
+  const charge = ownerId ? tx.db.creditEvent.id.find(`run:${runId}`) : undefined;
+  if (!charge) return;
+  let left = -charge.delta;
+  for (const c of tx.db.cachedLine.runId.filter(runId)) left -= tx.db.creditEvent.id.find(`cache:${runId}:${c.lineId}`)?.delta ?? 0;
+  if (left > 0) bookCredits(tx, ownerId, `refund:${runId}`, left, 'refund');
 }

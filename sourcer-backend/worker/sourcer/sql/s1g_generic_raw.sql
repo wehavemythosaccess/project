@@ -1,15 +1,18 @@
 -- S1G raw product listings for generic BOM lines (no manufacturer part number, only a value and a package).
--- Reads {{generic}}: line_id BIGINT, spec VARCHAR (for example '100nF 0402 X7R 16V capacitor'), qty_per_board BIGINT.
+-- Reads {{generic}}: line_id BIGINT, spec VARCHAR (for example '100nF 0402 X7R 16V capacitor'), qty_per_board BIGINT,
+-- ctype VARCHAR (component type from the resolve step, '' when unknown: kind is then guessed from the spec),
+-- raw VARCHAR (the BOM text when the resolve step replaced it by spec, else '').
 -- LCSC is the only source (src column):
 --   search  : per-row WEB_SEARCH, one row per (line, phrase), 3 LCSC phrasings. A page is kept only when it is
 --             on lcsc.com and its text contains the spec's value token (or an equivalent unit form) and the
 --             package token; at most 3 pages per line, product pages with prices first.
---   szlcsc_fetch : one constructed search URL per line,
+--   szlcsc_fetch : one constructed search URL per line (two when the resolve step replaced the BOM text: one for
+--             the canonical spec, one for the BOM text in raw, since szlcsc reads codes such as 4k3 itself),
 --             one WEB_FETCH expression per row. Markdown link targets are stripped and only the first 6,000 characters
 --             of a fetched page go to the extraction (the szlcsc result table is 40,000 characters
 --             of mostly link URLs and timed out at 16,000 and 14,000 characters; 6,000 is the retry).
 --             DigiKey keyword URLs were tried and dropped: for a value and package they return category pages.
--- Page count per line is at most 3 + 1 = 4, so a batch of 15 lines stays far below the 2,000-row LLM limit.
+-- Page count per line is at most 3 + 2 = 5, so a batch of 15 lines stays far below the 2,000-row LLM limit.
 -- SEM_EXTRACT_ALL then gives one row per listed product. Extracted names never equal carried columns.
 -- Carried helper columns for s2g: kind, pkg, val_alts (value token and equivalent unit forms, lower case,
 -- no spaces), pg_val / pg_pkg (page text contains the value / package token).
@@ -95,12 +98,12 @@ FROM (
             ]
             ELSE [val]
           END AS val_alts,
-          CASE
+          coalesce(nullif(ctype, ''), CASE
             WHEN regexp_matches(lower(spec), 'led|diode') THEN 'LED'
             WHEN regexp_matches(lower(spec), 'capacitor|[0-9.]\s?[pnuµμ]f') THEN 'capacitor'
             WHEN regexp_matches(lower(spec), 'inductor|[0-9.]\s?[nuµμm]h') THEN 'inductor'
             ELSE 'resistor'
-          END AS kind
+          END) AS kind
         FROM {{generic}}
       ) AS g
             CROSS JOIN (VALUES
@@ -128,10 +131,11 @@ FROM (
         SELECT
           g.line_id, g.spec, g.qty_per_board, g.kind, g.pkg, g.val_alts,
           v.src,
-          v.pre || url_encode(trim(regexp_replace(g.spec, '(?i)\b(resistor|capacitor|inductor|chip|smd)\b', '', 'g'))) AS u
+          v.pre || url_encode(trim(regexp_replace(CASE w.n WHEN 1 THEN g.spec ELSE g.raw END,
+                                                 '(?i)\b(resistor|capacitor|inductor|chip|smd)\b', '', 'g'))) AS u
         FROM (
         SELECT
-          line_id, spec, qty_per_board,
+          line_id, spec, qty_per_board, raw,
           coalesce(regexp_extract(spec, '\b(\d{4,5})\b', 1), '') AS pkg,
           coalesce(
             nullif(regexp_extract(replace(replace(lower(spec), 'µ', 'u'), 'μ', 'u'), '(\d+(?:\.\d+)?\s?(?:[pnu]f|[pnum]h|[kmg]?ohm|[kmg]?Ω|[kmg]\b|r\b))', 1), ''),
@@ -151,17 +155,19 @@ FROM (
             ]
             ELSE [val]
           END AS val_alts,
-          CASE
+          coalesce(nullif(ctype, ''), CASE
             WHEN regexp_matches(lower(spec), 'led|diode') THEN 'LED'
             WHEN regexp_matches(lower(spec), 'capacitor|[0-9.]\s?[pnuµμ]f') THEN 'capacitor'
             WHEN regexp_matches(lower(spec), 'inductor|[0-9.]\s?[nuµμm]h') THEN 'inductor'
             ELSE 'resistor'
-          END AS kind
+          END) AS kind
         FROM {{generic}}
       ) AS g
         CROSS JOIN (VALUES
           ('szlcsc_fetch', 'https://so.szlcsc.com/global.html?k=')
         ) AS v(src, pre)
+        CROSS JOIN (VALUES (1), (2)) AS w(n)
+        WHERE w.n = 1 OR g.raw <> ''
       )
     )
   )

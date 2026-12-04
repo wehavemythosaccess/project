@@ -15,13 +15,13 @@
 //   POST /web/profile               {userId, destination}
 //   GET  /web/export?user=          everything stored for a customer
 //   POST /web/account/delete        {userId}: delete the customer's runs and keys, detach their orders
-//   GET  /web/credits?user=         {balance, purchased, spent} run credits of a customer
+//   GET  /web/credits?user=         {balance, purchased, spent} credits of a customer (one credit = one cent)
 //   POST /web/credits               {userId, credits, eventId, reason}: add (or with a negative number
 //                                   take) credits once per eventId; {booked: false} for a repeat
 import { json, queryParam, fromWeb, forbidden, body, ms, isoOf, ecbRates } from './http_util';
 import { parseEcbRates, type Mode } from './pricing';
 import { grant, revokeAll } from './access';
-import { bookCredits, creditsOf } from './credits';
+import { bookCredits, creditsOf, rescaleCredits } from './credits';
 import { createOrder, newOrderId, orderError, orderJson, recordCheckout, setLines, setStatus } from './orders';
 
 type Any = any;
@@ -227,7 +227,10 @@ export function makeWebHandlers(deps: WebDeps) {
   const credits = guard((ctx, req) => {
     const user = queryParam(req, 'user');
     if (!user || user === ALL) return bad('user parameter missing');
-    return json(ctx.withTx((tx: Any) => creditsOf(tx, user)));
+    return json(ctx.withTx((tx: Any) => {
+      rescaleCredits(tx); // once: balances from before a credit was one cent
+      return creditsOf(tx, user);
+    }));
   });
 
   const grantCredits = guard((ctx, req) => {

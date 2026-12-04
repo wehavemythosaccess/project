@@ -5,33 +5,41 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { readUpload, toBom } from "@/lib/board";
 import { CREDITS_CHANGED } from "@/app/dashboard/credits/BuyCredits";
-import { DEFAULT_COUNTRY, isCountry } from "@/lib/countries";
-import { RUN_COST } from "@/lib/credits";
+import { COUNTRY_OPTIONS, DEFAULT_COUNTRY, countryName, isCountry } from "@/lib/countries";
+import { creditsText, LINE_COST, runCost } from "@/lib/credits";
 import { dateTime, eur } from "@/lib/format";
 import {
   deleteSession,
   getSessionFile,
   listSessions,
   pickSession,
+  NEW_ORDER_EVENT,
+  fetchRunBoard,
+  storeRunBoard,
   saveSession,
   sessionStateLabel,
   setRunParam,
   updateSession,
   type OrderSession,
 } from "@/lib/session";
+import { altEligibleIds, altSearching, requestAlternatives } from "@/lib/sourcer/alternatives";
+import { boardCount, MAX_BOARDS } from "@/lib/sourcer/client";
 import { cancelRun } from "@/lib/sourcer/orders";
 import { MODES } from "@/lib/sourcer/pricing";
 import { sourceBom } from "@/lib/sourcing";
 import { usePageRestore } from "@/lib/usePageRestore";
 import type { BomLine, LineProgress, Mode, Offer, Placement, RunProgress } from "@/lib/types";
 import AlternativesRow, { isObsolete } from "../Alternatives";
+import FindAlternatives from "../FindAlternatives";
 import type { PartState } from "../BoardView";
 import { PromoField } from "../CreemPanel";
 import { useAccountSync } from "../useAccountSync";
 import { initialState, orderReducer, type Board, type FeedEvent } from "./orderReducer";
 import PartDetail from "./PartDetail";
+import UploadFormat from "./UploadFormat";
 import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, runLabel, useClock, type Timing } from "./RunStrip";
 import { ModeTabs, outlineOf, PartsTable, summarize, Viewer, type RowDetail } from "./shared";
+import { ORDERING_ENABLED, ORDERING_PAUSED } from "@/lib/ordering";
 import KicadWindow from "../kicad/KicadWindow";
 
 // The real order flow (/dashboard/order): upload a board, watch its sourcing run, order it.
@@ -58,7 +66,11 @@ const CHECKOUT_LABEL: Record<CheckoutStep, string> = {
 /** The 3D export answered with a reason to show instead of the model. */
 class ModelRefused extends Error {}
 
-export default function OrderFlow() {
+/**
+ * `runId` shows that one run on its own page (/dashboard/runs/<id>): no drop zone, and the
+ * address names the run in its path instead of `?run=`.
+ */
+export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
   const router = useRouter();
   const [state, dispatch] = useReducer(orderReducer, initialState);
   const { phase, name, placements, lines, bomFile, sourced, chosen, mode, progress, sessionId, orderId } = state;
@@ -66,6 +78,8 @@ export default function OrderFlow() {
   // Lines whose replacement suggestions are all shown. Kept here because a row remounts on progress.
   const [altsOpen, setAltsOpen] = useState<Record<string, boolean>>({});
   const [detailOf, setDetailOf] = useState<string | null>(null);
+  // The packed KiCad board of the upload, kept for the fit check of a replacement. Null without one.
+  const [kicad, setKicad] = useState<Uint8Array | null>(null);
   const [promo, setPromo] = useState("");
   // Which order button is working, and how far it got on the way to the Creem checkout.
   const [checkout, setCheckout] = useState<{ from: "found" | "all" | "remote"; step: CheckoutStep } | null>(null);
@@ -73,6 +87,8 @@ export default function OrderFlow() {
   /** A run in ?run= whose board is not stored in this browser (another device, or an agent's run). */
   const [remoteRun, setRemoteRun] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
+  /** Follows a finished run while the alternatives asked for after it are searched. */
+  const altWatch = useRef<AbortController | null>(null);
   /** The current session (run) id, for callbacks that outlive a render. */
   const sessionRef = useRef("");
   /** The uploaded file of the current board, kept for "Start again". */
@@ -83,14 +99,40 @@ export default function OrderFlow() {
   const feedId = useRef(0);
   const country = useRef<Promise<string> | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  /** The delivery country picked on this page for the next run ("" until the account's is known). */
+  const [deliverTo, setDeliverTo] = useState("");
+  const deliverRef = useRef("");
+  deliverRef.current = deliverTo;
+  /**
+   * Boards to build in the next run, chosen before it starts (an upload starts it). Each part is
+   * bought once for all boards, so MOQs, order multiples and price breaks apply to the whole need.
+   */
+  const [boards, setBoards] = useState(1);
+  const boardsRef = useRef(1);
+  boardsRef.current = boards;
   const [kicadOpen, setKicadOpen] = useState(false);
 
-  /** The delivery country of new runs: the account's, else the default. Asked once. */
-  const destination = () =>
+  /** Names the shown run in the address: `?run=` here, the path on a run's page. */
+  const showRun = useCallback(
+    (id: string | null) => {
+      if (!runPage) return setRunParam(id);
+      if (id && id !== runPage) window.history.replaceState(window.history.state, "", `/dashboard/runs/${encodeURIComponent(id)}`);
+    },
+    [runPage],
+  );
+
+  /** The account's delivery country, else the default. Asked once. */
+  const accountCountry = () =>
     (country.current ??= fetch("/api/account")
       .then((r) => (r.ok ? r.json() : null))
       .then((a) => (isCountry(a?.profile?.country) ? a.profile.country : DEFAULT_COUNTRY))
       .catch(() => DEFAULT_COUNTRY));
+
+  /**
+   * The delivery country of a new run: the one picked on the page, else the account's. Transit and
+   * customs days, and so every delivery date of the run, are computed for it.
+   */
+  const destination = async () => deliverRef.current || (await accountCountry());
 
   /**
    * Stops watching the current run. With `cancel` the run itself is stopped in the backend too,
@@ -98,6 +140,7 @@ export default function OrderFlow() {
    */
   const stop = useCallback(async (cancel: boolean) => {
     run.current?.abort();
+    altWatch.current?.abort();
     run.current = null;
     const id = sessionRef.current;
     if (!cancel || !id) return;
@@ -136,26 +179,26 @@ export default function OrderFlow() {
       run.current = controller;
       const runId = opts.runId ?? crypto.randomUUID();
       sessionRef.current = runId;
-      setRunParam(runId);
+      showRun(runId);
       seen.current = {};
       setAltsOpen({});
       if (!opts.resume) {
         const blob = opts.blob ?? null;
         blobRef.current = blob;
-        saveSession(
-          {
-            id: runId,
-            name: board.name,
-            createdAt: Date.now(),
-            bomFile: board.bomFile,
-            lines: board.lines,
-            mode: opts.mode ?? "best", // follows the page, see the effect below
-            status: "connecting",
-            placements: blob ? undefined : board.placements,
-            fileName: blob instanceof File ? blob.name : undefined,
-          },
-          blob ?? undefined,
-        );
+        const session: OrderSession = {
+          id: runId,
+          name: board.name,
+          createdAt: Date.now(),
+          bomFile: board.bomFile,
+          lines: board.lines,
+          mode: opts.mode ?? "best", // follows the page, see the effect below
+          status: "connecting",
+          placements: blob ? undefined : board.placements,
+          fileName: blob instanceof File ? blob.name : undefined,
+        };
+        saveSession(session, blob ?? undefined);
+        // The server keeps the placements too, for a file too large to store there.
+        storeRunBoard({ ...session, placements: board.placements }, blob);
       }
       dispatch({ type: "board", board, phase: "sourcing", sessionId: runId, at: Date.now(), timing: opts.timing, mode: opts.mode, orderId: opts.orderId, unpriced: opts.unpriced });
       let charged = Boolean(opts.resume);
@@ -169,7 +212,8 @@ export default function OrderFlow() {
       };
       try {
         const to = opts.resume ? "" : await destination();
-        for await (const item of sourceBom(board.lines, controller.signal, { destination: to, onProgress, runId, resume: opts.resume })) {
+        const buildQty = opts.resume ? undefined : boardsRef.current;
+        for await (const item of sourceBom(board.lines, controller.signal, { destination: to, buildQty, onProgress, runId, resume: opts.resume })) {
           if (controller.signal.aborted) return;
           dispatch({ type: "item", item });
         }
@@ -178,7 +222,7 @@ export default function OrderFlow() {
       }
       if (!controller.signal.aborted) dispatch({ type: "ended" });
     },
-    [stop, eventsOf],
+    [stop, eventsOf, showRun],
   );
 
   /** A saved board is only shown: a sourcing run is paid, so it starts on a click. */
@@ -187,12 +231,13 @@ export default function OrderFlow() {
       stop(false);
       ++boardToken.current;
       sessionRef.current = "";
-      setRunParam(null);
+      showRun(null);
       blobRef.current = null;
+      setKicad(null);
       dispatch({ type: "art", model: "" });
       dispatch({ type: "board", board: boardOf(parts, label), phase: "loaded", sessionId: "", at: Date.now() });
     },
-    [stop],
+    [stop, showRun],
   );
 
   /** Reads an uploaded file and shows its board; the 3D model follows from /api/pcb-glb. */
@@ -200,6 +245,7 @@ export default function OrderFlow() {
     const upload = await readUpload(file);
     const art = upload.art;
     const token = ++boardToken.current;
+    setKicad(upload.board ?? null);
     dispatch({ type: "art", art, model: upload.board ? "exporting" : "" });
     if (upload.board) {
       // KiCad export on Verda, about 10-30 s. The parts start as boxes and switch to their models.
@@ -239,6 +285,7 @@ export default function OrderFlow() {
         parts = (await showUpload(blob)).placements;
       } else {
         ++boardToken.current;
+        setKicad(null);
         dispatch({ type: "art", model: "" });
       }
       blobRef.current = blob;
@@ -250,17 +297,20 @@ export default function OrderFlow() {
     [stop, showUpload, source],
   );
 
-  // A reload restores the session in ?run=, else the latest unfinished one. ?board= opens a saved board.
+  // A reload restores the session in ?run=; without it the page starts empty. ?board= opens a saved board.
+  // A run not stored in this browser comes from the server when it has its board.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.has("board")) return;
+    if (!runPage && params.has("board")) return;
     let stale = false;
-    listSessions().then((all) => {
-      if (stale) return;
-      const s = pickSession(all, params.get("run"));
-      if (s) restore(s).catch((e) => dispatch({ type: "error", error: errorText(e, "Could not restore that board.") }));
-      else if (params.get("run")) setRemoteRun(params.get("run"));
-    });
+    const runParam = runPage ?? params.get("run");
+    listSessions()
+      .then(async (all) => pickSession(all, runParam) ?? (runParam ? await fetchRunBoard(runParam) : undefined))
+      .then((s) => {
+        if (stale) return;
+        if (s) restore(s).catch((e) => dispatch({ type: "error", error: errorText(e, "Could not restore that board.") }));
+        else if (runParam) setRemoteRun(runParam);
+      });
     return () => {
       stale = true;
     };
@@ -268,8 +318,24 @@ export default function OrderFlow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The picker starts on the account's country.
+  useEffect(() => {
+    accountCountry().then((c) => setDeliverTo((picked) => picked || c));
+    // Once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A reopened run brings its own board count; Start again uses it unless it is changed.
+  const runBuildQty = state.progress?.buildQty;
+  useEffect(() => {
+    if (runBuildQty) setBoards(runBuildQty);
+  }, [runBuildQty]);
+
   // Leaving the page only ends the stream: the run goes on and a reload re-attaches to it.
-  useEffect(() => () => run.current?.abort(), []);
+  useEffect(() => () => {
+    run.current?.abort();
+    altWatch.current?.abort();
+  }, []);
 
   // The empty state lists the stored sessions.
   useEffect(() => {
@@ -329,17 +395,67 @@ export default function OrderFlow() {
     source({ name, placements, lines, bomFile }, { blob: blobRef.current });
   };
 
+  // "New order" while this page is open: back to the drop zone. Only the stream ends; the run
+  // goes on in the backend and stays on the orders page.
+  useEffect(() => {
+    if (runPage) return;
+    const onNew = () => {
+      stop(false);
+      ++boardToken.current;
+      sessionRef.current = "";
+      setRunParam(null);
+      blobRef.current = null;
+      setRemoteRun(null);
+      dispatch({ type: "art", model: "" });
+      dispatch({ type: "reset" });
+    };
+    window.addEventListener(NEW_ORDER_EVENT, onNew);
+    return () => window.removeEventListener(NEW_ORDER_EVENT, onNew);
+  }, [runPage, stop]);
+
   /** Forgets the board: deletes its session and stored file, back to the drop zone. */
   const remove = async () => {
     if (!(await confirmSwitch())) return;
     await stop(false);
     if (sessionRef.current) deleteSession(sessionRef.current);
     ++boardToken.current;
+    if (runPage) return router.push("/dashboard/order");
     sessionRef.current = "";
     setRunParam(null);
     blobRef.current = null;
+    setKicad(null);
     dispatch({ type: "art", model: "" });
     dispatch({ type: "reset" });
+  };
+
+  /**
+   * Asks for alternatives for every line of the finished run that has none, then follows the run
+   * (without resetting the board or the chosen replacements) until they are searched.
+   */
+  const findAlternatives = async () => {
+    const runId = sessionRef.current;
+    if (!runId || !progress) return "No run to search alternatives for.";
+    const error = await requestAlternatives(runId, altEligibleIds(Object.values(progress.lines)));
+    if (error) return error;
+    if (runActive) return null; // the run's own stream is still open and shows the search
+    altWatch.current?.abort();
+    const controller = new AbortController();
+    altWatch.current = controller;
+    const onProgress = (p: RunProgress) =>
+      // Only the finished run's documents: while the stream connects or drops, the run stays as shown.
+      altWatch.current === controller && (p.status === "complete" || p.status === "partial") &&
+      dispatch({ type: "progress", progress: p, events: [], at: Date.now(), resumed: true });
+    (async () => {
+      try {
+        for await (const item of sourceBom(lines, controller.signal, { destination: "", onProgress, runId, resume: true })) {
+          if (controller.signal.aborted) return;
+          dispatch({ type: "item", item });
+        }
+      } catch (e) {
+        console.warn("Following the alternatives search failed:", e);
+      }
+    })();
+    return null;
   };
 
   /**
@@ -416,10 +532,22 @@ export default function OrderFlow() {
     (line: BomLine, m: Mode = mode): Offer | undefined => chosen[line.id]?.offer ?? sourced[line.id]?.offers[m],
     [chosen, sourced, mode],
   );
-  const summary = useCallback((m: Mode) => summarize(lines, offerFor, m), [lines, offerFor]);
+  /** Lines with the same part go into one run line: bought (and paid) once, on the first of them. */
+  const pooledInto = useCallback(
+    (line: BomLine) => (chosen[line.id] ? undefined : sourced[line.id]?.runLineId),
+    [chosen, sourced],
+  );
+  const summary = useCallback((m: Mode) => summarize(lines, offerFor, m, pooledInto), [lines, offerFor, pooledInto]);
   const current = useMemo(() => summary(mode), [summary, mode]);
   const ordered = Boolean(orderId);
   const unpricedCount = lines.length - current.priced;
+  /** Boards the shown run buys for (the run's own count once it is read), else the next run's. */
+  const runBoards = progress?.buildQty ?? boards;
+  const firstOfRunLine = new Map<number, BomLine>();
+  for (const line of lines) {
+    const key = pooledInto(line);
+    if (key !== undefined && !firstOfRunLine.has(key)) firstOfRunLine.set(key, line);
+  }
 
   const states: Record<string, PartState> = {};
   for (const line of lines) if (offerFor(line)) states[line.id] = "sourced";
@@ -434,6 +562,11 @@ export default function OrderFlow() {
     return {
       key: `${line.id}:${lp?.phase}:${lp?.nOffers}:${prelim ? 1 : 0}:${identity ? 1 : 0}:${lp?.nAlternatives}:${item ? 1 : 0}`,
       className: [prelim && "prelim", obsolete && "obsolete"].filter(Boolean).join(" ") || undefined,
+      pooledWith: (() => {
+        const key = pooledInto(line);
+        const first = key !== undefined ? firstOfRunLine.get(key) : undefined;
+        return first && first.id !== line.id ? first.val : undefined;
+      })(),
       waiting,
       empty: runActive ? lineStatus(lp, true) || "–" : "No price yet · needs a quote",
       tag: chosen[line.id] ? (
@@ -466,11 +599,11 @@ export default function OrderFlow() {
       ),
       onOpen: () => setDetailOf(line.id),
       openLabel: `${line.val}: details and risk analysis`,
-      after: obsolete && (
+      after: (obsolete || Boolean(lp?.nAlternatives) || Boolean(lp?.altSearch)) && (
         <AlternativesRow
           part={lp?.orderableMpn ?? line.val}
           alternatives={lp?.alternatives}
-          searching={runActive && lp?.phase !== "done"}
+          searching={(runActive && lp?.phase !== "done") || altSearching(lp)}
           colSpan={8}
           all={Boolean(altsOpen[line.id])}
           chosen={chosen[line.id]?.mpn}
@@ -479,6 +612,14 @@ export default function OrderFlow() {
           onToggle={() => setAltsOpen((prev) => ({ ...prev, [line.id]: !prev[line.id] }))}
           onEnter={() => setHover(line.id)}
           onLeave={() => setHover(null)}
+          board={kicad}
+          refs={line.refs}
+          original={{
+            mpn: lp?.orderableMpn ?? line.val,
+            manufacturer: lp?.manufacturer,
+            package: lp?.package,
+            urls: [lp?.datasheetUrl, lp?.productUrl].filter((u): u is string => Boolean(u)),
+          }}
         />
       ),
     };
@@ -489,9 +630,9 @@ export default function OrderFlow() {
   // The footnote: what the table shows right now, and where it comes from.
   const note = (() => {
     if (phase === "loaded")
-      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines through Keenable, for ${RUN_COST} credit.`;
+      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines for ${boards} ${boards === 1 ? "board" : "boards"} through Keenable, for ${creditsText(runCost(lines.length))} (${LINE_COST} per line; a line sourced in the last 24 hours costs less), with delivery dates to ${countryName(deliverTo || DEFAULT_COUNTRY)}.`;
     if (!progress) return "";
-    const fx = "converted to EUR at the day's ECB rate";
+    const fx = `for ${runBoards} ${runBoards === 1 ? "board" : "boards"}, each part bought once for all of them at the seller's minimum order, order multiple or a cheaper price break, converted to EUR at the day's ECB rate`;
     const gaps = unpricedCount
       ? ` ${unpricedCount} ${unpricedCount === 1 ? "line has" : "lines have"} no price yet: ${unpricedCount === 1 ? "it needs" : "they need"} a quote and ${unpricedCount === 1 ? "is" : "are"} left out of the totals and the order.`
       : "";
@@ -499,7 +640,7 @@ export default function OrderFlow() {
       case "missing":
         return "The sourcing backend no longer has this run (unknown or expired). Start again to source this board in a new run; every search query is paid.";
       case "no_credits":
-        return `Every sourcing run costs ${RUN_COST} credit and this account has none left, so the run did not start and nothing was charged. Buy credits, then start again.`;
+        return `A sourcing run costs ${LINE_COST} credits per line, ${creditsText(runCost(lines.length))} for this board, and this account has fewer, so the run did not start and nothing was charged. Buy credits, then start again.`;
       case "unreachable":
         return "The sourcing backend could not be reached, so there are no prices for this board yet. Nothing is estimated.";
       case "connecting":
@@ -552,13 +693,14 @@ export default function OrderFlow() {
                 className="btn-s"
                 disabled={state.busy}
                 onClick={() => {
+                  if (runPage) return router.push("/dashboard/order");
                   setRemoteRun(null);
                   setRunParam(null);
                 }}
               >
                 Upload a board instead
               </button>
-              <button className="btn" disabled={state.busy} aria-busy={busyOn("remote")} onClick={() => placeOrder(false, remoteRun)}>
+              <button className="btn" disabled={!ORDERING_ENABLED || state.busy} title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED} aria-busy={busyOn("remote")} onClick={() => placeOrder(false, remoteRun)}>
                 {busyOn("remote") ? CHECKOUT_LABEL[checkout!.step] : "Order this run"}
               </button>
             </div>
@@ -586,7 +728,8 @@ export default function OrderFlow() {
           }
           meta={
             lines.length > 0 &&
-            `${bomFile ? `BOM: ${bomFile}` : "BOM from board footprints"} · ${lines.length} lines · ${current.priced} priced`
+            `${bomFile ? `BOM: ${bomFile}` : "BOM from board footprints"} · ${lines.length} lines · ${current.priced} priced` +
+              (phase !== "loaded" ? ` · ${runBoards} ${runBoards === 1 ? "board" : "boards"}` : "")
           }
           progress={lines.length > 0 ? current.priced / lines.length : undefined}
           hud={
@@ -603,7 +746,26 @@ export default function OrderFlow() {
             )
           }
           actions={
+            !runPage && (
             <>
+              <BoardsField value={boards} onChange={setBoards} disabled={runActive} />
+              <label className="deliver-to" title="Delivery dates (transit and customs) of the next sourcing run are computed for this country">
+                <span className="label dim">Deliver to</span>
+                <select
+                  value={deliverTo}
+                  disabled={runActive || !deliverTo}
+                  onChange={(e) => setDeliverTo(e.target.value)}
+                  autoComplete="country"
+                >
+                  {!deliverTo && <option value="">…</option>}
+                  {COUNTRY_OPTIONS.map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <UploadFormat />
               <button className="btn" onClick={() => fileRef.current?.click()}>
                 Upload file
               </button>
@@ -624,14 +786,25 @@ export default function OrderFlow() {
                 }}
               />
             </>
+            )
           }
           empty={
-            <div className="dropzone">
-              <p className="display-s">Drop a board</p>
-              <p className="label dim">KiCad board (.kicad_pcb), placement file (*-pos.csv), or a zip of the project or the Gerbers</p>
-            </div>
+            runPage ? (
+              <div className="dropzone">
+                <p className="label dim">
+                  {phase === "idle"
+                    ? "Loading the run…"
+                    : "No board drawing for this run: it was started by an agent or before boards were stored. Its lines and offers are on the right."}
+                </p>
+              </div>
+            ) : (
+              <div className="dropzone">
+                <p className="display-s">Drop a board</p>
+                <p className="label dim">KiCad board (.kicad_pcb), placement file (*-pos.csv), or a zip of the project or the Gerbers</p>
+              </div>
+            )
           }
-          onDrop={loadFile}
+          onDrop={runPage ? undefined : loadFile}
         />
 
         <div className="powered">
@@ -680,9 +853,12 @@ export default function OrderFlow() {
                       </Link>
                     )}
                     {!runActive && !ordered && RUN_RETRY.has(progress.status) && (
-                      <button className="btn ghost small" onClick={startAgain} title={`Starts a new sourcing run for this board for ${RUN_COST} credit`}>
+                      <button className="btn ghost small" onClick={startAgain} title={`Starts a new sourcing run for this board for ${creditsText(runCost(lines.length))}`}>
                         Start again
                       </button>
+                    )}
+                    {!ordered && (progress.status === "complete" || progress.status === "partial") && (
+                      <FindAlternatives lines={Object.values(progress.lines)} onFind={findAlternatives} />
                     )}
                     <button className="btn ghost small" onClick={remove} title="Removes this board and its stored file from this browser">
                       New board
@@ -692,7 +868,7 @@ export default function OrderFlow() {
               />
             )}
 
-            <PartsTable lines={lines} offerFor={offerFor} today={state.today} onHover={setHover} detail={detail} />
+            <PartsTable lines={lines} offerFor={offerFor} today={state.today} onHover={setHover} detail={detail} boards={runBoards} />
             {detailLine && (
               <PartDetail
                 key={detailLine.id}
@@ -711,6 +887,12 @@ export default function OrderFlow() {
                   {ordered ? "Order total" : `${current.priced} of ${lines.length} lines priced`}
                 </p>
                 <p className="display-s">{current.priced ? eur(current.total) : "–"}</p>
+                {current.priced > 0 && (
+                  <p className="label dim order-per-board">
+                    {runBoards > 1 && `${eur(current.total / runBoards)} per board · `}
+                    {current.sellers} {current.sellers === 1 ? "seller" : "sellers"}
+                  </p>
+                )}
               </div>
               {ordered ? (
                 <p className="status">
@@ -722,18 +904,19 @@ export default function OrderFlow() {
                 </p>
               ) : phase === "loaded" ? (
                 <button className="btn big" onClick={() => source({ name, placements, lines, bomFile })}>
-                  Start sourcing · {lines.length} lines · {RUN_COST} credit
+                  Start sourcing · {lines.length} lines · {boards} {boards === 1 ? "board" : "boards"} · {creditsText(runCost(lines.length))}
                 </button>
               ) : (
                 <div className="order-actions">
                   {runActive && current.priced > 0 && (
-                    <button className="btn ghost" disabled={state.busy} aria-busy={busyOn("found")} onClick={() => placeOrder(true)}>
+                    <button className="btn ghost" disabled={!ORDERING_ENABLED || state.busy} title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED} aria-busy={busyOn("found")} onClick={() => placeOrder(true)}>
                       {busyOn("found") ? CHECKOUT_LABEL[checkout!.step] : "Order what is found so far"}
                     </button>
                   )}
                   <button
                     className="btn big"
-                    disabled={phase !== "ready" || state.busy || current.priced === 0}
+                    disabled={!ORDERING_ENABLED || phase !== "ready" || state.busy || current.priced === 0}
+                    title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED}
                     aria-busy={busyOn("all")}
                     onClick={() => placeOrder(false)}
                   >
@@ -752,8 +935,8 @@ export default function OrderFlow() {
         ) : (
           <div className="demo-empty">
             <div>
-              <p>Load a board to see its parts, three ways to buy them and the total.</p>
-              {history.length > 0 && (
+              <p>{runPage ? "Loading the run…" : "Load a board to see its parts, three ways to buy them and the total."}</p>
+              {!runPage && history.length > 0 && (
                 <div className="recent-boards">
                   <p className="label dim">Recent boards</p>
                   <ul>
@@ -775,5 +958,38 @@ export default function OrderFlow() {
         )}
       </div>
     </div>
+  );
+}
+
+/** Boards to build in the next run: typed, or one of the quick picks of the list. */
+function BoardsField({ value, onChange, disabled }: { value: number; onChange: (n: number) => void; disabled?: boolean }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  return (
+    <label className="build-qty" title="How many boards to build: each part is bought once for all of them, before the run starts">
+      <span className="label dim">Boards</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={MAX_BOARDS}
+        step={1}
+        list="build-qty-picks"
+        value={text}
+        disabled={disabled}
+        onChange={(e) => {
+          setText(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && boardCount(n) === n) onChange(n);
+        }}
+        onBlur={() => setText(String(value))}
+        aria-label="Boards to build"
+      />
+      <datalist id="build-qty-picks">
+        {[1, 5, 10, 100].map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+    </label>
   );
 }

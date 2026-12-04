@@ -37,6 +37,8 @@ export interface SourcedItem {
   lineId: string;
   /** Sourcing run the offers came from. Absent on the landing demo's simulated items. */
   runId?: string;
+  /** The run's line this BOM line went into; lines with the same part share one and are bought once. */
+  runLineId?: number;
   /** Offers read before the line's verdict is final: they may still change. */
   provisional?: boolean;
   offers: Record<Mode, Offer>;
@@ -72,6 +74,10 @@ export interface LineProgress {
   nAlternatives: number;
   /** What the run found as replacements, best fit first. Absent before there are any. */
   alternatives?: Alternative[];
+  /** Alternatives asked for after the run: status of the newest request that covers the line. */
+  altSearch?: "queued" | "running" | "done" | "failed";
+  /** Alternatives can still be asked for: a part number (not a generic passive), none found, not searched yet. */
+  altEligible?: boolean;
 }
 
 /** A replacement the run suggests for a part, mostly one that is obsolete. */
@@ -85,6 +91,8 @@ export interface Alternative {
   /** What differs from the original, as the part's pages state it. */
   differences?: string;
   compatibility?: string;
+  /** Pages the run read about the part. */
+  urls?: string[];
   /** The cheapest offer for it in the quantity needed, priced in EUR with an arrival date. Absent: it cannot be bought yet. */
   offer?: Offer;
 }
@@ -103,6 +111,8 @@ export interface StageActivity {
 
 export interface RunProgress {
   runId?: string;
+  /** Boards the run buys parts for; every line's need is qty per board x boards. Absent until the run is read. */
+  buildQty?: number;
   status: "connecting" | "queued" | "running" | "complete" | "partial" | "failed" | "cancelled" | "unreachable" | "missing" | "no_credits";
   /** Runs queued or running before ours, while ours waits. */
   queueAhead?: number;

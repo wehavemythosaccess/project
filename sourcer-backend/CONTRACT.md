@@ -31,6 +31,7 @@ repo: keys and tokens come from the environment.
 | `worker/sourcer/stages.py`, `worker/sourcer/sql/*.sql` | stage registry and SQL templates |
 | `worker/sourcer/stdb.py`, `mappers.py` | reducer calls and row mapping |
 | `worker/sourcer/pipeline.py`, `service.py`, `__main__.py`, `config.py` | chain per shard, run queue loop, CLI |
+| `worker/sourcer/alternatives.py` | alternatives on request: phase 3 only, for lines of a finished run |
 | `schema/` | JSON Schema of the run document |
 | `module/src/agent.ts`, `agent_tables.ts`, `sha256.ts` | ordering MCP server for agents (see "Ordering MCP") |
 | `README.md`, `.env.example`, `scripts/` | how to run it |
@@ -61,6 +62,10 @@ for `keenable.py`; delete it when `keenable.py` exists.
 | `SOURCER_MAX_SHARDS` | upper bound of shards per run (0: one shard per key) | `0` |
 | `SOURCER_CACHE_TTL_S` | a line sourced at most this long ago is replayed from the line cache (0: cache off) | `86400` |
 | `SOURCER_CACHE_REPLAY_GAP_S` | seconds between two replayed lines; the pauses of one run add up to at most 20 s | `0.25` |
+| `SOURCER_RESOLVE` | `0`: no resolve step, lines are searched as uploaded (see "Resolve step") | on |
+| `SOURCER_RESOLVE_TIMEOUT_S` | the resolve step waits at most this long for the model, then the lines it has no answer for are searched as uploaded | `20` |
+| `SOURCER_RESOLVE_REASONING_EFFORT` | `reasoning_effort` sent with the resolve call | the model's default |
+| `VERDA_INFERENCE_API_KEY`, `VERDA_INFERENCE_MODEL`, `VERDA_INFERENCE_BASE_URL` | Verda inference for the resolve step, the same variables as the risk worker ("Dashboard"); without the key there is no resolve step | – |
 
 A key is never logged, stored or sent to SpacetimeDB. Keys are referred to by label
 `k0`, `k1`, … in load order.
@@ -74,10 +79,11 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | Stage | Template | Reads | Web | Ingested into |
 |---|---|---|---|---|
 | `S0` | `s0_seed.sql` | `{{anchor}}` (any existing result set, for the one-row cross join) + `{{param:values}}` | no | `bom_line` |
-| `S1A` | `s1a_prelim_pages.sql` | `{{seed}}` | search | – |
+| `XR` | no Keenable query: the resolve step (Verda), one record per shard, cost 0 | the BOM lines | no | – (resolution in the query notes, see "Resolve step") |
+| `S1A` | `s1a_prelim_pages.sql` | `{{seed}}`, `{{terms}}` (inline table: `line_id`, `term`, `excl`; the BOM string of each line plus the resolved spellings, and the excluded variants) | search | – |
 | `S1` | `s1_prelim.sql` | `{{s1a}}` | no | `prelim` |
 | `S2` | `s2_candidates.sql` | `{{seed}}`, `{{prelim}}` | no | – |
-| `XG` | inline subquery (no query of its own) | `{{seed}}` | no | – (`{{generic}}`: `line_id`, `spec` = part number cell plus description, `qty_per_board`, for the generic lines of the batch) |
+| `XG` | inline subquery (no query of its own) | `{{seed}}` | no | – (`{{generic}}`: `line_id`, `spec` = the resolved canonical spec, else part number cell plus description, `qty_per_board`, `ctype` = resolved component type or `''`, for the generic lines of the batch) |
 | `S1G` | `s1g_generic_raw.sql` | `{{generic}}` | search + fetch + LLM | – |
 | `S2G` | `s2g_generic_candidates.sql` | `{{generic}}`, `{{generic_raw}}`, `{{param:max_generic}}` | no | – |
 | `XC` | inline subquery (explicit casts, no query of its own) | S2 and S2G output | no | – (the phase-2 batch's candidates when it has both kinds of lines) |
@@ -86,7 +92,7 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | `S4` | `s4_verdict.sql` | `{{offers}}`, `{{seed}}` | no | `verdict` (stage `S4`) |
 | `S3BR` | `s3b_broker_raw.sql` | `{{verdict}}` (it selects the original lines that are UNAVAILABLE, NO_PRICE or NO_DATA), `{{candidates}}` | search + fetch | – |
 | `S3B` | `s3_offers_norm.sql` again | `{{offers_raw}}` = S3BR output | no | `offer` (stage `S3B`) |
-| `S5S` | `s5_alt_seed.sql` | `{{verdict}}`, `{{prelim}}`, `{{param:build_qty}}` | no | – |
+| `S5S` | `s5_alt_seed.sql` | `{{verdict}}`, `{{prelim}}`, `{{param:build_qty}}`, `{{param:alt_scope}}` (`flagged` in a run, `all` for alternatives on request) | no | – |
 | `S5P` | `s5_alt_pages.sql` | `{{alt_seed}}` | search | – |
 | `S5X` | `s5_alt_extract.sql` | `{{alt_pages}}` (the side result set the server stores for S5P, named in its notes as "Per-row search pages saved as result set rXXXX", not S5P's own id), `{{alt_seed}}` | no (LLM) | – |
 | `S5` | `s5_alt_tag.sql` | `{{alt_extract}}`, `{{alt_seed}}` | no (LLM) | `alternative` |
@@ -96,12 +102,22 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | `S6V` | `s4_verdict.sql` again | S6 output | no | `verdict` (stage `S6V`) |
 | `S8R` | `s8r_refresh_raw.sql` | `{{picks}}` (offers behind each line's best answers; a subquery the worker writes into the SQL over the merged offer and verdict sets) | fetch | – |
 | `S8` | `s8_refresh.sql` | `{{picks}}`, `{{refresh_raw}}` (S8R output) | no | `offer_check` |
-| `T0` | `t0_transit.sql` | `{{anchor}}` | no | – (the transit table, once per shard) |
+| `T0` | `t0_transit.sql` | `{{anchor}}`, `{{param:destination}}` | no | – (the transit table for the run's destination, once per shard) |
 
 `S1A`, `S1G`, `S2G`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R`, `S8R` are intermediate: their queries are recorded in
 the `query` table (stage name as above) but their rows are not ingested.
 
 Generic lines (`kind` = `generic`) go per batch through `XG`, `S1G` and `S2G` instead of `S1A`, `S1`, `S2` (a batch with only generic lines runs none of those three; a batch without generic lines runs none of the three generic queries and no merge). Identification batches (`SOURCER_IDENT_BATCH_LINES`) hold one kind of line each; a phase-2 batch reads the union of its identification batches' seeds, prelims and candidates as inline subqueries (`XC` when both kinds are in it). From there a generic line is like any other: its candidates (role `generic_match`, `mpn` = the spec, `search_mpn` = a chosen part number, up to `SOURCER_MAX_GENERIC` per line) are priced by `S3R`/`S3` (an offer is kept only when its offered part number matches the `search_mpn` of its own candidate, so several `search_mpn` under one `line_id` do not mix), `S4` keeps one verdict row per generic line (the best part number's: OK, PRICE_CRAZY, NO_PRICE, UNAVAILABLE, NO_DATA in that order, then the lowest extended price; its `mpn` is that part number) and the offers of all chosen part numbers stay under the line. Generic lines are sourced on LCSC only: `S1G` keeps lcsc.com search pages and the szlcsc search page, `S3R` searches a `generic_match` candidate with two LCSC phrasings, keeps only lcsc.com pages and leaves it out of the DigiKey branch (a batch whose candidates are all generic matches runs `S3RA`, the search branch alone), and `S3BR` does not run for them. `S8R`/`S8` re-read the picks as usual. The alternatives branch (`S5S` ... `S6V`) skips generic lines (it selects role `original` and joins the prelim, which a generic line does not have). After `S2G` a pure-SQL query (stage `S1`, batch `8000000 + identification batch`) ingests one `prelim` row per generic line from its best `S2G` candidate: `orderable_mpn` = the chosen part number, `manufacturer`, `package`, `function` (the product description, else the spec), `lifecycle` null.
+
+### Resolve step (`resolve.py`, query stage `XR`)
+
+Before the shards start (`pipeline.run`), the lines of the shards (not the cached ones) are sent to Verda inference in one JSON-mode chat completion per 40 lines, all chunks at once, `temperature` 0, at most `SOURCER_RESOLVE_TIMEOUT_S` (20 s) in all. Input per line: the part number cell and the description. The answer per line is checked in Python and kept only when the model says `confidence: high`:
+
+- `kind` `mpn`: `terms`, the part number as distributors list it plus other spellings (at most 2, each sharing a run of 5 characters with a digit with the BOM string; one that is part of the BOM string would only widen the page filter and is dropped), and `exclude`, near variants that must not be matched (at most 4, as dotless upper-case keys; one that is part of the BOM string or a term, or only a packaging form of it, a `T` inserted or `R`/`T` swapped at the end, is dropped). `S1A` searches every term with the 4 phrases (the key of each row is the key of its term, so a page is kept when it names any of them) and drops pages whose url or title contains an excluded key; `S1` drops pages whose extracted part number is an excluded key.
+- `kind` `generic`: a canonical spec built from the type, the value in base units, the package and dielectric, voltage, tolerance and power, in the form the `S1G` regexes read: `4.3kohm 0603 resistor`, `180mohm 0805 resistor`, `100pF 0603 capacitor`, `100nF 0402 X7R 16V capacitor`, `red 0603 LED`. It replaces the part number cell plus description in `{{generic}}`, and `ctype` (the type) replaces S1G's guess of the kind, which defaults to resistor.
+- The line is routed by the resolved kind (`mpn` lines through `S1A`/`S1`/`S2`, `generic` lines through `XG`/`S1G`/`S2G`). `bom_line.mpn` and `bom_line.kind` stay as uploaded, as does everything in the run document, so the line cache key (`kind|mpn|need|destination`) is the same as before and a cached line is replayed without a model call.
+
+Each shard gets one `query` row with stage `XR`, batch 0, cost 0, `n_queries` 0 (no Keenable query; the web app does not show `X` stages as steps). Its notes are `sourcer resolve: <summary>` (model, lines resolved, time, the reason when it fell back) and one `sourcer resolve: {"line_id":…,"bom":…,"kind":…,"terms"|"spec":…}` per resolved line. A resumed run takes the resolution from these notes instead of asking again, so its queries keep their SQL and are reused. Without `VERDA_INFERENCE_API_KEY`, with `SOURCER_RESOLVE=0`, on a Verda error, a timeout or unparseable output, the lines concerned are searched exactly as uploaded; the step never fails a run.
 
 Rules every template follows (proven on the live service):
 
@@ -140,21 +156,30 @@ match), `role` (`original` | `alternative` | `generic_match`), `drop_in` (NULL f
 (`qty=price;qty=price`), `currency`, `packaging`, `dispatch_days`, `factory_lead_weeks`,
 `next_incoming_date` (YYYY-MM-DD), `next_incoming_qty`, `ships_from` (ISO alpha-2),
 `date_code`, `condition`, `warranty_claim`, `buy_url`, `stock_evidence` LIST<VARCHAR>,
-`price_breaks_evidence` LIST<VARCHAR>.
+`price_breaks_evidence` LIST<VARCHAR>, and optionally `order_multiple` (the seller sells only multiples of
+this quantity: reel, tray, tube or a stated multiple; NULL if the page states none) and `full_reel_qty` (pieces
+on one full reel when the offer is sold as full reels only; NULL otherwise).
 
 `S3`, `S3B`, `S6` (normalised offers, the rows the frontend sees) → every raw column plus:
 `seller_class` (`standard` | `standard_via_aggregator` | `broker` | `marketplace` | `unknown`),
-`dist_key` (canonical seller name), `stock_n` BIGINT, `need_qty`, `order_qty`,
+`dist_key` (canonical seller name), `stock_n` BIGINT, `need_qty`, `order_qty` (the quantity that would be
+bought for `need_qty`, see `s3_offers_norm.sql`), `order_multiple`, `full_reel_qty` (both nullable),
 `breaks` LIST<STRUCT(q BIGINT, p DOUBLE)>, `unit_price_at_need` DOUBLE, `lead_weeks`,
 `search_url` (constructed search URL on the seller's site, when known),
 `eta_basis` (`in_stock` | `incoming_stock` | `factory_lead_time` | `unknown`),
 `eta_earliest` DATE, `eta_latest` DATE, `dispatch_days_used`, `transit_days_used`,
 `outside_eu` BOOLEAN, `shipping_basis` (text: which rule, which numbers are from the page),
 `flags` LIST<VARCHAR> (for example `non_usd`, `placeholder_stock`, `price_zero`,
-`stale_incoming_date`, `variant_suffix`, `aggregator_prose`, `no_evidence`).
+`stale_incoming_date`, `over_need` (order_qty above need_qty: MOQ, order multiple or a cheaper larger break),
+`variant_suffix`, `aggregator_prose`, `no_evidence`).
+Buy quantity: `order_qty` starts at the largest of `need_qty`, `moq` (unknown: 1) and the smallest break, rounded
+up to `order_multiple` (else `full_reel_qty`, else 1); a larger break (rounded up the same way, not above a known
+stock) replaces it when `order_qty × unit_price_at_need` is lower or equal. `eta_basis` `in_stock` needs
+`stock_n >= order_qty`.
 
 `S4`, `S6V` → `line_id`, `role`, `mpn` (= `search_mpn`; for a generic line the best chosen part number), `verdict`
-(`OK` | `UNAVAILABLE` | `PRICE_CRAZY` | `NO_DATA`), `need_qty`, `total_auth_stock`,
+(`OK` | `UNAVAILABLE` | `PRICE_CRAZY` | `NO_DATA`; UNAVAILABLE = no authorised offer with `stock_n >= order_qty`;
+the best authorised offer is the one with the lowest `order_qty × unit_price_at_need`), `need_qty`, `total_auth_stock`,
 `best_auth_dist`, `best_auth_mpn`, `best_auth_unit_usd`, `best_auth_ext_usd`,
 `best_auth_url`, `ref_price`, `price_ratio`, `auth_lead_weeks_min`, `max_broker_stock`,
 `min_broker_usd`, `n_offers`, `eta_standard_earliest` DATE, `eta_overall_earliest` DATE,
@@ -170,8 +195,14 @@ match), `role` (`original` | `alternative` | `generic_match`), `drop_in` (NULL f
 `prev_unit_price`, `fresh_unit_price`, `fresh_evidence` LIST<VARCHAR>.
 
 `T0` (transit table) → `seller_pattern` (regex on lower-case seller, or NULL), `origin`
-(ISO alpha-2 group key, or NULL), `dispatch_days`, `transit_days`, `sourced` BOOLEAN,
-`note`. One profile, the Germany figures, applied to every EU destination.
+(ISO alpha-2 group key, or NULL), `dispatch_days`, `transit_days`, `customs_days`, `sourced` BOOLEAN,
+`note`. Computed for the run's `destination` (`{{param:destination}}`, two letters, else `DE`): transit from a
+matrix of the seller's zone (DigiKey, Mouser, TME, DiGi Electronics, Win Source, else the origin's region EU / US /
+Asia / unknown) and the destination region (EU, rest of Europe, North America, Asia, rest of the world), at most 2
+days inside one country; customs 0 inside one customs zone (the EU, or one country) and for DigiKey and Mouser into
+the EU, 1 for DigiKey and Mouser elsewhere, else 2. Duty and VAT are not modelled. `S3` / `S3B` / `S6` add the
+customs days to the transit, so `transit_days_used` (and `delivery.transit_days`) includes them; `shipping_basis`
+says how many.
 
 ## Python interfaces
 
@@ -230,19 +261,20 @@ def run(run_id: str, lines: list[dict], pool: KeyPool, stdb: Stdb, cfg: Config) 
 def serve(pool, stdb, cfg) -> None    # polls for queued runs, claims one, runs it
 ```
 
-CLI: `python -m sourcer serve` and `python -m sourcer run --bom file.csv|json [--run-id X]`.
+CLI: `python -m sourcer serve` and `python -m sourcer run --bom file.csv|json [--run-id X]`. `python -m sourcer resolve --bom file | --line 'part|description' ...` runs only the resolve step and prints each line with its `route` and `resolve` (no search, no database).
 
 ## Module: reducers and tables
 
 Start from the existing `module/src/index.ts`. Reducers called by the worker (identity
 listed in env `INGEST_IDENTITIES`): `claim_run`, `begin_query`, `ingest_seed`,
 `ingest_prelim`, `ingest_offers`, `ingest_verdicts`, `ingest_alternatives`,
-`ingest_checks`, `fail_query`, `finish_shard`, `rebuild_doc`. Reducers any user may call
+`ingest_checks`, `fail_query`, `finish_shard`, `rebuild_doc`, `claim_alternatives`, `finish_alternatives`. Reducers any user may call
 (a signed-in user once env `AUTH_ISSUERS` is set, anyone before; `README.md`, "Callers"):
 `request_run(run_id, bom_name, lines BomLineIn[], build_qty u32, destination string)`,
 which stores the lines and sets `run.status = 'queued'`; and
 `upload_bom_csv(run_id, bom_name, csv string, build_qty u32, destination string)`, which
-parses a CSV BOM inside the module (`module/src/csv.ts`) and then does the same.
+parses a CSV BOM inside the module (`module/src/csv.ts`) and then does the same; and
+`request_alternatives(run_id, line_ids u32[])` for the run's owner (see "Alternatives on request").
 `create_run(run_id, bom_name, n_lines, build_qty, destination, shards ShardSpec[], note)` (writer-only) creates a run directly in `running` (CLI `run`; idempotent for the same shard labels). `finish_query(run_id, query_key, result_set_id, total_rows option, duration_ms option, notes, cost_usd)` closes an intermediate query. `delete_run` stays writer-only.
 
 Wire rows: the row types in `module/src/index.ts` are the source of truth, and `mappers.py` sends exactly their fields (an unknown or missing field is rejected). Optional fields, for example `seller_class`, are sent as `{"some": v}` / `{"none": []}`; `check_status`, `drop_in`, `verdict`, `role`, the mpns and the url of a check are plain. A query's rows replace the line's earlier rows of the same stage: the second verdict pass (batch number `b + 1000`, stage `S4`) is a newer query for the same lines and replaces the first pass's verdicts.
@@ -302,6 +334,61 @@ Only `serve` uses the cache; the CLI `run` sources every line.
   shards as before; the cached ones form one more shard with label `CACHE` and key label `cache`, which the
   worker replays (pause `SOURCER_CACHE_REPLAY_GAP_S` between two lines) and finishes with `finish_shard`. A
   run of cached lines only has just that shard. If a replay fails the shard is `failed` and the run `partial`.
+
+## Alternatives on request (`module/src/alt_tables.ts`)
+
+A run searches alternatives only for its flagged lines (`S5S`: verdict not OK, or lifecycle NRND, LAST_TIME_BUY,
+OBSOLETE). The run owner can ask for alternatives for the other lines afterwards; the worker then runs only the
+alternatives phase for them.
+
+| Table | Rows | Columns |
+|---|---|---|
+| `alt_request` (public, row-level security by `run_id`) | one per request | `id` (`<runId>:A<n>`), `run_id` (indexed), `n` (1, 2, ... per run), `line_ids`, `status` (`queued` \| `running` \| `done` \| `failed`), `owner_id` (who asked, `''` for staff), `worker_id`, `credits` (charged), `error`, `created_at`, `updated_at`, `finished_at` |
+
+- Eligible lines: seeded (`bom_line`) lines whose `kind` is not `generic`, that have no `alternative` row and were
+  not in a `done` request of the run. Generic lines never get alternatives.
+- `request_alternatives(run_id, line_ids u32[])` (user): only the customer who queued the run (`run.owner_id`)
+  or a staff identity may call it; the run must not be `failed` or `cancelled`. Empty `line_ids`: every eligible
+  line. A no-op while a request of the run is `queued` or `running` (a second click does nothing), and on a
+  finished run when no requested line is eligible. On a `complete` or `partial` run `line_ids` is stored as the
+  eligible requested lines; asked while the run is `queued` or `running`, the ids are stored as given (empty: all)
+  and narrowed at claim. Billing: `ALT_PASS_CREDITS` in `alt_tables.ts`, default `0` (free); above 0 the owner
+  is charged that many credits under `credit_event` id `alts:<request id>` in the same transaction.
+- `claim_alternatives(id, worker_id)` (writer): a `queued` request of a `complete` or `partial` run becomes
+  `running` with its eligible lines; with none left it is `done` at once (error `no line left to search`).
+- `finish_alternatives(id, status, error)` (writer): status `done` or `failed`; a second call does nothing.
+  A `queued` request may also be finished this way (run cancelled or failed before it was claimed).
+- The pass writes its queries and rows like a run does (`begin_query`, `ingest_alternatives`, `ingest_offers`
+  stage `S6`, `ingest_verdicts` stage `S6V`) under the shard that holds each line; `run.status` stays as it was,
+  and the document is rebuilt after every ingested query and after each of the three reducers above.
+- Run document: every line has `alt_search`, the status of the newest request that covers it, or null. A
+  request still waiting for its run with no line ids covers every line that is not generic.
+
+Worker (`serve`, `worker/sourcer/alternatives.py`): after the queued runs, while fewer than
+`SOURCER_MAX_CONCURRENT_RUNS` runs and requests are active, it takes the oldest `queued` request. One whose run is
+`queued` or `running` waits; one whose run is `failed`, `cancelled` or gone is finished as `failed`. Otherwise it calls
+`claim_alternatives` and runs only the alternatives phase (`S5S`, `S5P`, `S5X`, `S5`, `S6C`, `S6R`, `S6`, `S6V`, with
+the same retries, rate-limit pauses, key switching and halving as in a run) for the claimed lines:
+
+- Lines are grouped by the shard that holds them (`bom_line.shard_label`, also `CACHE` for replayed lines); every
+  query is written under that shard, on its key when the pool has it, else on a pool key. Per shard `T0` runs at
+  batch 0 (reused when the shard ran it with the same SQL), then the lines go in batches of `SOURCER_BATCH_LINES`,
+  batch numbers `10000000 + b` (the same in every pass, so a pass asked again after a failure reuses the queries
+  that finished with identical SQL).
+- No identification or pricing query is made. `{{verdict}}` (the line's `S4` rows), `{{prelim}}` (its `S1` row;
+  `bom_mpn`, `pins`, `body_mm` from its `extra_json`) and `{{seed}}` (its `bom_line` row) are written into the SQL
+  as `VALUES` cross-joined with the anchor result set, like `S0`. They come from the database instead of the run's
+  result sets because lines replayed from the line cache have no result sets in the run. A line without a prelim
+  row or an original `S4` row is not searched.
+- `S5S` runs with `alt_scope = all`: every original line of the inputs is seeded, `flag_reason` keeps the reasons of
+  a flagged line and is `requested` otherwise. Generic lines are never in a request, and `S5S` keeps only role
+  `original`.
+- New `S5` rows replace the line's earlier `S5` rows (none, since only lines without alternatives are requested);
+  `S6`, `S6V` and `S8` line stages that were `done` become `stale`, as for any newer query of an earlier stage.
+- When every shard ran through, `finish_alternatives(id, 'done')`; with any failed stage `failed`, with the
+  failures in `error` (those lines can be asked for again). A worker that stops leaves the request `running`;
+  the next `serve` runs it again (finished queries are reused), or fails it if it was claimed more than 30
+  minutes earlier.
 
 ## Ordering MCP (`module/src/agent.ts`)
 
@@ -370,16 +457,22 @@ quotes; their orders stay for the books without an owner), `GET /web/credits?use
 (`{balance, purchased, spent}`), `POST /web/credits {userId, credits, eventId, reason}` (books the
 change once per `eventId`, answers `booked: false` for a repeat).
 
-## Run credits (`module/src/credits.ts`)
+## Credits (`module/src/credits.ts`)
 
-Every run a customer queues (`upload_bom_csv`, `request_run`, MCP `source_bom`) costs one credit,
-taken from the private `credit_account` (`user_id`, `balance`, `purchased`, `spent`) in the same
-transaction; without one the call fails with `No credits left: ...` and no run is created. Runs
-without an owner (worker, CLI, staff) are free. A run cancelled while still `queued` (`cancel_run`,
-or the worker's `close_run`) gets its credit back. Every change is one row in the private
-`credit_event` (`id` = `creem:<checkout id>`, `run:<run id>` or `refund:<run id>`, `user_id`,
-`delta`, `reason`, `at`), which makes each booking happen once. The web app adds bought credits
-from the Creem webhook through `POST /web/credits`.
+One credit is one cent. Every run a customer queues (`upload_bom_csv`, `request_run`, MCP
+`source_bom`) costs `LINE_COST` = 50 credits per line, taken from the private `credit_account`
+(`user_id`, `balance`, `purchased`, `spent`) in the same transaction; without them the call fails
+with `No credits left: ...` and no run is created. Runs without an owner (worker, CLI, staff) are
+free. A line that `plan_cache` answers from the line cache costs `CACHED_LINE_COST` = 5: the other
+45 go back when the hit is planned. A run cancelled while still `queued` (`cancel_run`, or the
+worker's `close_run`) gets back what it still holds. Every change is one row in the private
+`credit_event` (`id` = `creem:<checkout id>`, `run:<run id>`, `cache:<run id>:<line id>`,
+`refund:<run id>`, `risk:<uuid>`, `risk-refund:<uuid>`, `signup:<user id>`; `user_id`, `delta`,
+`reason`, `at`), which makes each booking happen once. The web app adds bought credits through
+`POST /web/credits` and takes 50 for a part risk analysis the same way, with a negative number.
+
+Until 2026-12-04 a credit was one run (5 EUR). The first booking, balance read or worker call
+after that deploy multiplies every account by 500 once (`rescale:<user id>`, marker `rescale:done`).
 
 ## Run document (what `assemble.ts` returns and `run_doc.json` stores)
 
@@ -407,6 +500,7 @@ from the Creem webhook through `POST /web/credits`.
       "verdict": { /* same shape as the line verdict */ },
       "offers": [ /* Offer */ ]
     }],
+    "alt_search": null,           // queued | running | done | failed: newest alternatives request for the line
     "progress": { "S1": "done", "S3": "done" }
   }]
 }
@@ -419,6 +513,7 @@ from the Creem webhook through `POST /web/credits`.
   "stage": "S3", "seller": "", "seller_class": "standard", "offered_mpn": "", "supplier_pn": null,
   "stock": 0, "stock_raw": "", "moq": null, "currency": "USD",
   "price_breaks": [{ "qty": 1, "price": 0 }], "unit_price_at_need": null, "order_qty": null,
+  "order_multiple": null, "full_reel_qty": null, "ext_price": null,
   "packaging": null, "date_code": null, "condition": null, "warranty_claim": null,
   "delivery": { "basis": "in_stock", "eta_earliest": "2026-12-07", "eta_latest": "2026-12-09",
                 "ships_from": "US", "outside_eu": true, "dispatch_days": 0, "transit_days": 2,
@@ -431,6 +526,11 @@ from the Creem webhook through `POST /web/credits`.
   "provenance": { "query_key": "", "result_set_id": "", "src": "search" }
 }
 ```
+
+`order_qty` is what would be bought from this seller for the line's whole `need_qty` (one order line per part,
+never split per board), `unit_price_at_need` the unit price at that quantity, and `ext_price` = `order_qty` ×
+`unit_price_at_need` in the offer's currency (null when either is unknown). `order_multiple` and `full_reel_qty`
+are as read from the page (`offer` table columns `order_multiple`, `full_reel_qty`, option f64, null on older rows).
 
 ## Dashboard (control center)
 
@@ -508,7 +608,7 @@ these rows record what was ordered and how far it got.
 | Table | Rows | Columns |
 |---|---|---|
 | `purchase_order` (public) | one per order | `id` (caller's order id), `run_id` (`""` without a sourcing run), `board`, `mode` (`cheapest` \| `best` \| `fastest`), `status` (see below), `total_cents` u64 (quoted to the customer), `currency` (`EUR`), `checkout_id` (Creem, `""` until known), `detail`, `placed_at`, `updated_at`, `cart_key` option string, `cart_total_cents` option u64, `extra_cents` u64 (0 until priced) |
-| `purchase_order_line` (public) | one per line | `key` (`<orderId>:<lineIndex>`), `order_id` (indexed), `line_index`, `part`, `mpn`, `qty` u32, `supplier`, `supplier_pn`, `unit_price_eur` f64, `lead_days` u32, `source_url`, `status` (`pending` \| `ordered` \| `skipped` \| `failed`), `supplier_order_id`, `detail` |
+| `purchase_order_line` (public) | one per line | `key` (`<orderId>:<lineIndex>`), `order_id` (indexed), `line_index`, `part`, `mpn`, `qty` u32, `supplier`, `supplier_pn`, `unit_price_eur` f64, `lead_days` u32, `source_url`, `status` (`pending` \| `ordered` \| `skipped` \| `failed`), `supplier_order_id`, `detail`, `category`, `origin`, `need_qty` u32 (pieces the boards need; `qty` is what is bought from the supplier and is at least that; 0 on lines from before the column) |
 | `creem_event` (private) | one per Creem webhook delivery | `id` (Creem event id), `body` (raw request body), `signature` (`creem-signature` header, `""` if absent), `received_at`, `handled` bool |
 
 `purchase_order_line.key` equals the `rescue` key and the `ref` of risk findings of scope `orders`.
@@ -533,9 +633,9 @@ snake_case, `POST /v1/database/sourcer/call/<reducer>` with a JSON object:
 
 - `place_order {"id", "run_id", "board", "mode", "total_cents", "lines_json"}`. `id` is 1..80
   characters of `[A-Za-z0-9_.:-]`; an existing `id` is refused. `lines_json` is a JSON array (1..2000 entries, at most 1 000 000 characters) of
-  `{"part", "mpn"?, "qty", "supplier", "supplier_pn"?, "unit_price_eur", "lead_days", "source_url"?}`;
+  `{"part", "mpn"?, "qty", "need_qty"?, "supplier", "supplier_pn"?, "unit_price_eur", "lead_days", "source_url"?}`;
   the array index is the line index. `part` and `supplier` are required, `qty` is an integer
-  1..10 000 000, `unit_price_eur` 0..1 000 000, `lead_days` an integer 0..3650; strings are bounded
+  1..10 000 000 (what is bought), `need_qty` an integer 0..10 000 000 (absent: 0), `unit_price_eur` 0..1 000 000, `lead_days` an integer 0..3650; strings are bounded
   (`part` 200, `mpn`/`supplier`/`supplier_pn` 120, `source_url` 2000, `board` is cut at 200). The
   order starts `placed`, `currency` `EUR`.
 - `set_order_status {"id", "status", "checkout_id", "detail"}`: moves the order as above. An empty

@@ -7,11 +7,12 @@ import threading
 import time
 from typing import NamedTuple
 
+from . import resolve
 from .config import Config
 from .keenable import KeenableError, backoff_s, drops, side_sets_from_notes
 from .mappers import map_rows
 from .pool import KeyPool
-from .stages import STAGES, render, seed_values, template_exists
+from .stages import STAGES, destination_code, render, seed_values, template_exists
 from .stdb import RunWriter, Stdb
 
 log = logging.getLogger("sourcer.pipeline")
@@ -97,6 +98,8 @@ def run(run_id: str, lines: list[dict], pool: KeyPool, stdb: Stdb, cfg: Config,
     key_label, line_ids) are those stored for a run that is resumed; else the lines are split over the keys."""
     stop = stop or threading.Event()
     shards = shards or make_shards(lines, pool.labels, cfg.max_shards)
+    # one model call for the run: what each line's searches should look for (never fails the run, see resolve.py)
+    lines = resolve.for_run(run_id, lines, shards, stdb, cfg.resolve_timeout_s, cfg.resolve)
     by_id = {x["line_id"]: x for x in lines}
     failed: list[str] = []
 
@@ -167,6 +170,7 @@ class _Shard:
         self._writers: dict[str, RunWriter] = {}
         self._prior: list[dict] = []          # query rows of an earlier attempt at this shard (resume)
         self.failures: list[str] = []         # stages that failed for good, as text
+        self.alt_scope = "flagged"            # S5S: 'flagged' lines only, or 'all' (alternatives on request)
 
     @property
     def ids(self) -> dict[str, str]:
@@ -223,8 +227,8 @@ class _Shard:
         subs: list[list[tuple[int, list[dict]]]] = [[] for _ in batches]   # per batch: (identification no, lines)
         n = 0
         for k, chunk in enumerate(batches):
-            for kind_lines in ([x for x in chunk if x.get("kind") != "generic"],
-                               [x for x in chunk if x.get("kind") == "generic"]):
+            for kind_lines in ([x for x in chunk if route(x) != "generic"],
+                               [x for x in chunk if route(x) == "generic"]):
                 for j in range(0, len(kind_lines), istep):
                     n += 1
                     subs[k].append((n, kind_lines[j:j + istep]))
@@ -282,12 +286,13 @@ class _Shard:
         result sets of its candidates (mpn and generic lines apart) and of its prelim, or None when it has no
         candidates. The seed and {{generic}} are inline subqueries over the shard's seed (no helper query)."""
         ids = self.ids
-        gen_ids = [x["line_id"] for x in chunk if x.get("kind") == "generic"]
-        mpn_ids = [x["line_id"] for x in chunk if x.get("kind") != "generic"]
+        gen_ids = [x["line_id"] for x in chunk if route(x) == "generic"]
+        mpn_ids = [x["line_id"] for x in chunk if route(x) != "generic"]
         st: dict = {"cand_mpn": [], "cand_gen": [], "prelim": None}
         if mpn_ids:
             mpn_seed = f"(SELECT * FROM {seed_all} WHERE line_id IN ({', '.join(map(str, mpn_ids))}))"
             ids["seed"] = mpn_seed
+            ids["terms"] = terms_sql([x for x in chunk if x["line_id"] in mpn_ids])
             mkw = {"batch": b, "line_ids": mpn_ids}
             s1 = self.soft("S1A", "s1a", **mkw) and self.soft("S1", "prelim", **mkw)
             if s1 and s1.total_rows != 0:
@@ -299,7 +304,8 @@ class _Shard:
                 st["cand_mpn"].append(ids["cand_mpn"])
         if gen_ids:
             gkw = {"batch": b, "line_ids": gen_ids}
-            ids["generic"] = inline(GENERIC_SQL.format(seed=seed_all, ids=", ".join(map(str, gen_ids))))
+            ids["generic"] = inline(GENERIC_SQL.format(seed=seed_all, ids=", ".join(map(str, gen_ids)),
+                                                       specs=specs_sql([x for x in chunk if x["line_id"] in gen_ids])))
             if self.soft("S1G", "generic_raw", **gkw):
                 out = self.soft("S2G", "cand_gen", **gkw)
                 if out and out.total_rows:
@@ -559,7 +565,8 @@ class _Shard:
             log.warning("run=%s shard=%s stage=%s skipped: template %s does not exist", self.run_id, self.label,
                         name, st.template)
             return None
-        params = {"build_qty": self.cfg.build_qty, "max_generic": self.cfg.max_generic}
+        params = {"build_qty": self.cfg.build_qty, "max_generic": self.cfg.max_generic,
+                  "destination": destination_code(self.cfg.destination), "alt_scope": self.alt_scope}
         if name == "S0":
             params["values"] = seed_values(self.lines)
         sql = render(name, {**self.ids, **(over or {})}, params)
@@ -798,14 +805,53 @@ def union_ids(set_ids: list[str]) -> str:
     return "(" + " UNION ALL BY NAME ".join(f"SELECT * FROM {i}" for i in unique) + ")"
 
 
-# {{generic}} of a batch (S1G, S2G): one row per generic line; spec = the BOM part number cell plus the description.
+# {{generic}} of S1G / S2G: the spec is the canonical one of the resolve step when it has one (resolve.py), else the
+# part number cell plus the description; ctype is the resolved component type ('' : S1G guesses it from the spec); raw
+# is the part number cell plus the description when the spec replaced it ('' otherwise; S1G fetches szlcsc for it too).
 GENERIC_SQL = """SELECT
-  CAST(line_id AS BIGINT) AS line_id,
-  CAST(trim(mpn || coalesce(' ' || nullif(trim(description), ''), '')) AS VARCHAR) AS spec,
-  CAST(qty_per_board AS BIGINT) AS qty_per_board
-FROM {seed}
-WHERE line_id IN ({ids})
-ORDER BY line_id"""
+  CAST(s.line_id AS BIGINT) AS line_id,
+  CAST(coalesce(r.spec, trim(s.mpn || coalesce(' ' || nullif(trim(s.description), ''), ''))) AS VARCHAR) AS spec,
+  CAST(s.qty_per_board AS BIGINT) AS qty_per_board,
+  CAST(coalesce(r.ctype, '') AS VARCHAR) AS ctype,
+  CAST(CASE WHEN r.spec IS NULL THEN '' ELSE trim(s.mpn || coalesce(' ' || nullif(trim(s.description), ''), '')) END
+       AS VARCHAR) AS raw
+FROM {seed} AS s
+LEFT JOIN {specs} AS r ON r.line_id = s.line_id
+WHERE s.line_id IN ({ids})
+ORDER BY s.line_id"""
+
+NO_SPECS = "(SELECT CAST(NULL AS BIGINT) AS line_id, CAST(NULL AS VARCHAR) AS spec, CAST(NULL AS VARCHAR) AS ctype WHERE false)"
+
+
+def route(line: dict) -> str:
+    """Kind the pipeline routes a line by: the resolved one (resolve.py), else the kind it was uploaded with."""
+    k = line.get("route") or line.get("kind")
+    return "generic" if k == "generic" else "mpn"
+
+
+def _q(v: str) -> str:
+    return "'" + str(v).replace("'", "''") + "'"
+
+
+def specs_sql(lines: list[dict]) -> str:
+    """Resolved specs of generic lines as an inline table (line_id, spec, ctype); empty table when none."""
+    rows = [f"({int(x['line_id'])}, {_q(r['spec'])}, {_q(r['type'])})" for x in lines
+            if (r := x.get("resolve")) and r.get("kind") == "generic"]
+    if not rows:
+        return NO_SPECS
+    return "(SELECT * FROM (VALUES " + ", ".join(rows) + ") AS rs(line_id, spec, ctype))"
+
+
+def terms_sql(lines: list[dict]) -> str:
+    """{{terms}} of S1A: per mpn line one row per search term (the BOM string first, then the resolved spellings)
+    with the line's excluded variants (dotless keys joined by '|', '' for none)."""
+    rows = []
+    for x in lines:
+        r = x.get("resolve") or {}
+        excl = "|".join(r.get("exclude") or [])
+        for term in [x["mpn"], *(r.get("terms") or [])]:
+            rows.append(f"({int(x['line_id'])}, {_q(term)}, {_q(excl)})")
+    return "(SELECT * FROM (VALUES " + ", ".join(rows) + ") AS rt(line_id, term, excl))"
 
 # Prelim rows (S1 shape) of the generic lines of a batch: the best S2G candidate of each line (S2G's own ranking).
 GEN_PRELIM_SQL = """SELECT

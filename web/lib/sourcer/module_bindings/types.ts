@@ -58,6 +58,22 @@ export const AltIn = __t.object("AltIn", {
 });
 export type AltIn = __Infer<typeof AltIn>;
 
+export const AltRequest = __t.object("AltRequest", {
+  id: __t.string(),
+  runId: __t.string(),
+  n: __t.u32(),
+  lineIds: __t.array(__t.u32()),
+  status: __t.string(),
+  ownerId: __t.string(),
+  workerId: __t.string(),
+  credits: __t.u32(),
+  error: __t.string(),
+  createdAt: __t.timestamp(),
+  updatedAt: __t.timestamp(),
+  finishedAt: __t.option(__t.timestamp()),
+});
+export type AltRequest = __Infer<typeof AltRequest>;
+
 export const Alternative = __t.object("Alternative", {
   id: __t.string(),
   runId: __t.string(),
@@ -156,6 +172,24 @@ export const CheckIn = __t.object("CheckIn", {
   extraJson: __t.string(),
 });
 export type CheckIn = __Infer<typeof CheckIn>;
+
+export const CreditAccount = __t.object("CreditAccount", {
+  userId: __t.string(),
+  balance: __t.u32(),
+  purchased: __t.u32(),
+  spent: __t.u32(),
+  updatedAt: __t.timestamp(),
+});
+export type CreditAccount = __Infer<typeof CreditAccount>;
+
+export const CreditEvent = __t.object("CreditEvent", {
+  id: __t.string(),
+  userId: __t.string(),
+  delta: __t.i32(),
+  reason: __t.string(),
+  at: __t.timestamp(),
+});
+export type CreditEvent = __Infer<typeof CreditEvent>;
 
 export const CreemEvent = __t.object("CreemEvent", {
   id: __t.string(),
@@ -278,6 +312,8 @@ export const Offer = __t.object("Offer", {
   flags: __t.array(__t.string()),
   stockEvidence: __t.array(__t.string()),
   priceEvidence: __t.array(__t.string()),
+  orderMultiple: __t.option(__t.f64()),
+  fullReelQty: __t.option(__t.f64()),
 });
 export type Offer = __Infer<typeof Offer>;
 
@@ -350,6 +386,8 @@ export const OfferIn = __t.object("OfferIn", {
   flags: __t.array(__t.string()),
   stockEvidence: __t.array(__t.string()),
   priceEvidence: __t.array(__t.string()),
+  orderMultiple: __t.option(__t.f64()),
+  fullReelQty: __t.option(__t.f64()),
   extraJson: __t.string(),
 });
 export type OfferIn = __Infer<typeof OfferIn>;
@@ -486,6 +524,7 @@ export const PurchaseOrderLine = __t.object("PurchaseOrderLine", {
   detail: __t.string(),
   category: __t.string(),
   origin: __t.string(),
+  needQty: __t.u32(),
 });
 export type PurchaseOrderLine = __Infer<typeof PurchaseOrderLine>;
 
