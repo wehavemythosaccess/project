@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 /** Paste-ready instructions for a coding agent that has the PCB project checked out. */
 export const ZIP_PROMPT = `Prepare a zip of this PCB project for upload to Sourcery (BOM sourcing).
@@ -23,7 +23,13 @@ Rules:
 When done, report: the zip path, the files in it, the number of BOM lines, and every part still without an MPN.`;
 
 /** Button that explains what the board upload accepts and offers a prompt to prep the zip with an agent. */
-export default function UploadFormat() {
+export default function UploadFormat({
+  className = "btn-s upload-format-open",
+  children = "Zip format",
+}: {
+  className?: string;
+  children?: ReactNode;
+} = {}) {
   const ref = useRef<HTMLDialogElement>(null);
   const [copied, setCopied] = useState(false);
 
@@ -35,8 +41,8 @@ export default function UploadFormat() {
 
   return (
     <>
-      <button className="btn-s upload-format-open" onClick={() => ref.current?.showModal()}>
-        Zip format
+      <button type="button" className={className} onClick={() => ref.current?.showModal()}>
+        {children}
       </button>
       <dialog
         ref={ref}
