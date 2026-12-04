@@ -33,8 +33,37 @@ export const NO_CREDITS = "No credits left";
 export const CREDIT_PACKS = [500, 2000, 5000, 10000] as const;
 export const MAX_CREDITS = 10000;
 
-/** Whether `n` credits can be bought in one checkout. */
+/** Whether `n` credits can be bought (paid for) in one checkout. */
 export const buyable = (n: number) => Number.isInteger(n) && n >= CREDIT_UNIT && n <= MAX_CREDITS && n % CREDIT_UNIT === 0;
+
+/** Volume pricing: a checkout of at least `from` paid credits books `pct` percent on top. Highest tier first. */
+export const VOLUME_BONUS = [
+  { from: 10000, pct: 30 },
+  { from: 5000, pct: 20 },
+  { from: 2000, pct: 10 },
+] as const;
+const MAX_BONUS_PCT = VOLUME_BONUS[0].pct;
+
+/** Percent bonus for a checkout of `paid` credits. */
+export const bonusPct = (paid: number) => VOLUME_BONUS.find((t) => paid >= t.from)?.pct ?? 0;
+
+/** Arctic Express sale: every checkout opened before `endsAt` books `multiplier` times the credits (50% off). */
+export const PROMO = {
+  name: "Arctic Express",
+  /** Saturday 5 December 2026, 18:00 in Helsinki. */
+  endsAt: Date.parse("2026-12-05T16:00:00Z"),
+  multiplier: 2,
+  offPct: 50,
+} as const;
+
+export const promoActive = (now = Date.now()) => now < PROMO.endsAt;
+
+/** Credits a checkout of `paid` credits books: the volume bonus, doubled while the promo runs. */
+export const creditsFor = (paid: number, now = Date.now()) =>
+  Math.floor((paid * (100 + bonusPct(paid))) / 100) * (promoActive(now) ? PROMO.multiplier : 1);
+
+/** The most a checkout of `paid` credits can ever have booked (the booking check, whatever the date). */
+export const maxCreditsFor = (paid: number) => Math.floor((paid * (100 + MAX_BONUS_PCT)) / 100) * PROMO.multiplier;
 
 /** A credit (5 EUR, one run) of the pricing before 2026-12-04, in today's credits and cents. */
 export const OLD_CREDIT = { credits: 500, priceCents: 500, max: 100 };

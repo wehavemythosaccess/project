@@ -3,7 +3,8 @@
 import { useUser } from "@clerk/nextjs";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { buyable, CREDIT, CREDIT_PACKS, creditsText, LINE_COST, SIGNUP_CREDITS } from "@/lib/credits";
+import ArcticPromo from "@/components/ArcticPromo";
+import { bonusPct, buyable, CREDIT, CREDIT_PACKS, creditsFor, creditsText, LINE_COST, SIGNUP_CREDITS } from "@/lib/credits";
 import { cents } from "@/lib/format";
 import { usePageRestore } from "@/lib/usePageRestore";
 
@@ -190,21 +191,22 @@ function Credits({ name, signedIn, loaded }: { name: string; signedIn: boolean; 
         </p>
       </div>
 
+      <ArcticPromo />
       <div className="ob-packs" role="radiogroup" aria-label="Credit packs">
         {CREDIT_PACKS.map((n) => (
           <button key={n} role="radio" aria-checked={selected === n} className={`ob-pack${selected === n ? " on" : ""}`} onClick={() => setSelected(n)}>
             {n === POPULAR && <span className="ob-badge">Popular</span>}
-            <span className="ob-pack-credits">{n.toLocaleString("en-US")}</span>
-            <span className="ob-pack-unit">credits</span>
+            <span className="ob-pack-credits">{creditsFor(n).toLocaleString("en-US")}</span>
+            <span className="ob-pack-unit">credits{bonusPct(n) ? ` · +${bonusPct(n)}% bonus` : ""}</span>
             <span className="ob-pack-price">{cents(n * CREDIT.priceCents)}</span>
-            <span className="ob-pack-lines">{Math.floor(n / LINE_COST)} components</span>
+            <span className="ob-pack-lines">{Math.floor(creditsFor(n) / LINE_COST)} components</span>
           </button>
         ))}
       </div>
 
       <div className="ob-final">
         <button className="ob-btn" onClick={() => buy(selected)} disabled={busy !== 0}>
-          {busy ? "Opening checkout…" : `Buy ${creditsText(selected)} · ${cents(selected * CREDIT.priceCents)}`}
+          {busy ? "Opening checkout…" : `Buy ${creditsText(creditsFor(selected))} · ${cents(selected * CREDIT.priceCents)}`}
         </button>
         <Link className="ob-ghost" href="/dashboard/order">
           Start with free credits

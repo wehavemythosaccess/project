@@ -1,4 +1,5 @@
 import Link from "next/link";
+import ArcticPromo from "@/components/ArcticPromo";
 import Chrome from "@/components/Chrome";
 import Compare from "@/components/Compare";
 import ControlPreview from "@/components/ControlPreview";
@@ -51,6 +52,9 @@ export default function Page() {
         </section>
 
         <div className="pro">
+          <div className="arctic-landing">
+            <ArcticPromo cta={{ href: "/onboarding", label: "Get credits" }} />
+          </div>
           <section className="pro-section pro-lead">
             <p className="lead reveal">
               Software ships in minutes. Hardware waits for the one part that went out of stock or

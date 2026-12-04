@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import ArcticPromo from "@/components/ArcticPromo";
 import { Card, PageHead, Pending, send, useApi } from "@/components/workspace/ui";
 import { creditsText, LINE_COST } from "@/lib/credits";
 import type { Credits } from "@/lib/sourcer/server";
@@ -67,6 +68,7 @@ export default function CreditsPage() {
   return (
     <>
       <PageHead title="Credits" note={`A sourcing run costs ${LINE_COST} credits per component, from the workspace or from an agent.`} />
+      <ArcticPromo />
       {bought > 0 && (
         <div className="ws-notice">
           {result?.text ?? `Thanks. Your ${creditsText(bought)} are added as soon as Creem confirms the payment.`}

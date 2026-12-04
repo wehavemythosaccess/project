@@ -1,12 +1,14 @@
 import { getCustomer, getPlan, unauthorized } from "@/lib/account";
 import { CreemError, createCreditsCheckout, isConfigured } from "@/lib/creem";
 import { grantSignupCredits } from "@/lib/creditPurchase";
+import { creditsFor } from "@/lib/credits";
 import { BackendError, backendConfigured, getCredits } from "@/lib/sourcer/server";
 
 // Credits of the signed-in customer (one credit = one cent). The sourcing backend keeps the balance
 // and charges it per line when it queues a run.
 //   GET                   { balance, purchased, spent }; a new account gets its free signup credits first
-//   POST { credits: n }   { url } of a Creem checkout for n credits; the webhook adds them once paid
+//   POST { credits: n }   { url } of a Creem checkout that charges n credits and books creditsFor(n)
+//                         (volume bonus, Arctic Express promo); the webhook adds them once paid
 
 export async function GET() {
   const customer = await getCustomer();
@@ -24,10 +26,12 @@ export async function POST(request: Request) {
   const customer = await getCustomer();
   if (!customer) return unauthorized();
   if (!isConfigured()) return Response.json({ error: "Payments are not configured on this deployment." }, { status: 503 });
-  const credits = Number((await request.json().catch(() => null))?.credits);
+  const paid = Number((await request.json().catch(() => null))?.credits);
+  const credits = Number.isInteger(paid) ? creditsFor(paid) : NaN;
   try {
     const plan = await getPlan(customer.id);
     const url = await createCreditsCheckout(
+      paid,
       credits,
       new URL(`/dashboard/credits?bought=${credits}`, request.url).toString(),
       customer.id,
