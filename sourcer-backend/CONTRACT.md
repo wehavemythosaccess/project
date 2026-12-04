@@ -252,12 +252,13 @@ CLI: `python -m sourcer serve` and `python -m sourcer run --bom file.csv|json [-
 Start from the existing `module/src/index.ts`. Reducers called by the worker (identity
 listed in env `INGEST_IDENTITIES`): `claim_run`, `begin_query`, `ingest_seed`,
 `ingest_prelim`, `ingest_offers`, `ingest_verdicts`, `ingest_alternatives`,
-`ingest_checks`, `fail_query`, `finish_shard`, `rebuild_doc`. Reducers any user may call
+`ingest_checks`, `fail_query`, `finish_shard`, `rebuild_doc`, `claim_alternatives`, `finish_alternatives`. Reducers any user may call
 (a signed-in user once env `AUTH_ISSUERS` is set, anyone before; `README.md`, "Callers"):
 `request_run(run_id, bom_name, lines BomLineIn[], build_qty u32, destination string)`,
 which stores the lines and sets `run.status = 'queued'`; and
 `upload_bom_csv(run_id, bom_name, csv string, build_qty u32, destination string)`, which
-parses a CSV BOM inside the module (`module/src/csv.ts`) and then does the same.
+parses a CSV BOM inside the module (`module/src/csv.ts`) and then does the same; and
+`request_alternatives(run_id, line_ids u32[])` for the run's owner (see "Alternatives on request").
 `create_run(run_id, bom_name, n_lines, build_qty, destination, shards ShardSpec[], note)` (writer-only) creates a run directly in `running` (CLI `run`; idempotent for the same shard labels). `finish_query(run_id, query_key, result_set_id, total_rows option, duration_ms option, notes, cost_usd)` closes an intermediate query. `delete_run` stays writer-only.
 
 Wire rows: the row types in `module/src/index.ts` are the source of truth, and `mappers.py` sends exactly their fields (an unknown or missing field is rejected). Optional fields, for example `seller_class`, are sent as `{"some": v}` / `{"none": []}`; `check_status`, `drop_in`, `verdict`, `role`, the mpns and the url of a check are plain. A query's rows replace the line's earlier rows of the same stage: the second verdict pass (batch number `b + 1000`, stage `S4`) is a newer query for the same lines and replaces the first pass's verdicts.
@@ -317,6 +318,35 @@ Only `serve` uses the cache; the CLI `run` sources every line.
   shards as before; the cached ones form one more shard with label `CACHE` and key label `cache`, which the
   worker replays (pause `SOURCER_CACHE_REPLAY_GAP_S` between two lines) and finishes with `finish_shard`. A
   run of cached lines only has just that shard. If a replay fails the shard is `failed` and the run `partial`.
+
+## Alternatives on request (`module/src/alt_tables.ts`)
+
+A run searches alternatives only for its flagged lines (`S5S`: verdict not OK, or lifecycle NRND, LAST_TIME_BUY,
+OBSOLETE). The run owner can ask for alternatives for the other lines afterwards; the worker then runs only the
+alternatives phase for them.
+
+| Table | Rows | Columns |
+|---|---|---|
+| `alt_request` (public, row-level security by `run_id`) | one per request | `id` (`<runId>:A<n>`), `run_id` (indexed), `n` (1, 2, ... per run), `line_ids`, `status` (`queued` \| `running` \| `done` \| `failed`), `owner_id` (who asked, `''` for staff), `worker_id`, `credits` (charged), `error`, `created_at`, `updated_at`, `finished_at` |
+
+- Eligible lines: seeded (`bom_line`) lines whose `kind` is not `generic`, that have no `alternative` row and were
+  not in a `done` request of the run. Generic lines never get alternatives.
+- `request_alternatives(run_id, line_ids u32[])` (user): only the customer who queued the run (`run.owner_id`)
+  or a staff identity may call it; the run must not be `failed` or `cancelled`. Empty `line_ids`: every eligible
+  line. A no-op while a request of the run is `queued` or `running` (a second click does nothing), and on a
+  finished run when no requested line is eligible. On a `complete` or `partial` run `line_ids` is stored as the
+  eligible requested lines; asked while the run is `queued` or `running`, the ids are stored as given (empty: all)
+  and narrowed at claim. Billing: `ALT_PASS_CREDITS` in `alt_tables.ts`, default `0` (free); above 0 the owner
+  is charged that many credits under `credit_event` id `alts:<request id>` in the same transaction.
+- `claim_alternatives(id, worker_id)` (writer): a `queued` request of a `complete` or `partial` run becomes
+  `running` with its eligible lines; with none left it is `done` at once (error `no line left to search`).
+- `finish_alternatives(id, status, error)` (writer): status `done` or `failed`; a second call does nothing.
+  A `queued` request may also be finished this way (run cancelled or failed before it was claimed).
+- The pass writes its queries and rows like a run does (`begin_query`, `ingest_alternatives`, `ingest_offers`
+  stage `S6`, `ingest_verdicts` stage `S6V`) under the shard that holds each line; `run.status` stays as it was,
+  and the document is rebuilt after every ingested query and after each of the three reducers above.
+- Run document: every line has `alt_search`, the status of the newest request that covers it, or null. A
+  request still waiting for its run with no line ids covers every line that is not generic.
 
 ## Ordering MCP (`module/src/agent.ts`)
 
@@ -422,6 +452,7 @@ from the Creem webhook through `POST /web/credits`.
       "verdict": { /* same shape as the line verdict */ },
       "offers": [ /* Offer */ ]
     }],
+    "alt_search": null,           // queued | running | done | failed: newest alternatives request for the line
     "progress": { "S1": "done", "S3": "done" }
   }]
 }
