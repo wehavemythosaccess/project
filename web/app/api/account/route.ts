@@ -1,15 +1,15 @@
 import { clerkClient } from "@clerk/nextjs/server";
-import { EMPTY_PROFILE, getCustomer, getPlan, getProfile, isTeam, unauthorized, type BoardSummary, type Profile } from "@/lib/account";
+import { getCustomer, getPlan, getProfile, isTeam, listAddresses, saveCompany, unauthorized, type BoardSummary } from "@/lib/account";
+import { checkCompany, hasErrors } from "@/lib/address";
 import { backendFailure } from "@/lib/api";
-import { isCountry } from "@/lib/countries";
 import { cancelSubscription } from "@/lib/creem";
 import { db, dbConfigured, ensureSchema } from "@/lib/db";
-import { backendConfigured, deleteAccount, saveProfile } from "@/lib/sourcer/server";
+import { backendConfigured, deleteAccount } from "@/lib/sourcer/server";
 
 // The signed-in customer's account.
-//   GET                   { customer, isAdmin, profile, plan, boards }
-//   PATCH { profile }     saves company and delivery address; the country also goes to the sourcing
-//                         backend, which prices MCP runs for it
+//   GET                   { customer, isAdmin, profile, addresses, plan, boards }
+//   PATCH { profile }     saves the company and VAT id (`profile.company`, `profile.vatId`); 400 with
+//                         { error, fields } when they are invalid. Addresses: /api/account/addresses.
 //   DELETE { confirm }    deletes the account: boards, profile and plan here, runs and API keys in the
 //                         sourcing backend (orders stay there for the books, without an owner), and
 //                         the Clerk user. `confirm` must be the account's email.
@@ -27,36 +27,21 @@ export async function GET() {
   return Response.json({
     customer: { name: customer.name, email: customer.email },
     isAdmin: isTeam(customer),
+    addresses: await listAddresses(customer.id),
     profile: await getProfile(customer.id),
     plan: await getPlan(customer.id),
     boards,
   });
 }
 
-const FIELDS: [keyof Profile, number][] = [
-  ["company", 120], ["vatId", 40], ["contact", 120], ["phone", 40], ["address1", 160], ["address2", 160],
-  ["postalCode", 20], ["city", 80],
-];
-
 export async function PATCH(request: Request) {
   const customer = await getCustomer();
   if (!customer) return unauthorized();
   if (!dbConfigured()) return Response.json({ error: "Accounts are not stored on this deployment (DATABASE_URL)." }, { status: 503 });
-  const raw = (await request.json().catch(() => null))?.profile ?? {};
-  const profile: Profile = { ...EMPTY_PROFILE };
-  for (const [key, max] of FIELDS) profile[key] = typeof raw[key] === "string" ? raw[key].trim().slice(0, max) : "";
-  if (!isCountry(raw.country)) return Response.json({ error: "Pick a delivery country." }, { status: 400 });
-  profile.country = raw.country;
-  await ensureSchema();
-  await db()`
-    insert into profiles (user_id, company, vat_id, contact, phone, address1, address2, postal_code, city, country)
-    values (${customer.id}, ${profile.company}, ${profile.vatId}, ${profile.contact}, ${profile.phone}, ${profile.address1},
-            ${profile.address2}, ${profile.postalCode}, ${profile.city}, ${profile.country})
-    on conflict (user_id) do update set company = excluded.company, vat_id = excluded.vat_id, contact = excluded.contact,
-      phone = excluded.phone, address1 = excluded.address1, address2 = excluded.address2,
-      postal_code = excluded.postal_code, city = excluded.city, country = excluded.country, updated_at = now()`;
-  if (backendConfigured()) await saveProfile(customer.id, profile.country).catch((e) => console.warn("profile not sent to the backend", e));
-  return Response.json({ profile });
+  const { company, errors } = checkCompany((await request.json().catch(() => null))?.profile);
+  if (hasErrors(errors)) return Response.json({ error: "Check the highlighted fields.", fields: errors }, { status: 400 });
+  await saveCompany(customer.id, company);
+  return Response.json({ profile: await getProfile(customer.id) });
 }
 
 export async function DELETE(request: Request) {
