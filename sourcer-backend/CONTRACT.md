@@ -365,7 +365,20 @@ the run with `pricing.ts`; lines without a price are left out and listed in `unp
 paymentId?, supplierOrderId?, lines?, force?}` (`force` only with `actor: "admin"`), `GET /web/ops`,
 `POST /web/settings`, `POST /web/rescue {keys}` or `{unrescue}`, `POST /web/profile {userId, destination}`,
 `GET /web/export?user=`, `POST /web/account/delete {userId}` (deletes the customer's runs, keys and
-quotes; their orders stay for the books without an owner).
+quotes; their orders stay for the books without an owner), `GET /web/credits?user=`
+(`{balance, purchased, spent}`), `POST /web/credits {userId, credits, eventId, reason}` (books the
+change once per `eventId`, answers `booked: false` for a repeat).
+
+## Run credits (`module/src/credits.ts`)
+
+Every run a customer queues (`upload_bom_csv`, `request_run`, MCP `source_bom`) costs one credit,
+taken from the private `credit_account` (`user_id`, `balance`, `purchased`, `spent`) in the same
+transaction; without one the call fails with `No credits left: ...` and no run is created. Runs
+without an owner (worker, CLI, staff) are free. A run cancelled while still `queued` (`cancel_run`,
+or the worker's `close_run`) gets its credit back. Every change is one row in the private
+`credit_event` (`id` = `creem:<checkout id>`, `run:<run id>` or `refund:<run id>`, `user_id`,
+`delta`, `reason`, `at`), which makes each booking happen once. The web app adds bought credits
+from the Creem webhook through `POST /web/credits`.
 
 ## Run document (what `assemble.ts` returns and `run_doc.json` stores)
 
