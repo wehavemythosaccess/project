@@ -26,7 +26,33 @@ export interface SearchState {
   runId: string;
   queries: number;
   candidates: Candidate[];
+  /** The run's own status once it ended (complete, partial, failed, cancelled) and the line's verdict. */
+  runStatus?: string;
+  verdict?: string;
+  /** What was sent as the line's part term. */
+  term?: string;
   error?: string;
+}
+
+// The shape of a generic BOM line that the backend's search reads well (see guessKind in
+// sourcer-backend/module/src/csv.ts and S1G): a value, then short qualifiers such as the package
+// code, tolerance, voltage and dielectric. Long prose makes the LCSC searches find nothing.
+const VALUE = /^\d+(?:[.,]\d+)?(?:[pnuµm]?[fh]|[kmg]?ohm|[kmg]?Ω|ω|[rkmgpnuµ])$|^\d+[rkmgpnuµ]\d+$/i;
+const QUALIFIER = /^(?:(?:01005|0201|0402|0603|0805|1206|1210|1812|2010|2512)|±?\d+(?:\.\d+)?%|\d+(?:\.\d+)?v|x7r|x5r|x7s|x6s|np0|c0g|y5v)$/i;
+const KIND = /resistor|capacitor|inductor|ferrite|\bled\b|diode/i;
+
+/** "10k 0201 1% thick film chip resistor 1/20 W" -> term "10k 0201 1%", kind word "resistor". */
+export function shortTerm(summary: string, category: string): { term: string; description: string } {
+  // "1 uF" -> "1uF", "25 V" -> "25V", "1 %" -> "1%"; a package code before a word stays apart.
+  const tokens = summary
+    .replace(/(\d)\s+(?=(?:[pnuµm]?[fh]|[kmg]?ohm|[kmg]?Ω|ω|v|%|[kmr])(?![a-z]))/gi, "$1")
+    .split(/[\s,;]+/)
+    .filter(Boolean);
+  const value = tokens.find((t) => VALUE.test(t));
+  const kept = tokens.filter((t) => t !== value && QUALIFIER.test(t)).slice(0, 4);
+  const kind = (summary.match(KIND) ?? category.match(KIND) ?? [""])[0].toLowerCase();
+  if (!value) return { term: summary.trim(), description: category };
+  return { term: [value, ...kept].join(" "), description: kind || category };
 }
 
 const csvCell = (v: string | number) => {
@@ -87,19 +113,25 @@ export async function* searchSpec(
   qty: number,
   signal: AbortSignal,
 ): AsyncGenerator<SearchState> {
-  let state: SearchState = { status: "starting", runId: "", queries: 0, candidates: [] };
+  const short = shortTerm(term, description);
+  let state: SearchState = { status: "starting", runId: "", queries: 0, candidates: [], term: short.term };
   yield state;
-  const csv = ["mpn,qty,description,kind", [term, Math.max(1, qty), description, "generic"].map(csvCell).join(",")].join("\n");
+  const csv = ["mpn,qty,description,kind", [short.term, Math.max(1, qty), short.description, "generic"].map(csvCell).join(",")].join("\n");
   try {
     const deadline = Date.now() + 30 * 60 * 1000;
     for await (const { runId, doc, queueAhead, queries } of watchRun(label, csv, deadline, signal, { destination: await destination() })) {
       const line = doc.lines[0];
       const done = TERMINAL_RUN.includes(doc.run.status);
+      const ended = doc.run.status === "failed" || doc.run.status === "cancelled";
       state = {
-        status: done ? "done" : queueAhead > 0 || doc.run.status === "queued" ? "queued" : "running",
+        status: ended ? "failed" : done ? "done" : queueAhead > 0 || doc.run.status === "queued" ? "queued" : "running",
         runId,
         queries: queries.length,
         candidates: line ? candidatesOf(line.offers ?? [], line.need_qty || qty) : [],
+        runStatus: doc.run.status,
+        verdict: line?.verdict?.verdict ?? undefined,
+        term: short.term,
+        error: ended ? `The search run ended as ${doc.run.status}.` : undefined,
       };
       yield state;
       if (done) return;

@@ -358,6 +358,15 @@ export default function PartChat({
             {search.status === "failed" && (search.error || "The search failed.")}
           </p>
         )}
+        {search && search.runId && (
+          <p className="pchat-small">
+            Searched for “{search.term}” · run {search.runStatus ?? search.status}
+            {search.verdict ? ` · verdict ${search.verdict}` : ""} · {search.queries} queries ·{" "}
+            <a className="kc-crumb" href={`/dashboard/runs/${encodeURIComponent(search.runId)}`} target="_blank" rel="noreferrer">
+              open the run ↗
+            </a>
+          </p>
+        )}
         {search?.status === "done" && found.length === 0 && (
           <p className="pchat-error">
             Keenable found no matching part. This search works best for resistors, capacitors and inductors; change the spec or ask
