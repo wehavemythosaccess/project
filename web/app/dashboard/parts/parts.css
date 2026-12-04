@@ -1,0 +1,211 @@
+/* Part selection chat (/dashboard/parts, components/PartsChat.tsx) */
+
+.pc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 14px;
+  align-items: start;
+}
+
+.pc-chat {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 190px);
+  min-height: 460px;
+}
+
+.pc-log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pc-empty {
+  max-width: 560px;
+}
+
+.pc-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.pc-examples .btn-s {
+  white-space: normal;
+  text-align: left;
+  font-weight: 500;
+}
+
+.pc-msg {
+  max-width: 85%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.pc-msg.user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: #fff;
+}
+
+.pc-msg.bot {
+  align-self: flex-start;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  max-width: 100%;
+}
+
+.pc-text p {
+  margin: 0;
+}
+
+.pc-text .pc-li {
+  padding-left: 14px;
+  position: relative;
+}
+
+.pc-text .pc-li::before {
+  content: "•";
+  position: absolute;
+  left: 2px;
+}
+
+.pc-text .pc-h {
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.pc-text .pc-gap {
+  height: 8px;
+}
+
+.pc-text code {
+  font-size: 13px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.pc-wait {
+  margin: 0;
+  font-style: italic;
+}
+
+.pc-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.pc-part {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.pc-part header {
+  display: flex;
+  flex-direction: column;
+}
+
+.pc-part p {
+  margin: 0;
+}
+
+.pc-part .btn-s {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+.pc-part .btn-s:disabled {
+  border-color: var(--line);
+  color: var(--muted);
+  background: var(--surface);
+  cursor: default;
+}
+
+.pc-error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 13px;
+}
+
+.pc-input {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.pc-input textarea {
+  flex: 1;
+  resize: vertical;
+  min-height: 42px;
+  max-height: 240px;
+  padding: 9px 10px;
+  font: inherit;
+  font-size: 14px;
+  border: 1px solid #cfd4dc;
+  border-radius: 6px;
+}
+
+.pc-picks {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pc-picks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pc-picks li > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.app .pc-picks input {
+  width: 64px;
+  padding: 5px 6px;
+}
+
+.pc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+@media (max-width: 900px) {
+  .pc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pc-chat {
+    height: 70vh;
+  }
+
+  .pc-msg {
+    max-width: 100%;
+  }
+}

@@ -18,6 +18,8 @@ import {
   type SheetBox,
   type SheetInstance,
 } from "@/lib/kicad/schematic";
+import { partContext } from "@/lib/kicad/nets";
+import PartChat, { type ChatMessage } from "./PartChat";
 import SchematicView from "./SchematicView";
 import "./kicad.css";
 
@@ -71,14 +73,50 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
   const [path, setPath] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "open">("all");
+  /** The part whose chat is open, and where the chat sits inside the drawing area. */
+  const [chat, setChat] = useState<{ uuid: string; path: string; left: number; top: number } | null>(null);
+  /** Conversations by sheet path + symbol uuid; they survive closing the chat. */
+  const [chats, setChats] = useState<Record<string, ChatMessage[]>>({});
+  const mainRef = useRef<HTMLDivElement>(null);
+  /**
+   * Parts chosen here, by "<sheet file>|<symbol uuid>": they count as chosen (their part number goes
+   * into the BOM of "Use for this order") until the schematic itself names a part. Kept per project
+   * in this browser.
+   */
+  const [picks, setPicks] = useState<Record<string, { mpn: string; seller: string; supplierPn: string | null }>>({});
   const dir = useRef<DirHandle | null>(null);
   const fallback = useRef<HTMLInputElement>(null);
   const canLive = typeof window !== "undefined" && "showDirectoryPicker" in window;
 
   const project: Project | null = useMemo(() => {
     const list = [...files.values()].filter((f) => !f.name.endsWith(".kicad_pcb"));
-    return list.some((f) => f.name.endsWith(".kicad_sch")) ? loadProject(list) : null;
-  }, [files]);
+    if (!list.some((f) => f.name.endsWith(".kicad_sch"))) return null;
+    const p = loadProject(list);
+    for (const sheet of p.sheets.values()) {
+      for (const s of sheet.symbols) {
+        const pick = picks[`${sheet.file}|${s.uuid}`];
+        if (pick && !isChosen(s)) s.props.mpn = pick.mpn;
+      }
+    }
+    return p;
+  }, [files, picks]);
+
+  // Picks are stored per project name in this browser.
+  const projectName = project?.name ?? "";
+  useEffect(() => {
+    if (!projectName) return;
+    try {
+      setPicks(JSON.parse(localStorage.getItem(`sourcery.kicad.picks.${projectName}`) ?? "{}"));
+    } catch {
+      setPicks({});
+    }
+  }, [projectName]);
+  const savePicks = (next: typeof picks) => {
+    setPicks(next);
+    try {
+      localStorage.setItem(`sourcery.kicad.picks.${projectName}`, JSON.stringify(next));
+    } catch {}
+  };
   const parts = useMemo(() => (project ? partsOf(project) : []), [project]);
   const boardOnly = useMemo(() => (project ? boardOnlyOf(project) : []), [project]);
   const instances: SheetInstance[] = useMemo(() => (project ? sheetInstances(project) : []), [project]);
@@ -90,7 +128,25 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
   const go = (to: string) => {
     setPath(to);
     setSelected(null);
+    setChat(null);
   };
+
+  /** Opens the chat beside the part (or at the right edge when no position is known). */
+  function openChat(s: PlacedSymbol, rect?: DOMRect) {
+    if (!current) return;
+    const main = mainRef.current?.getBoundingClientRect();
+    const W = 380;
+    let left = main ? main.width - W - 12 : 12;
+    let top = 60;
+    if (main && rect) {
+      left = rect.right - main.left + 14;
+      if (left + W > main.width - 8) left = rect.left - main.left - W - 14;
+      left = Math.max(8, Math.min(left, main.width - W - 8));
+      top = Math.max(8, Math.min(rect.top - main.top - 20, main.height - 440));
+    }
+    setSelected(s.uuid);
+    setChat({ uuid: s.uuid, path: current.path, left, top });
+  }
 
   /** Reads the folder; only files whose modification time changed are read again. */
   const sync = useCallback(async (handle: DirHandle) => {
@@ -207,6 +263,7 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
     a.ref.localeCompare(b.ref, undefined, { numeric: true }),
   );
   const sel: PlacedSymbol | undefined = sheet?.symbols.find((s) => s.uuid === selected);
+  const chatSymbol: PlacedSymbol | undefined = chat ? sheet?.symbols.find((s) => s.uuid === chat.uuid) : undefined;
   const count = (inst: SheetInstance) => {
     const own = parts.filter((p) => p.sheet.path === inst.path);
     return { done: own.filter((p) => p.chosen).length, total: own.length };
@@ -281,7 +338,23 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
           </div>
         ) : (
           <div className="kc-body">
-            <div className="kc-main">
+            <div className="kc-main" ref={mainRef}>
+              {chosen < parts.length ? (
+                <p className="kc-hint">
+                  <span className="kc-open" aria-hidden>
+                    ?
+                  </span>
+                  Click on element to select parts
+                  <span className="kc-dim kc-small">· {parts.length - chosen} still open</span>
+                </p>
+              ) : (
+                <p className="kc-hint done">
+                  <span className="kc-check" aria-hidden>
+                    ✓
+                  </span>
+                  Every part has a concrete part chosen
+                </p>
+              )}
               <nav className="kc-trail" aria-label="Sheets">
                 <button className="btn-s" disabled={index === 0} onClick={() => go(instances[index - 1].path)} aria-label="Previous sheet">
                   ‹
@@ -328,9 +401,38 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
                 sheet={sheet}
                 sheetPath={current.path}
                 selected={selected}
-                onSelect={(s) => setSelected(s?.uuid ?? null)}
+                onSelect={(s, rect) => {
+                  if (s && !isChosen(s)) openChat(s, rect);
+                  else {
+                    setSelected(s?.uuid ?? null);
+                    setChat(null);
+                  }
+                }}
                 onOpenSheet={open}
               />
+              {chat && chatSymbol && chat.path === current.path && (
+                <PartChat
+                  key={`${chat.path}|${chat.uuid}`}
+                  context={partContext(project, current, chatSymbol)}
+                  messages={chats[`${chat.path}|${chat.uuid}`] ?? []}
+                  onMessages={(m) => setChats((all) => ({ ...all, [`${chat.path}|${chat.uuid}`]: m }))}
+                  onClose={() => setChat(null)}
+                  onPick={(c) => {
+                    // Every part with the same symbol, value and footprint gets the same part.
+                    const next = { ...picks };
+                    for (const sh of project.sheets.values()) {
+                      for (const s of sh.symbols) {
+                        if (s.libId === chatSymbol.libId && s.props.value === chatSymbol.props.value && s.props.footprint === chatSymbol.props.footprint) {
+                          next[`${sh.file}|${s.uuid}`] = { mpn: c.mpn, seller: c.seller, supplierPn: c.supplierPn };
+                        }
+                      }
+                    }
+                    savePicks(next);
+                    setChat(null);
+                  }}
+                  style={{ left: chat.left, top: chat.top }}
+                />
+              )}
             </div>
 
             <aside className="kc-side">
@@ -364,6 +466,9 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
                       </>
                     )}
                   </dl>
+                  <button className="btn-s kc-ask" onClick={() => openChat(sel)}>
+                    {isChosen(sel) ? "Choose a different part" : "Choose this part with the assistant"}
+                  </button>
                 </div>
               )}
 
@@ -409,9 +514,12 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
               <ul className="kc-list">
                 {shown.map((p) => (
                   <li key={p.symbol.uuid}>
-                    <button className={selected === p.symbol.uuid ? "on" : ""} onClick={() => setSelected(p.symbol.uuid)}>
+                    <button
+                      className={selected === p.symbol.uuid ? "on" : ""}
+                      onClick={() => (p.chosen ? (setSelected(p.symbol.uuid), setChat(null)) : openChat(p.symbol))}
+                    >
                       <span className={p.chosen ? "kc-check" : "kc-open"} aria-label={p.chosen ? "chosen" : "open"}>
-                        {p.chosen ? "✓" : ""}
+                        {p.chosen ? "✓" : "?"}
                       </span>
                       <span className="kc-ref">{p.ref}</span>
                       <span className="kc-val">{mpnOf(p.symbol) || p.symbol.props.value}</span>
