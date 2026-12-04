@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LineFacts, PartRiskEvent, PartRiskRequest, PartRiskResult } from "@/lib/partRisk/types";
+import { ANALYSIS_COST } from "@/lib/credits";
 import type { BomLine, LineProgress, Mode, Offer } from "@/lib/types";
+import type { FitPart } from "@/lib/fit";
+import { FitDetails, ISSUES, VERDICT, checksOf, runCheck, watchChecks } from "../Alternatives";
 
 // The detail view of one part on /dashboard/order: everything the run knows about it (identity,
 // datasheet, every offer across sellers, replacements) and a risk analysis by an agent on Verda
@@ -98,7 +101,8 @@ export default function PartDetail({
   progress,
   runId,
   plans,
-  autoRun,
+  lookup,
+  fit,
   onClose,
 }: {
   line: BomLine;
@@ -106,8 +110,13 @@ export default function PartDetail({
   runId?: string;
   /** The offer each pricing mode picked, shown when the run's full offer list cannot be read. */
   plans?: Partial<Record<Mode, Offer>>;
-  /** Start a fresh analysis when the panel opens (unless one for this part is already running). */
+  /** No longer used: an analysis costs credits (ANALYSIS_COST), so it starts only on a click. */
   autoRun?: boolean;
+  /** No run: read the facts and the stored analysis by the part term (an MPN looked up by hand). */
+  lookup?: boolean;
+  /** A run whose KiCad board the server keeps, and the part's designators on it: each replacement
+   *  then gets a "Verify fit" (POST /api/fit-check with that runId). */
+  fit?: { runId: string; refs: string[] };
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -118,8 +127,15 @@ export default function PartDetail({
     () => undefined,
   );
   const [facts, setFacts] = useState<LineFacts | null>(null);
-  const [factsState, setFactsState] = useState<"loading" | "ok" | "none">(runId ? "loading" : "none");
+  const [factsState, setFactsState] = useState<"loading" | "ok" | "none">(runId || lookup ? "loading" : "none");
   const [now, setNow] = useState(() => Date.now());
+  const fitChecks = useSyncExternalStore(
+    watchChecks,
+    () => checksOf(fit?.runId),
+    () => undefined,
+  );
+  // The replacement whose fit check details are open.
+  const [fitOpen, setFitOpen] = useState<string | null>(null);
 
   useEffect(() => {
     const d = dialog.current;
@@ -127,8 +143,9 @@ export default function PartDetail({
   }, []);
 
   useEffect(() => {
-    if (!runId) return;
-    const q = new URLSearchParams({ runId, val: line.val, pkg: line.pkg, category: line.category });
+    if (!runId && !lookup) return;
+    const q = new URLSearchParams({ val: line.val, pkg: line.pkg, category: line.category });
+    if (runId) q.set("runId", runId);
     if (progress?.runLineId != null) q.set("runLineId", String(progress.runLineId));
     let live = true;
     fetch(`/api/part-risk?${q}`)
@@ -152,7 +169,7 @@ export default function PartDetail({
       live = false;
     };
     // A newer runLineId or offers count reloads the facts while the run is still going.
-  }, [key, runId, line.val, line.pkg, line.category, progress?.runLineId, progress?.nOffers]);
+  }, [key, runId, lookup, line.val, line.pkg, line.category, progress?.runLineId, progress?.nOffers]);
 
   const running = analysis?.status === "running";
   useEffect(() => {
@@ -169,15 +186,6 @@ export default function PartDetail({
       progress,
     });
 
-  // Once per opening; the module store ignores a second start for a part still running.
-  const autoStarted = useRef(false);
-  useEffect(() => {
-    if (!autoRun || autoStarted.current) return;
-    autoStarted.current = true;
-    analyze();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoRun]);
-
   const ident = {
     manufacturer: facts?.manufacturer ?? progress?.manufacturer,
     orderableMpn: facts?.orderableMpn ?? progress?.orderableMpn,
@@ -192,6 +200,23 @@ export default function PartDetail({
   const sellers = new Set(offers.map((o) => o.seller)).size;
   const planOffers = Object.entries(plans ?? {}).filter(([, o]) => o) as [Mode, Offer][];
   const alternatives = facts?.alternatives ?? progress?.alternatives?.map((a) => ({ ...a, sellers: a.offer ? 1 : 0, stock: 0 })) ?? [];
+  const original: FitPart = {
+    mpn: ident.orderableMpn ?? line.val,
+    manufacturer: ident.manufacturer,
+    package: ident.package,
+    urls: [ident.datasheetUrl, ident.productUrl].filter((u): u is string => Boolean(u)),
+  };
+  const fitKey = (mpn: string) => [original.mpn, mpn, fit?.refs.join(" ")].join("\n");
+  const verifyFit = (a: (typeof alternatives)[number]) => {
+    if (!fit) return;
+    // The run's facts carry no links; the line's progress has them.
+    const urls = progress?.alternatives?.find((p) => p.mpn === a.mpn)?.urls;
+    void runCheck(fit.runId, fitKey(a.mpn), {
+      refs: fit.refs,
+      original,
+      replacement: { mpn: a.mpn, manufacturer: a.manufacturer, package: a.package, urls },
+    });
+  };
   const pct = analysis ? Math.round(fraction(analysis, now) * 100) : 0;
   const elapsed = analysis ? Math.round(((analysis.status === "running" ? now : analysis.stepAt) - analysis.startedAt) / 1000) : 0;
 
@@ -276,7 +301,7 @@ export default function PartDetail({
             )}
             {analysis?.status !== "running" && (
               <button className="btn-s" onClick={analyze}>
-                {analysis ? "Run again" : "Analyze risk"}
+                {analysis ? "Run again" : "Analyze risk"} · {ANALYSIS_COST} credits
               </button>
             )}
           </div>
@@ -314,14 +339,18 @@ export default function PartDetail({
         <section className="pd-sec">
           <div className="pd-sec-head">
             <h3>Offers across suppliers</h3>
-            {factsState === "ok" && (
+            {factsState === "ok" && facts?.fromRun !== false && (
               <span className="dim">
                 {offers.length} offers · {sellers} sellers · {fmt(totalStock)} in stock
               </span>
             )}
           </div>
           {factsState === "loading" && <span className="skel" aria-hidden />}
-          {factsState === "ok" && !offers.length && <p className="pd-note">The run found no offers for this part.</p>}
+          {factsState === "ok" && !offers.length && (
+            <p className="pd-note">
+              {facts?.fromRun === false ? "Not in any of your runs, so no offers yet. The analysis checks availability on the web." : "The run found no offers for this part."}
+            </p>
+          )}
           {offers.length > 0 && (
             <div className="pd-table">
               <table>
@@ -331,6 +360,8 @@ export default function PartDetail({
                     <th className="num">Stock</th>
                     <th className="num">Unit</th>
                     <th className="num">MOQ</th>
+                    <th className="num" title="Pieces bought for the whole need: raised to the MOQ, the order multiple or a cheaper price break">Buy</th>
+                    <th className="num">Total</th>
                     <th>Ships from</th>
                     <th>Earliest</th>
                   </tr>
@@ -349,9 +380,14 @@ export default function PartDetail({
                         <span className={`pd-class ${/broker/i.test(o.sellerClass) ? "broker" : ""}`}>{o.sellerClass}</span>
                         {o.offeredMpn && o.offeredMpn !== (ident.orderableMpn ?? line.val) && <span className="pd-sub">{o.offeredMpn}</span>}
                       </td>
-                      <td className={`num ${o.stock != null && o.stock < (facts?.needQty ?? line.qty) ? "pd-thin" : ""}`}>{fmt(o.stock)}</td>
+                      <td className={`num ${o.stock != null && o.stock < (o.buyQty ?? facts?.needQty ?? line.qty) ? "pd-thin" : ""}`}>{fmt(o.stock)}</td>
                       <td className="num">{price(o.unitPrice, o.currency)}</td>
-                      <td className="num">{fmt(o.moq)}</td>
+                      <td className="num">
+                        {fmt(o.moq)}
+                        {o.orderMultiple && o.orderMultiple > 1 && <span className="pd-sub">× {fmt(o.orderMultiple)}</span>}
+                      </td>
+                      <td className="num">{fmt(o.buyQty)}</td>
+                      <td className="num">{o.total != null ? price(o.total, o.currency) : "–"}</td>
                       <td>{o.shipsFrom ?? "–"}</td>
                       <td>
                         {o.eta ?? "–"}
@@ -372,7 +408,7 @@ export default function PartDetail({
                       <span className="pd-kicker">{m}</span>
                       <strong>{o.supplier}</strong>
                       <span className="dim">
-                        € {o.unitPrice.toFixed(o.unitPrice < 1 ? 4 : 2)} · {o.origin} · {o.carrier}
+                        {o.buyQty} pcs · € {o.total.toFixed(2)} (€ {o.unitPrice.toFixed(o.unitPrice < 1 ? 4 : 2)}/pc) · {o.origin} · {o.carrier}
                       </span>
                     </li>
                   ))}
@@ -388,20 +424,71 @@ export default function PartDetail({
           <section className="pd-sec">
             <div className="pd-sec-head">
               <h3>Replacements</h3>
+              {fit && <span className="dim">Fit checked on {fit.refs.slice(0, 3).join(", ")}{fit.refs.length > 3 ? " …" : ""} of your board</span>}
             </div>
             <ul className="pd-alts">
-              {alternatives.map((a) => (
-                <li key={a.mpn}>
-                  <strong>{a.mpn}</strong>
-                  <span className="dim">{[a.manufacturer, a.package, a.dropIn.replace(/_/g, " ")].filter(Boolean).join(" · ")}</span>
-                  {"sellers" in a && a.sellers > 0 && (
-                    <span className="dim">
-                      {a.sellers} sellers{a.stock ? ` · ${fmt(a.stock)} in stock` : ""}
-                    </span>
-                  )}
-                  {a.differences && <p>{a.differences}</p>}
-                </li>
-              ))}
+              {alternatives.map((a) => {
+                const check = fit ? fitChecks?.get(fitKey(a.mpn)) : undefined;
+                const result = check?.state === "result" ? check.result : undefined;
+                const checking = check?.state === "checking";
+                const detailsId = `pd-fit-${a.mpn}`.replace(/[^\w-]/g, "_");
+                return (
+                  <li key={a.mpn}>
+                    <strong>{a.mpn}</strong>
+                    <span className="dim">{[a.manufacturer, a.package, a.dropIn.replace(/_/g, " ")].filter(Boolean).join(" · ")}</span>
+                    {"sellers" in a && a.sellers > 0 && (
+                      <span className="dim">
+                        {a.sellers} sellers{a.stock ? ` · ${fmt(a.stock)} in stock` : ""}
+                      </span>
+                    )}
+                    {result && <span className={`alt-fit alt-verify-${result.verdict}`}>{VERDICT[result.verdict]}</span>}
+                    {a.differences && result?.verdict !== "fits" && <p>{a.differences}</p>}
+                    {fit && (
+                      <div className="pd-fit" aria-live="polite">
+                        {checking && <p>KiCad reads your board, then both datasheets are compared. About a minute.</p>}
+                        {check?.state === "error" && <p className="pd-fit-error">{check.error}</p>}
+                        {result && (
+                          <>
+                            <p>{result.summary}</p>
+                            {result.verdict === "differs" && result.issues.length > 0 && (
+                              <ul className="alt-verify-issues">
+                                {result.issues.slice(0, ISSUES).map((issue, i) => (
+                                  <li key={i}>{issue}</li>
+                                ))}
+                                {result.issues.length > ISSUES && <li>+{result.issues.length - ISSUES} more</li>}
+                              </ul>
+                            )}
+                          </>
+                        )}
+                        <div className="pd-fit-actions">
+                          {/* A clear verdict stands; an unclear one or a failure can be tried again. */}
+                          {(!result || result.verdict === "unknown") && (
+                            <button type="button" className="alt-verify-run" disabled={checking} onClick={() => verifyFit(a)}>
+                              {checking ? "Checking on your board…" : check ? "Check again" : "Verify fit"}
+                            </button>
+                          )}
+                          {result && (
+                            <button
+                              type="button"
+                              className="alt-verify-toggle"
+                              aria-expanded={fitOpen === a.mpn}
+                              aria-controls={detailsId}
+                              onClick={() => setFitOpen(fitOpen === a.mpn ? null : a.mpn)}
+                            >
+                              {fitOpen === a.mpn ? "Hide details" : "Details"}
+                            </button>
+                          )}
+                        </div>
+                        {result && fitOpen === a.mpn && (
+                          <ul className="pd-fit-details">
+                            <FitDetails id={detailsId} mpn={a.mpn} result={result} />
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

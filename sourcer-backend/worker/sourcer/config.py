@@ -52,6 +52,8 @@ class Config:
     max_shards: int = 0             # 0: one shard per key; otherwise at most this many shards
     cache_ttl_s: int = 86400        # lines sourced at most this long ago are replayed from the cache; 0: never
     cache_replay_gap_s: float = 0.25    # pause between two replayed lines
+    resolve: bool = True            # resolve BOM lines with one model call before the searches (needs a Verda key)
+    resolve_timeout_s: float = 20.0     # the resolve step waits at most this long, then lines are searched as uploaded
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -73,4 +75,6 @@ class Config:
             max_shards=_int("SOURCER_MAX_SHARDS", 0, minimum=0),
             cache_ttl_s=_int("SOURCER_CACHE_TTL_S", 86400, minimum=0),
             cache_replay_gap_s=_float("SOURCER_CACHE_REPLAY_GAP_S", 0.25),
+            resolve=os.environ.get("SOURCER_RESOLVE", "1").strip() not in ("0", "false", "off", "no"),
+            resolve_timeout_s=_float("SOURCER_RESOLVE_TIMEOUT_S", 20.0),
         )

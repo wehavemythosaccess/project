@@ -113,13 +113,18 @@ export const isUnfinished = (s: Pick<OrderSession, "status">) => ACTIVE.has(s.st
 export const sortSessions = (sessions: OrderSession[]) => [...sessions].sort((a, b) => b.createdAt - a.createdAt);
 
 /**
- * The session to restore on page load: the one named by `?run=`, else the most recent
- * unfinished one. Undefined when there is none.
+ * The session to restore on page load: the one named by `?run=`. Without it the page starts
+ * empty; a run that goes on is listed on the orders page and opens on its own page.
  */
 export function pickSession(sessions: OrderSession[], runParam: string | null): OrderSession | undefined {
-  if (runParam) return sessions.find((s) => s.id === runParam);
-  return sortSessions(sessions).find(isUnfinished);
+  return runParam ? sessions.find((s) => s.id === runParam) : undefined;
 }
+
+/**
+ * Sent by the "New order" links when the order page is already open: the link does not remount
+ * it, so the page clears its board itself. The run of that board goes on.
+ */
+export const NEW_ORDER_EVENT = "sourcery:new-order";
 
 /** Puts the session's run id in the address bar (or removes it), without navigating. */
 export function setRunParam(id: string | null) {
@@ -152,5 +157,45 @@ export function sessionStateLabel(s: Pick<OrderSession, "status">): string {
       return "Run not found";
     case "no_credits":
       return "No credits left";
+  }
+}
+
+// ---- the server's copy -------------------------------------------------------------------
+// A new run's board is also stored on the server (/api/runs/:id/board), so the run opens with
+// its board on another device or domain. Best-effort: without it only this browser has it.
+
+/** Stores a new run's session on the server, with its placements and its file when given. */
+export async function storeRunBoard(session: OrderSession, file?: Blob | null) {
+  const form = new FormData();
+  form.set("session", JSON.stringify(session));
+  if (file) form.set("file", file, file instanceof File ? file.name : (session.fileName ?? "board"));
+  try {
+    await fetch(`/api/runs/${encodeURIComponent(session.id)}/board`, { method: "PUT", body: form });
+  } catch {
+    // the run goes on; only this browser has its board
+  }
+}
+
+/**
+ * Fetches a run's board from the server and stores it in this browser, so it restores like a
+ * local one. Undefined when the server has none (an agent's run, or one from before).
+ */
+export async function fetchRunBoard(id: string): Promise<OrderSession | undefined> {
+  try {
+    const r = await fetch(`/api/runs/${encodeURIComponent(id)}/board`, { cache: "no-store" });
+    if (!r.ok) return undefined;
+    const { session, hasFile } = (await r.json()) as { session: OrderSession; hasFile: boolean };
+    let file: File | undefined;
+    if (hasFile) {
+      const f = await fetch(`/api/runs/${encodeURIComponent(id)}/board/file`, { cache: "no-store" });
+      if (f.ok) file = new File([await f.blob()], session.fileName ?? "board.zip");
+    }
+    // With the file the board is read from it (3D model included); without, from the placements.
+    const s: OrderSession = file ? { ...session, id, placements: undefined } : { ...session, id, fileName: undefined };
+    if (!s.placements && !file) return undefined;
+    await saveSession(s, file);
+    return s;
+  } catch {
+    return undefined;
   }
 }

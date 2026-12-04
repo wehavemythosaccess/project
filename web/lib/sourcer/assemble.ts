@@ -59,6 +59,7 @@ export interface RunRows {
   checks?: Any[];
   verdicts: Any[];
   alternatives: Any[];
+  altRequests?: Any[];
 }
 
 function offerOut(o: Any, check: Any) {
@@ -76,6 +77,9 @@ function offerOut(o: Any, check: Any) {
     price_breaks: (o.priceBreaks || []).map((b: Any) => ({ qty: n(b.qty), price: n(b.price) })),
     unit_price_at_need: n(o.unitPriceAtNeed),
     order_qty: n(o.orderQty),
+    order_multiple: n(o.orderMultiple),
+    full_reel_qty: n(o.fullReelQty),
+    ext_price: o.orderQty != null && o.unitPriceAtNeed != null ? Math.round(o.orderQty * o.unitPriceAtNeed * 1e4) / 1e4 : null,
     packaging: n(o.packaging),
     date_code: n(o.dateCode),
     condition: n(o.condition),
@@ -158,6 +162,13 @@ export function assembleRunDoc(r: RunRows): Any {
   for (const q of r.requestLines || []) base.set(q.lineId, q);
   for (const l of r.lines) base.set(l.lineId, l);
 
+  // alternatives on request (alt_request): the newest request that covers a line. One that is queued
+  // before its run finished may hold no line ids yet, and then covers every line that is not generic.
+  const altRequests = [...(r.altRequests || [])].sort((a: Any, b: Any) => Number(b.n) - Number(a.n));
+  const altSearchOf = (l: Any) =>
+    altRequests.find((q: Any) => (q.lineIds || []).includes(l.lineId) ||
+      (q.status === 'queued' && !(q.lineIds || []).length && l.kind !== 'generic'))?.status ?? null;
+
   const lines = [...base.values()].sort((a, b) => a.lineId - b.lineId).map((l: Any) => {
     const needQty = Number(l.qtyPerBoard) * buildQty;
     const progress: Record<string, string> = {};
@@ -226,6 +237,7 @@ export function assembleRunDoc(r: RunRows): Any {
       verdict: verdictOut(v, needQty),
       offers: offers.map((o: Any) => offerOut(o, checkOf(o))),
       alternatives: alts,
+      alt_search: altSearchOf(l),
       progress,
     };
   });

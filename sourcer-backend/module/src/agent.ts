@@ -163,7 +163,8 @@ function readQuote(ctx: Any, deps: AgentDeps, userId: string, quoteId: string): 
     return { ...base, status: finished ? 'unavailable' : 'pending' };
   });
   const totalsEur = Object.fromEntries(
-    MODES.map((m) => [m, round2(quoted.reduce((s, l) => s + (l.offers ? l.offers[m].unitPrice * l.quantity : 0), 0))])
+    // what is paid: each line's bought quantity (MOQ, order multiple, price break) at its unit price
+    MODES.map((m) => [m, round2(quoted.reduce((s, l) => s + (l.offers ? l.offers[m].total : 0), 0))])
   ) as Record<Mode, number>;
   return {
     quoteId: q.quoteId,
@@ -191,7 +192,8 @@ function showQuote({ runId: _runId, ...q }: Quote) {
               const o = l.offers![m];
               return [m, {
                 supplier: o.supplier, origin: o.origin, broker: o.broker,
-                unitPriceEur: Math.round(o.unitPrice * 10_000) / 10_000, leadDays: o.leadDays,
+                unitPriceEur: Math.round(o.unitPrice * 10_000) / 10_000, buyQuantity: o.buyQty, totalEur: round2(o.total),
+                leadDays: o.leadDays,
                 ...(o.url ? { url: o.url } : {}),
               }];
             })
@@ -241,7 +243,8 @@ const TOOLS = [
     description:
       'Offers per BOM line for each plan (cheapest, best, fastest) and the EUR total per plan. While status is ' +
       '"sourcing", some lines are pending; call again in about a minute. Lines nobody sells in stock are "unavailable" ' +
-      'and are left out of the totals and the order.',
+      'and are left out of the totals and the order. Each offer buys buyQuantity pieces (at least the quantity, raised ' +
+      'to the seller\'s minimum order, order multiple or a cheaper price break) for totalEur; totals add those up.',
     inputSchema: { type: 'object', properties: { quoteId: { type: 'string' } }, required: ['quoteId'] },
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
@@ -294,7 +297,7 @@ function orderView(tx: Any, a: Any, withLines: boolean) {
     ...(withLines
       ? {
           lines: lines.map((l: Any) => ({
-            part: l.part, mpn: l.mpn, qty: l.qty, supplier: l.supplier, unitPriceEur: l.unitPriceEur,
+            part: l.part, mpn: l.mpn, qty: l.qty, needQty: l.needQty || l.qty, supplier: l.supplier, unitPriceEur: l.unitPriceEur,
             leadDays: l.leadDays, status: l.status, ...(l.supplierOrderId ? { supplierOrderId: l.supplierOrderId } : {}),
           })),
         }

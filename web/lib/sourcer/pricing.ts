@@ -20,6 +20,12 @@ export interface PricedOffer {
   /** Smallest quantity the seller sells, and the quantity the backend would order. */
   moq?: number | null;
   order_qty?: number | null;
+  /** The seller sells only multiples of this quantity (reel, tray, "multiples of 10"); null when not stated. */
+  order_multiple?: number | null;
+  /** Pieces on one full reel when the offer is sold as full reels only. */
+  full_reel_qty?: number | null;
+  /** Quantity breaks: from `qty` pieces on, each costs `price` (offer currency). */
+  price_breaks?: { qty: number | null; price: number | null }[] | null;
   delivery?: { basis?: string | null; eta_earliest?: string | null; ships_from?: string | null } | null;
   links?: { source_url?: string | null } | null;
   /** Seller order code as printed on the offer page; may be null or hold several codes. */
@@ -45,8 +51,14 @@ export interface PlanOffer {
   /** "Broker" and the delivery basis, e.g. "Broker · In stock". */
   carrier: string;
   broker: boolean;
-  /** EUR per piece. */
+  /** EUR per piece at `buyQty`. */
   unitPrice: number;
+  /** Pieces bought from the seller: the need, raised to the MOQ, the order multiple or a cheaper break. */
+  buyQty: number;
+  /** Pieces the boards need (one order line for the whole need). */
+  needQty: number;
+  /** EUR paid for the line: unitPrice x buyQty. Plans are compared on this, not on unitPrice. */
+  total: number;
   /** Calendar days from today to the earliest arrival. */
   leadDays: number;
   /** The seller's own price when it is not in EUR. */
@@ -97,10 +109,79 @@ export function parseEcbRates(xml: string): { date: string | null; rates: Rates 
   return { date: xml.match(/time='(\d{4}-\d{2}-\d{2})'/)?.[1] ?? null, rates };
 }
 
-export function toOffer(offer: PricedOffer, today: number, rates: Rates): PlanOffer | null {
-  const price = offer.unit_price_at_need;
+/** What buying a line's whole need from one offer comes to, in the offer's currency. */
+export interface Buy {
+  /** Pieces bought: at least the need, the MOQ and the smallest break, a multiple of the order multiple. */
+  qty: number;
+  /** Price per piece at `qty`. */
+  unitPrice: number;
+  /** qty x unitPrice. */
+  total: number;
+}
+
+const count = (v: number | null | undefined) => (v != null && Number.isFinite(v) && v >= 1 ? Math.floor(v) : null);
+
+/**
+ * The quantity to buy from one offer for `need` pieces, and its price. Every board's parts are
+ * bought together: one order line for the whole need, so the MOQ, the order multiple and the price
+ * breaks apply once. The start is the largest of the need, the MOQ (unknown: 1) and the smallest
+ * break, rounded up to the order multiple (else the full reel quantity, else 1). Each larger break,
+ * rounded up the same way and not above a known stock, is tried too: buying more costs less when
+ * its total is lower (need 90 at 0.10 = 9.00, 100 at 0.05 = 5.00: buy 100). The lowest total wins,
+ * on a tie the larger quantity. The unit price is the price of the largest break at or below the
+ * quantity; an offer without breaks keeps `fallbackPrice` (unit_price_at_need). Null: no price.
+ * Mirrors s3_offers_norm.sql (order_qty, unit_price_at_need).
+ */
+export function buyQuantity(
+  need: number,
+  terms: {
+    moq?: number | null;
+    orderMultiple?: number | null;
+    fullReelQty?: number | null;
+    breaks?: { qty: number | null; price: number | null }[] | null;
+    stock?: number | null;
+    fallbackPrice?: number | null;
+  },
+): Buy | null {
+  const breaks = (terms.breaks ?? [])
+    .filter((b): b is { qty: number; price: number } => count(b.qty) !== null && b.price != null && b.price > 0)
+    .map((b) => ({ qty: Math.floor(b.qty), price: b.price }))
+    .sort((a, b) => a.qty - b.qty || a.price - b.price);
+  const mult = count(terms.orderMultiple) ?? count(terms.fullReelQty) ?? 1;
+  const up = (q: number) => Math.ceil(q / mult) * mult;
+  const base = up(Math.max(Math.ceil(need), count(terms.moq) ?? 1, breaks[0]?.qty ?? 1));
+  if (breaks.length === 0) {
+    const p = terms.fallbackPrice;
+    return p != null && p > 0 ? { qty: base, unitPrice: p, total: base * p } : null;
+  }
+  const stock = terms.stock ?? null;
+  const tries = new Set([base]);
+  for (const b of breaks) if (b.qty > base && (stock === null || up(b.qty) <= stock)) tries.add(up(b.qty));
+  let best: Buy | null = null;
+  for (const qty of tries) {
+    let unitPrice: number | null = null;
+    for (const b of breaks) if (b.qty <= qty) unitPrice = b.price; // sorted: the last one is the largest break
+    if (unitPrice === null) continue;
+    const total = qty * unitPrice;
+    const [t, bt] = [Math.round(total * 1e6), best ? Math.round(best.total * 1e6) : Infinity];
+    if (!best || t < bt || (t === bt && qty > best.qty)) best = { qty, unitPrice, total };
+  }
+  return best;
+}
+
+/** One offer priced for buying `needQty` pieces, in EUR, or null when it has no price or no rate. */
+export function toOffer(offer: PricedOffer, needQty: number, today: number, rates: Rates): PlanOffer | null {
   const rate = offer.currency === 'EUR' ? 1 : rates[offer.currency];
-  if (price == null || !rate) return null; // no price, or a currency we have no rate for
+  const buy = buyQuantity(needQty, {
+    moq: offer.moq,
+    orderMultiple: offer.order_multiple,
+    fullReelQty: offer.full_reel_qty,
+    breaks: offer.price_breaks,
+    stock: offer.stock,
+    fallbackPrice: offer.unit_price_at_need,
+  });
+  if (!buy || !rate) return null; // no price, or a currency we have no rate for
+  const price = buy.unitPrice;
   const eta = offer.delivery?.eta_earliest ? Date.parse(offer.delivery.eta_earliest) : NaN;
   if (Number.isNaN(eta)) return null; // without an arrival date the line cannot be planned
   const broker = !STANDARD.includes(offer.seller_class);
@@ -110,6 +191,9 @@ export function toOffer(offer: PricedOffer, today: number, rates: Rates): PlanOf
     carrier: [broker ? 'Broker' : '', BASIS[offer.delivery?.basis ?? ''] ?? ''].filter(Boolean).join(' · '),
     broker,
     unitPrice: price * rate,
+    buyQty: buy.qty,
+    needQty,
+    total: price * rate * buy.qty,
     leadDays: Math.max(0, Math.ceil((eta - today) / DAY)),
     quoted: offer.currency === 'EUR' ? undefined : { price, currency: offer.currency },
     url: offer.links?.source_url ?? undefined,
@@ -118,41 +202,43 @@ export function toOffer(offer: PricedOffer, today: number, rates: Rates): PlanOf
   };
 }
 
+/** Whether the seller has the stock for what would be bought; unknown stock counts as not enough. */
+const stocked = (o: PricedOffer, p: PlanOffer) => o.stock != null && o.stock >= p.buyQty;
+
 /**
  * One offer per plan for a line, or null when nothing can be bought.
- * Standard distributors with a price and enough stock come first; only when there are none do
- * brokers and marketplaces count. Offers whose minimum order is above the need only count when
- * there is nothing else. Cheapest = lowest EUR unit price, fastest = earliest arrival, best = the
- * seller the verdict names (falling back to the cheapest); fastest and best never cost more than
- * OUTLIER times the cheapest.
+ * Every offer is priced for the line's whole need: what is bought (MOQ, order multiple, a cheaper
+ * larger break, see buyQuantity) times its unit price, in EUR. Standard distributors with a price
+ * and the stock for that quantity come first; only when there are none do brokers and marketplaces
+ * count. Cheapest = lowest EUR total, fastest = earliest arrival, best = the seller the verdict names
+ * (falling back to the cheapest); fastest and best never cost more than OUTLIER times the cheapest.
  */
 export function plansFor(line: PricedLine, today: number, rates: Rates): Record<Mode, PlanOffer> | null {
-  const inStock = line.offers.filter((o) => o.stock != null && o.stock >= line.need_qty);
-  // A reel or tray whose smallest order is larger than the need is not a price for this quantity.
-  const fits = (o: PricedOffer) => Math.max(o.order_qty ?? 0, o.moq ?? 0) <= line.need_qty;
-  const price = (group: PricedOffer[]) => {
-    const exact = group.filter(fits);
-    return (exact.length ? exact : group).map((o) => toOffer(o, today, rates)).filter((o): o is PlanOffer => o !== null);
-  };
-  let offers = price(inStock.filter((o) => STANDARD.includes(o.seller_class)));
-  if (offers.length === 0) offers = price(inStock);
+  const price = (group: PricedOffer[]) =>
+    group
+      .map((o) => [o, toOffer(o, line.need_qty, today, rates)] as const)
+      .filter((x): x is readonly [PricedOffer, PlanOffer] => x[1] !== null && stocked(x[0], x[1]))
+      .map(([, p]) => p);
+  let offers = price(line.offers.filter((o) => STANDARD.includes(o.seller_class)));
+  if (offers.length === 0) offers = price(line.offers);
   if (offers.length === 0) return null;
 
-  const cheapest = [...offers].sort((a, b) => a.unitPrice - b.unitPrice)[0];
+  const cheapest = [...offers].sort((a, b) => a.total - b.total || a.leadDays - b.leadDays)[0];
   // Misread pages and broker mark-ups show up as prices far above the rest.
-  const sane = offers.filter((o) => o.unitPrice <= cheapest.unitPrice * OUTLIER);
-  const fastest = [...sane].sort((a, b) => a.leadDays - b.leadDays || a.unitPrice - b.unitPrice)[0];
+  const sane = offers.filter((o) => o.total <= cheapest.total * OUTLIER);
+  const fastest = [...sane].sort((a, b) => a.leadDays - b.leadDays || a.total - b.total)[0];
   const named = line.verdict?.best?.seller;
-  return { cheapest, fastest, best: sane.find((o) => o.supplier === named) ?? cheapest };
+  const best = [...sane].sort((a, b) => a.total - b.total).find((o) => o.supplier === named) ?? cheapest;
+  return { cheapest, fastest, best };
 }
 
-/** The cheapest offer of an alternative part that has the needed quantity in stock, in EUR. */
+/** The cheapest offer of an alternative part for the needed quantity, in EUR (unknown stock is allowed). */
 export function altOffer(alt: { mpn: string; offers?: PricedOffer[] | null }, needQty: number, today: number, rates: Rates): PlanOffer | undefined {
   let best: PlanOffer | undefined;
   for (const o of alt.offers ?? []) {
-    if (o.stock != null && o.stock < needQty) continue;
-    const offer = toOffer(o, today, rates);
-    if (offer && (!best || offer.unitPrice < best.unitPrice)) best = offer;
+    const offer = toOffer(o, needQty, today, rates);
+    if (!offer || (o.stock != null && o.stock < offer.buyQty)) continue;
+    if (!best || offer.total < best.total) best = offer;
   }
   // The seller's page may not name the part it sells: it is the alternative.
   return best && { ...best, mpn: best.mpn ?? alt.mpn };
@@ -169,14 +255,18 @@ export const isFinal = (line: PricedLine, runStatus: string) =>
 export interface PlannedLine {
   lineId: number;
   part: string;
+  /** Pieces bought from the supplier (offer.buyQty). */
   qty: number;
+  /** Pieces the boards need. */
+  needQty: number;
   offer: PlanOffer;
   /** The alternative part ordered instead of `part`, if the customer chose one. */
   replacedBy?: string;
 }
 
 /**
- * The order for a run document in one plan: every final, priced line, with the alternatives the
+ * The order for a run document in one plan: every final, priced line, each bought as one line of
+ * its whole need from one seller (see buyQuantity), with the alternatives the
  * customer picked (`picks`: run line id -> alternative MPN) in place of their part. Lines without
  * a price are left out and listed in `unpriced`: nothing is ever charged at an invented price.
  */
@@ -200,8 +290,12 @@ export function planOrder(
       unpriced.push(line.mpn);
       continue;
     }
-    out.push({ lineId: line.line_id, part: line.mpn, qty: line.need_qty, offer, ...(altPriced ? { replacedBy: alt!.mpn } : {}) });
+    out.push({
+      lineId: line.line_id, part: line.mpn, qty: offer.buyQty, needQty: line.need_qty, offer,
+      ...(altPriced ? { replacedBy: alt!.mpn } : {}),
+    });
   }
+  // What is paid: the bought quantity at its unit price, never the unit price times the need.
   const totalEur = Math.round(out.reduce((s, l) => s + l.offer.unitPrice * l.qty, 0) * 100) / 100;
   return { lines: out, unpriced, totalEur };
 }

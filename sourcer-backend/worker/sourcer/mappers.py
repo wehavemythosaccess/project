@@ -355,6 +355,8 @@ def map_offer(row):
         "unit_price_at_need": opt(r.n("unit_price_at_need")),
         "lead_weeks": opt(r.n("lead_weeks")),
         "packaging": opt(r.s("packaging")),
+        "order_multiple": opt(r.n("order_multiple")),
+        "full_reel_qty": opt(r.n("full_reel_qty")),
         "dispatch_days": opt(r.n("dispatch_days")),
         "factory_lead_weeks": opt(r.n("factory_lead_weeks")),
         "next_incoming_date": opt(r.d("next_incoming_date")),

@@ -94,6 +94,17 @@ export function ensureSchema(): Promise<void> {
         creem_customer_id text not null,
         updated_at timestamptz not null default now()
       )`;
+    // The board of each sourcing run (the order page's session and its uploaded file), so the
+    // run opens with its board and 3D model on any device, not only in the browser that started it.
+    await sql`
+      create table if not exists run_boards (
+        run_id text primary key,
+        user_id text not null,
+        session jsonb not null,
+        file bytea,
+        file_name text,
+        created_at timestamptz not null default now()
+      )`;
     // Rate limits of paid upstream services, one row per use.
     await sql`
       create table if not exists usage_events (

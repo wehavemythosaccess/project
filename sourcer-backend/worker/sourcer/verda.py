@@ -94,7 +94,8 @@ class Verda:
         self.model = next((m for m in PREFERRED_MODELS if m in enabled), enabled[0])
         return self.model
 
-    def chat(self, messages, *, max_tokens=16000, json_mode=True, reasoning_effort=None, retries=4) -> Reply:
+    def chat(self, messages, *, max_tokens=16000, json_mode=True, reasoning_effort=None, retries=4,
+             temperature=None) -> Reply:
         """One chat completion. Retries rate limits and server errors with backoff."""
         body = {"model": self.pick_model(), "messages": messages, "max_tokens": max_tokens, "stream": True,
                 "stream_options": {"include_usage": True}}
@@ -102,6 +103,8 @@ class Verda:
             body["response_format"] = {"type": "json_object"}
         if reasoning_effort:
             body["reasoning_effort"] = reasoning_effort
+        if temperature is not None:
+            body["temperature"] = temperature
         for attempt in range(retries + 1):
             wait = min(2 ** attempt, 30) + random.random()
             try:

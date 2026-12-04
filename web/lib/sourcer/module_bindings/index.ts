@@ -36,6 +36,7 @@ import {
 // Import all reducer arg schemas
 import BeginQueryReducer from "./begin_query_reducer";
 import CancelRunReducer from "./cancel_run_reducer";
+import ClaimAlternativesReducer from "./claim_alternatives_reducer";
 import ClaimAnalysisReducer from "./claim_analysis_reducer";
 import ClaimRunReducer from "./claim_run_reducer";
 import CloseRunReducer from "./close_run_reducer";
@@ -43,6 +44,7 @@ import CreateRunReducer from "./create_run_reducer";
 import DeleteRunReducer from "./delete_run_reducer";
 import FailAnalysisReducer from "./fail_analysis_reducer";
 import FailQueryReducer from "./fail_query_reducer";
+import FinishAlternativesReducer from "./finish_alternatives_reducer";
 import FinishQueryReducer from "./finish_query_reducer";
 import FinishShardReducer from "./finish_shard_reducer";
 import IngestAlternativesReducer from "./ingest_alternatives_reducer";
@@ -58,6 +60,7 @@ import PlanCacheReducer from "./plan_cache_reducer";
 import RebuildDocReducer from "./rebuild_doc_reducer";
 import ReplayLineReducer from "./replay_line_reducer";
 import ReportStatusReducer from "./report_status_reducer";
+import RequestAlternativesReducer from "./request_alternatives_reducer";
 import RequestRiskAnalysisReducer from "./request_risk_analysis_reducer";
 import RequestRunReducer from "./request_run_reducer";
 import RescueLinesReducer from "./rescue_lines_reducer";
@@ -73,6 +76,7 @@ import UploadBomCsvReducer from "./upload_bom_csv_reducer";
 
 // Import all table schema definitions
 import AccessGrantRow from "./access_grant_table";
+import AltRequestRow from "./alt_request_table";
 import AlternativeRow from "./alternative_table";
 import BomLineRow from "./bom_line_table";
 import CachedLineRow from "./cached_line_table";
@@ -118,6 +122,20 @@ const tablesSchema = __schema({
       { name: 'access_grant_id_key', constraint: 'unique', columns: ['id'] },
     ],
   }, AccessGrantRow),
+  altRequest: __table({
+    name: 'alt_request',
+    indexes: [
+      { accessor: 'id', name: 'alt_request_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'runId', name: 'alt_request_run_id_idx_btree', algorithm: 'btree', columns: [
+        'runId',
+      ] },
+    ],
+    constraints: [
+      { name: 'alt_request_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, AltRequestRow),
   alternative: __table({
     name: 'alternative',
     indexes: [
@@ -442,6 +460,7 @@ const tablesSchema = __schema({
 const reducersSchema = __reducers(
   __reducerSchema("begin_query", BeginQueryReducer),
   __reducerSchema("cancel_run", CancelRunReducer),
+  __reducerSchema("claim_alternatives", ClaimAlternativesReducer),
   __reducerSchema("claim_analysis", ClaimAnalysisReducer),
   __reducerSchema("claim_run", ClaimRunReducer),
   __reducerSchema("close_run", CloseRunReducer),
@@ -449,6 +468,7 @@ const reducersSchema = __reducers(
   __reducerSchema("delete_run", DeleteRunReducer),
   __reducerSchema("fail_analysis", FailAnalysisReducer),
   __reducerSchema("fail_query", FailQueryReducer),
+  __reducerSchema("finish_alternatives", FinishAlternativesReducer),
   __reducerSchema("finish_query", FinishQueryReducer),
   __reducerSchema("finish_shard", FinishShardReducer),
   __reducerSchema("ingest_alternatives", IngestAlternativesReducer),
@@ -464,6 +484,7 @@ const reducersSchema = __reducers(
   __reducerSchema("rebuild_doc", RebuildDocReducer),
   __reducerSchema("replay_line", ReplayLineReducer),
   __reducerSchema("report_status", ReportStatusReducer),
+  __reducerSchema("request_alternatives", RequestAlternativesReducer),
   __reducerSchema("request_risk_analysis", RequestRiskAnalysisReducer),
   __reducerSchema("request_run", RequestRunReducer),
   __reducerSchema("rescue_lines", RescueLinesReducer),

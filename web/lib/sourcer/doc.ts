@@ -13,6 +13,8 @@ export interface RunDoc {
     run_id: string;
     status: string;
     queries_ok?: number | null;
+    /** Boards the run buys parts for (need_qty = qty per board x build_qty). */
+    build_qty?: number | null;
     shards?: { label: string; status: string }[] | null;
   };
   lines: RunLine[];
@@ -35,6 +37,9 @@ export interface RunLine extends PricedLine {
   /** Stage -> status of its rows for this line ("paging", "done", "stale"). */
   progress?: Record<string, string> | null;
   alternatives?: RunAlternative[] | null;
+  kind?: string | null;
+  /** Status of the newest alternatives request for the line (request_alternatives), null when none. */
+  alt_search?: string | null;
 }
 
 export interface RunAlternative {
@@ -44,10 +49,17 @@ export interface RunAlternative {
   package?: string | null;
   differences?: string | null;
   compatibility?: string | null;
+  urls?: string[] | null;
   offers?: RunOffer[] | null;
 }
 
 export const isFinished = (doc: RunDoc) => TERMINAL_RUN.includes(doc.run.status);
+
+const ALT_SEARCH = new Set(["queued", "running", "done", "failed"]);
+/** An alternatives request still waits or runs for this line. */
+export const altPending = (s?: string | null) => s === "queued" || s === "running";
+/** Some line of the run waits for alternatives asked for after the run. */
+export const altsPending = (doc: RunDoc) => doc.lines.some((l) => altPending(l.alt_search));
 
 /** The part term sent for a line: the value for real part numbers, "<value> <package>" for passives. */
 export const partTerm = (line: BomLine) => termOf(line.val, line.pkg, line.category);
@@ -75,6 +87,11 @@ export const docLineFor = (doc: RunDoc, line: BomLine) =>
 
 const STATUSES = new Set<RunProgress["status"]>(["queued", "running", "complete", "partial", "failed", "cancelled"]);
 const text = (v: string | null | undefined) => (v && v.trim() ? v.trim() : undefined);
+/** A list without its empty entries; undefined when nothing is left. */
+const texts = (v: (string | null)[] | null | undefined) => {
+  const kept = (v ?? []).map(text).filter((t): t is string => Boolean(t));
+  return kept.length ? kept : undefined;
+};
 
 /** Where one document line stands, given the run status. Missing line: not yet in the run. */
 export function lineProgress(
@@ -122,9 +139,14 @@ export function lineProgress(
           package: text(a.package),
           differences: text(a.differences),
           compatibility: text(a.compatibility),
+          urls: texts(a.urls),
           offer: altOffer(a, found.need_qty, today, rates),
         }))
       : undefined,
+    altSearch: found?.alt_search && ALT_SEARCH.has(found.alt_search) ? (found.alt_search as LineProgress["altSearch"]) : undefined,
+    altEligible: found
+      ? found.kind !== "generic" && nAlternatives === 0 && !altPending(found.alt_search) && found.alt_search !== "done"
+      : false,
   };
 }
 
@@ -222,6 +244,7 @@ export function runProgressOf(
   for (const line of lines) out[line.id] = lineProgress(doc ? docLineFor(doc, line) : undefined, doc ? raw : "queued", base.rates);
   return {
     runId: base.runId ?? doc?.run.run_id,
+    buildQty: doc?.run.build_qty != null ? Number(doc.run.build_qty) : undefined,
     status,
     queueAhead: status === "queued" ? base.queueAhead : undefined,
     startedAt: base.startedAt,

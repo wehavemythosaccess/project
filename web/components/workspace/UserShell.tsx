@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import BuyCredits, { CREDITS_CHANGED } from "@/app/dashboard/credits/BuyCredits";
-import { RUN_COST } from "@/lib/credits";
+import { LINE_COST } from "@/lib/credits";
+import { NEW_ORDER_EVENT } from "@/lib/session";
 
 // Frame of the signed-in customer's workspace (/dashboard/*): top bar, side menu and the page.
 // Everything in it is the customer's own data; the team pages live under /admin.
@@ -59,7 +60,7 @@ function Icon({ name }: { name: IconName }) {
   );
 }
 
-const UNGATED = ["/dashboard/credits", "/dashboard/account", "/dashboard/orders", "/dashboard/agents/authorize"];
+const UNGATED = ["/dashboard/credits", "/dashboard/account", "/dashboard/orders", "/dashboard/runs", "/dashboard/agents/authorize"];
 
 /** The customer's run credits, read again on every page change and when a page says they changed. */
 function useCredits(initial: number | null): number | null {
@@ -91,11 +92,11 @@ function Paywall() {
         <div>
           <h1>Buy credits to use your workspace</h1>
           <p className="muted">
-            Every sourcing run costs {RUN_COST} credit. Your account, orders and receipts stay open without one.
+            A sourcing run costs {LINE_COST} credits per component. Your account, orders and receipts stay open without credits.
           </p>
         </div>
       </header>
-      <BuyCredits title="Run credits" />
+      <BuyCredits title="Credits" />
     </>
   );
 }
@@ -108,13 +109,21 @@ export default function UserShell({ isAdmin, credits: initialCredits, children }
   const gated =
     !isAdmin &&
     credits !== null &&
-    credits < RUN_COST &&
+    credits < LINE_COST &&
     !UNGATED.some((p) => path === p || path.startsWith(`${p}/`)) &&
     !(path === "/dashboard/order" && query.get("run"));
-  // Sub-pages (/dashboard/orders/<id>, /dashboard/agents/authorize) belong to their parent item.
-  const matches = (href: string) => href === path || (href !== "/dashboard" && path.startsWith(`${href}/`));
+  // Sub-pages (/dashboard/orders/<id>, /dashboard/agents/authorize) belong to their parent item;
+  // a run's page (/dashboard/runs/<id>) is listed under Orders.
+  const matches = (href: string) =>
+    href === path ||
+    (href !== "/dashboard" && path.startsWith(`${href}/`)) ||
+    (href === "/dashboard/orders" && path.startsWith("/dashboard/runs/"));
+  // On the order page already, "New order" does not remount it: the page clears its board.
+  const newOrder = () => {
+    if (path === "/dashboard/order") window.dispatchEvent(new Event(NEW_ORDER_EVENT));
+  };
   // The order flow needs the whole width for the board and the offer tables.
-  const wide = path === "/dashboard/order";
+  const wide = path === "/dashboard/order" || path.startsWith("/dashboard/runs/");
 
   return (
     <div className="app ws">
@@ -126,7 +135,7 @@ export default function UserShell({ isAdmin, credits: initialCredits, children }
           Sourcery
         </Link>
         <div className="ws-top-actions">
-          <Link className="btn" href="/dashboard/order">
+          <Link className="btn" href="/dashboard/order" onClick={newOrder}>
             New order
           </Link>
           <UserButton />
@@ -138,7 +147,12 @@ export default function UserShell({ isAdmin, credits: initialCredits, children }
             <div key={g.title} className="side-group">
               <p className="side-title">{g.title}</p>
               {g.items.map(([label, href, icon]) => (
-                <Link key={href} href={href} aria-current={matches(href) ? "page" : undefined}>
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={matches(href) ? "page" : undefined}
+                  onClick={href === "/dashboard/order" ? newOrder : undefined}
+                >
                   <Icon name={icon} />
                   {label}
                   {href === "/dashboard/credits" && credits !== null && <span className="badge">{credits}</span>}

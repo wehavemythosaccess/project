@@ -1,6 +1,6 @@
 import { SOURCER_DB, SOURCER_URL } from "../config";
 import { sourcerToken } from "./auth";
-import { isFinished, type QueryRow, type Rates, type RunDoc } from "./doc";
+import { altsPending, isFinished, type QueryRow, type Rates, type RunDoc } from "./doc";
 
 export { sourcerConfigured } from "../config";
 
@@ -21,6 +21,7 @@ const TABLES = [
   "offer_check",
   "verdict",
   "alternative",
+  "alt_request",
 ];
 // A run in flight during a backend deploy stays `running` forever. Not counted while it is queued.
 const IDLE_MS = 5 * 60_000;
@@ -38,6 +39,11 @@ interface Watched {
   onUpdate(cb: () => void): void;
   onDelete(cb: () => void): void;
 }
+
+/** Boards per run: a whole number from 1 to MAX_BOARDS, else 1. */
+export const MAX_BOARDS = 100_000;
+export const boardCount = (n: number | undefined) =>
+  n !== undefined && Number.isInteger(n) && n >= 1 && n <= MAX_BOARDS ? n : 1;
 
 /**
  * Starts a run for the CSV and yields its document each time its rows change, with the number
@@ -64,7 +70,7 @@ export async function* watchRun(
   csv: string,
   deadline: number,
   signal: AbortSignal | undefined,
-  options: { destination: string; runId?: string; resume?: boolean; onReconnecting?: () => void },
+  options: { destination: string; buildQty?: number; runId?: string; resume?: boolean; onReconnecting?: () => void },
 ): AsyncGenerator<{ runId: string; doc: RunDoc; queueAhead: number; createdAt: number; queries: QueryRow[] }> {
   const [{ DbConnection }, { assembleRunDoc }] = await Promise.all([
     import("./module_bindings"),
@@ -161,7 +167,7 @@ export async function* watchRun(
     if (signal?.aborted) return;
 
     const db = conn.db;
-    const watched = [db.run, db.runRequestLine, db.shard, db.query, db.lineStage, db.bomLine, db.prelim, db.offer, db.offerCheck, db.verdict, db.alternative, db.runQueue];
+    const watched = [db.run, db.runRequestLine, db.shard, db.query, db.lineStage, db.bomLine, db.prelim, db.offer, db.offerCheck, db.verdict, db.alternative, db.altRequest, db.runQueue];
     for (const table of watched as Watched[]) {
       table.onInsert(bump);
       table.onUpdate(bump);
@@ -189,10 +195,10 @@ export async function* watchRun(
       if (!db.run.runId.find(runId)) throw new RunNotFoundError(runId);
       changed = true;
     } else {
-      // One board, delivered to the customer's country.
+      // The boards the customer wants to build (default one), delivered to the customer's country.
       for (;;) {
         try {
-          await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: 1, destination: options.destination });
+          await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: boardCount(options.buildQty), destination: options.destination });
           break;
         } catch (error) {
           // An earlier try landed after all.
@@ -208,6 +214,7 @@ export async function* watchRun(
     lastChange = Date.now();
 
     let status = "queued";
+    let altQueued = false; // an alternatives request waits for a worker: no idle limit, as for a queued run
     while (!signal?.aborted && Date.now() < deadline) {
       if (failure) throw failure;
       if (offlineSince !== null) {
@@ -215,7 +222,7 @@ export async function* watchRun(
         await wait(5_000);
         continue;
       }
-      if (status !== "queued" && Date.now() - lastChange > IDLE_MS) {
+      if (status !== "queued" && !altQueued && Date.now() - lastChange > IDLE_MS) {
         console.warn(`Sourcing run ${runId} has not changed for ${IDLE_MS / 60_000} minutes, giving up on it`);
         return;
       }
@@ -241,9 +248,12 @@ export async function* watchRun(
             checks: [...db.offerCheck.iter()],
             verdicts: [...db.verdict.iter()],
             alternatives: [...db.alternative.iter()],
+            altRequests: [...db.altRequest.iter()],
           });
           yield { runId, doc, queueAhead, createdAt: mine, queries };
-          if (isFinished(doc)) return;
+          // A finished run is watched on while alternatives asked for after it are searched.
+          if (isFinished(doc) && !altsPending(doc)) return;
+          altQueued = doc.lines.some((l) => l.alt_search === "queued");
         }
         await new Promise((resolve) => setTimeout(resolve, THROTTLE_MS));
         continue;

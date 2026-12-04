@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Card, PageHead, Pending, send, useApi } from "@/components/workspace/ui";
-import { RUN_COST } from "@/lib/credits";
+import { creditsText, LINE_COST } from "@/lib/credits";
 import type { Credits } from "@/lib/sourcer/server";
 import BuyCredits, { CREDITS_CHANGED } from "./BuyCredits";
 
-// Run credits: the balance, what was bought and used, and buying more (Creem). Every sourcing run,
-// from this workspace or from an agent over MCP, costs one credit.
+// Credits: the balance, what was bought and used, and buying more (Creem). One credit is one cent;
+// every component a sourcing run searches, from this workspace or from an agent over MCP, costs LINE_COST.
 
 export default function CreditsPage() {
   const [credits, reload] = useApi<Credits>("/api/account/credits");
@@ -23,7 +23,7 @@ export default function CreditsPage() {
       reload();
       window.dispatchEvent(new Event(CREDITS_CHANGED));
       if (r?.ok && typeof r.body?.balance === "number") {
-        setResult({ done: true, text: `Payment confirmed. Your balance is ${r.body.balance} ${r.body.balance === 1 ? "credit" : "credits"}.` });
+        setResult({ done: true, text: `Payment confirmed. Your balance is ${creditsText(r.body.balance)}.` });
         return true;
       }
       if (r && !r.ok && r.status !== 502) {
@@ -66,10 +66,10 @@ export default function CreditsPage() {
 
   return (
     <>
-      <PageHead title="Credits" note={`Every sourcing run costs ${RUN_COST} credit, from the workspace or from an agent.`} />
+      <PageHead title="Credits" note={`A sourcing run costs ${LINE_COST} credits per component, from the workspace or from an agent.`} />
       {bought > 0 && (
         <div className="ws-notice">
-          {result?.text ?? `Thanks. Your ${bought} ${bought === 1 ? "credit is" : "credits are"} added as soon as Creem confirms the payment.`}
+          {result?.text ?? `Thanks. Your ${creditsText(bought)} are added as soon as Creem confirms the payment.`}
           {!result?.done && (
             <button className="btn-s ws-notice-action" onClick={() => confirm(checkoutId)}>
               Check again
@@ -83,19 +83,20 @@ export default function CreditsPage() {
           <dl className="ws-facts">
             <dt>Available</dt>
             <dd>
-              <span className="ws-price">{credits.data.balance}</span>{" "}
+              <span className="ws-price">{credits.data.balance.toLocaleString("en-US")}</span>{" "}
               {credits.data.balance === 1 ? "credit" : "credits"}
-              {credits.data.balance > 0 && (
+              {credits.data.balance >= LINE_COST && (
                 <span className="muted">
                   {" "}
-                  · {Math.floor(credits.data.balance / RUN_COST)} {Math.floor(credits.data.balance / RUN_COST) === 1 ? "run" : "runs"}
+                  · enough for {Math.floor(credits.data.balance / LINE_COST)}{" "}
+                  {Math.floor(credits.data.balance / LINE_COST) === 1 ? "component" : "components"}
                 </span>
               )}
             </dd>
             <dt>Bought</dt>
-            <dd>{credits.data.purchased}</dd>
+            <dd>{credits.data.purchased.toLocaleString("en-US")}</dd>
             <dt>Used</dt>
-            <dd>{credits.data.spent}</dd>
+            <dd>{credits.data.spent.toLocaleString("en-US")}</dd>
           </dl>
         )}
       </Card>

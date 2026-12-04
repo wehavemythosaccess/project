@@ -99,7 +99,7 @@ export default function Overview() {
                       <td>{at(r.created_at)}</td>
                       <td>{at(r.finished_at)}</td>
                       <td>
-                        <Link className="btn-s" href={`/dashboard/order?run=${encodeURIComponent(r.run_id)}`}>
+                        <Link className="btn-s" href={`/dashboard/runs/${encodeURIComponent(r.run_id)}`}>
                           Open
                         </Link>
                       </td>
