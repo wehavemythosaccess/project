@@ -96,7 +96,7 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | `S6V` | `s4_verdict.sql` again | S6 output | no | `verdict` (stage `S6V`) |
 | `S8R` | `s8r_refresh_raw.sql` | `{{picks}}` (offers behind each line's best answers; a subquery the worker writes into the SQL over the merged offer and verdict sets) | fetch | – |
 | `S8` | `s8_refresh.sql` | `{{picks}}`, `{{refresh_raw}}` (S8R output) | no | `offer_check` |
-| `T0` | `t0_transit.sql` | `{{anchor}}` | no | – (the transit table, once per shard) |
+| `T0` | `t0_transit.sql` | `{{anchor}}`, `{{param:destination}}` | no | – (the transit table for the run's destination, once per shard) |
 
 `S1A`, `S1G`, `S2G`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R`, `S8R` are intermediate: their queries are recorded in
 the `query` table (stage name as above) but their rows are not ingested.
@@ -170,8 +170,14 @@ match), `role` (`original` | `alternative` | `generic_match`), `drop_in` (NULL f
 `prev_unit_price`, `fresh_unit_price`, `fresh_evidence` LIST<VARCHAR>.
 
 `T0` (transit table) → `seller_pattern` (regex on lower-case seller, or NULL), `origin`
-(ISO alpha-2 group key, or NULL), `dispatch_days`, `transit_days`, `sourced` BOOLEAN,
-`note`. One profile, the Germany figures, applied to every EU destination.
+(ISO alpha-2 group key, or NULL), `dispatch_days`, `transit_days`, `customs_days`, `sourced` BOOLEAN,
+`note`. Computed for the run's `destination` (`{{param:destination}}`, two letters, else `DE`): transit from a
+matrix of the seller's zone (DigiKey, Mouser, TME, DiGi Electronics, Win Source, else the origin's region EU / US /
+Asia / unknown) and the destination region (EU, rest of Europe, North America, Asia, rest of the world), at most 2
+days inside one country; customs 0 inside one customs zone (the EU, or one country) and for DigiKey and Mouser into
+the EU, 1 for DigiKey and Mouser elsewhere, else 2. Duty and VAT are not modelled. `S3` / `S3B` / `S6` add the
+customs days to the transit, so `transit_days_used` (and `delivery.transit_days`) includes them; `shipping_basis`
+says how many.
 
 ## Python interfaces
 

@@ -11,7 +11,7 @@ from .config import Config
 from .keenable import KeenableError, backoff_s, drops, side_sets_from_notes
 from .mappers import map_rows
 from .pool import KeyPool
-from .stages import STAGES, render, seed_values, template_exists
+from .stages import STAGES, destination_code, render, seed_values, template_exists
 from .stdb import RunWriter, Stdb
 
 log = logging.getLogger("sourcer.pipeline")
@@ -559,7 +559,8 @@ class _Shard:
             log.warning("run=%s shard=%s stage=%s skipped: template %s does not exist", self.run_id, self.label,
                         name, st.template)
             return None
-        params = {"build_qty": self.cfg.build_qty, "max_generic": self.cfg.max_generic}
+        params = {"build_qty": self.cfg.build_qty, "max_generic": self.cfg.max_generic,
+                  "destination": destination_code(self.cfg.destination)}
         if name == "S0":
             params["values"] = seed_values(self.lines)
         sql = render(name, {**self.ids, **(over or {})}, params)

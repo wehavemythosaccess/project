@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { readUpload, toBom } from "@/lib/board";
 import { CREDITS_CHANGED } from "@/app/dashboard/credits/BuyCredits";
-import { DEFAULT_COUNTRY, isCountry } from "@/lib/countries";
+import { COUNTRY_OPTIONS, DEFAULT_COUNTRY, countryName, isCountry } from "@/lib/countries";
 import { RUN_COST } from "@/lib/credits";
 import { dateTime, eur } from "@/lib/format";
 import {
@@ -82,13 +82,23 @@ export default function OrderFlow() {
   const feedId = useRef(0);
   const country = useRef<Promise<string> | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  /** The delivery country picked on this page for the next run ("" until the account's is known). */
+  const [deliverTo, setDeliverTo] = useState("");
+  const deliverRef = useRef("");
+  deliverRef.current = deliverTo;
 
-  /** The delivery country of new runs: the account's, else the default. Asked once. */
-  const destination = () =>
+  /** The account's delivery country, else the default. Asked once. */
+  const accountCountry = () =>
     (country.current ??= fetch("/api/account")
       .then((r) => (r.ok ? r.json() : null))
       .then((a) => (isCountry(a?.profile?.country) ? a.profile.country : DEFAULT_COUNTRY))
       .catch(() => DEFAULT_COUNTRY));
+
+  /**
+   * The delivery country of a new run: the one picked on the page, else the account's. Transit and
+   * customs days, and so every delivery date of the run, are computed for it.
+   */
+  const destination = async () => deliverRef.current || (await accountCountry());
 
   /**
    * Stops watching the current run. With `cancel` the run itself is stopped in the backend too,
@@ -262,6 +272,13 @@ export default function OrderFlow() {
     return () => {
       stale = true;
     };
+    // Once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The picker starts on the account's country.
+  useEffect(() => {
+    accountCountry().then((c) => setDeliverTo((picked) => picked || c));
     // Once, on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -487,7 +504,7 @@ export default function OrderFlow() {
   // The footnote: what the table shows right now, and where it comes from.
   const note = (() => {
     if (phase === "loaded")
-      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines through Keenable, for ${RUN_COST} credit.`;
+      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines through Keenable, for ${RUN_COST} credit, with delivery dates to ${countryName(deliverTo || DEFAULT_COUNTRY)}.`;
     if (!progress) return "";
     const fx = "converted to EUR at the day's ECB rate";
     const gaps = unpricedCount
@@ -602,6 +619,22 @@ export default function OrderFlow() {
           }
           actions={
             <>
+              <label className="deliver-to" title="Delivery dates (transit and customs) of the next sourcing run are computed for this country">
+                <span className="label dim">Deliver to</span>
+                <select
+                  value={deliverTo}
+                  disabled={runActive || !deliverTo}
+                  onChange={(e) => setDeliverTo(e.target.value)}
+                  autoComplete="country"
+                >
+                  {!deliverTo && <option value="">…</option>}
+                  {COUNTRY_OPTIONS.map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button className="btn" onClick={() => fileRef.current?.click()}>
                 Upload file
               </button>

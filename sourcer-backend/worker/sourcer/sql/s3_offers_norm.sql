@@ -3,6 +3,7 @@
 -- {{param:build_qty}}. Only rows whose offered part number does not match the searched one are dropped.
 -- Prices stay in the offer's own currency (column currency); flag non_usd marks other currencies.
 -- Delivery: dispatch days from the page win over the table; calendar days = ceil(business days * 7 / 5);
+-- transit = the table's transit + customs days for the run's destination (T0);
 -- in stock: today + dispatch + transit; else a future next-incoming date with enough quantity: date + transit;
 -- else factory lead weeks: today + weeks * 7 + transit. eta_latest adds 2 business days for standard sellers,
 -- 5 for others. A date on Saturday or Sunday moves to Monday.
@@ -136,7 +137,7 @@ t AS (
   SELECT
     b.rid,
     min_by(
-      {d: t.dispatch_days, tr: t.transit_days, sourced: t.sourced,
+      {d: t.dispatch_days, tr: t.transit_days, cu: t.customs_days, sourced: t.sourced,
        kind: CASE WHEN t.seller_pattern IS NOT NULL THEN 'seller ' || t.seller_pattern
                   WHEN t.origin IS NOT NULL THEN 'origin ' || t.origin
                   ELSE 'unknown origin' END},
@@ -154,7 +155,7 @@ d AS (
     b.*,
     t.tr,
     coalesce(b.dispatch_page, t.tr.d) AS dispatch_used,
-    t.tr.tr AS transit_used,
+    t.tr.tr + t.tr.cu AS transit_used,
     greatest(b.need_qty, coalesce(TRY_CAST(regexp_replace(b.moq, '[^0-9]', '', 'g') AS BIGINT), 1),
              coalesce(list_min(list_transform(b.breaks, s -> s.q)), 1)) AS order_qty
   FROM b
@@ -168,12 +169,13 @@ e AS (
       WHEN 'incoming_stock' THEN inc_date + CAST(ceil(transit_used * 7.0 / 5) AS INTEGER)
       WHEN 'factory_lead_time' THEN current_date + CAST(ceil(lead_weeks * 7 + transit_used * 7.0 / 5) AS INTEGER)
     END AS eta_raw,
-    CASE WHEN is_std THEN 2 ELSE 5 END AS margin_bd
+    CASE WHEN is_std THEN 2 ELSE 5 END AS margin_bd,
+    CASE WHEN coalesce(tr.cu, 0) > 0 THEN ' incl. customs ' || CAST(tr.cu AS VARCHAR) || ' bd' ELSE '' END AS customs_txt
   FROM d
 ),
 fin AS (
 SELECT
-  * EXCLUDE (rid, dom, mkey, okey, dist_name, om, cm, breaks_all, dispatch_page, inc_date, inc_qty, is_std, tr, dispatch_used, transit_used, eta_raw, margin_bd,
+  * EXCLUDE (rid, dom, mkey, okey, dist_name, om, cm, breaks_all, dispatch_page, inc_date, inc_qty, is_std, tr, dispatch_used, transit_used, eta_raw, margin_bd, customs_txt,
              offer_maker, dispatch_days_evidence, factory_lead_weeks_evidence, next_incoming_date_evidence)
   REPLACE (
     substr(stock, 1, 80) AS stock,
@@ -219,17 +221,17 @@ SELECT
     WHEN 'in_stock' THEN
       'in stock; dispatch ' || regexp_replace(CAST(dispatch_used AS VARCHAR), '\.0$', '') || ' bd ('
       || CASE WHEN dispatch_page IS NOT NULL THEN 'page' ELSE 'table: ' || tr.kind END
-      || '); transit ' || CAST(transit_used AS VARCHAR) || ' bd (table: ' || tr.kind
+      || '); transit ' || CAST(transit_used AS VARCHAR) || ' bd' || customs_txt || ' (table: ' || tr.kind
       || CASE WHEN tr.sourced THEN ', sourced' ELSE ', assumed' END || ')'
     WHEN 'incoming_stock' THEN
       'incoming stock ' || CAST(inc_date AS VARCHAR) || ' (page); transit ' || CAST(transit_used AS VARCHAR)
-      || ' bd (table: ' || tr.kind || CASE WHEN tr.sourced THEN ', sourced' ELSE ', assumed' END || ')'
+      || ' bd' || customs_txt || ' (table: ' || tr.kind || CASE WHEN tr.sourced THEN ', sourced' ELSE ', assumed' END || ')'
     WHEN 'factory_lead_time' THEN
       'lead time ' || regexp_replace(CAST(lead_weeks AS VARCHAR), '\.0$', '') || ' weeks (page); transit '
-      || CAST(transit_used AS VARCHAR) || ' bd (table: ' || tr.kind
+      || CAST(transit_used AS VARCHAR) || ' bd' || customs_txt || ' (table: ' || tr.kind
       || CASE WHEN tr.sourced THEN ', sourced' ELSE ', assumed' END || ')'
     ELSE 'no usable stock, incoming date or lead time on the page; no delivery estimate'
-  END || '; latest +' || CAST(margin_bd AS VARCHAR) || ' bd (table); bd = business days; no customs, duty or VAT' AS shipping_basis,
+  END || '; latest +' || CAST(margin_bd AS VARCHAR) || ' bd (table); bd = business days; no duty or VAT' AS shipping_basis,
   list_filter(
     [
       CASE WHEN currency IS NOT NULL AND upper(currency) <> 'USD' THEN 'non_usd' END,

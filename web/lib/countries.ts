@@ -1,6 +1,7 @@
 // Countries a customer can ship to: every ISO 3166-1 alpha-2 country. The sourcing backend's transit
-// model (sourcer-backend/worker/sourcer/sql/t0_transit.sql) has one profile for EU destinations and no
-// customs time, duty or import VAT, so runs to countries outside the EU are priced as if they were in it.
+// model (sourcer-backend/worker/sourcer/sql/t0_transit.sql) gives transit and customs days per
+// destination region (EU, rest of Europe, North America, Asia, rest of the world); duty and import VAT
+// are not modelled.
 
 const CODES =
   "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ " +
@@ -11,7 +12,7 @@ const CODES =
   "RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV " +
   "TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW";
 
-/** EU members: the destinations the transit model covers. */
+/** EU members: one customs zone in the transit model. */
 export const EU = new Set(
   "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE".split(" "),
 );
@@ -24,6 +25,9 @@ export const COUNTRIES: Record<string, string> = Object.fromEntries(
 
 /** Used until the customer picks a country; the same default as the module (access.ts). */
 export const DEFAULT_COUNTRY = "DE";
+
+/** [code, name] of every country, sorted by name, for a picker. */
+export const COUNTRY_OPTIONS = Object.entries(COUNTRIES).sort((a, b) => a[1].localeCompare(b[1]));
 
 export const isCountry = (code: unknown): code is string => typeof code === "string" && code in COUNTRIES;
 export const countryName = (code: string) => COUNTRIES[code] ?? code;
