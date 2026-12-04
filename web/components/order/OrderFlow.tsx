@@ -40,6 +40,7 @@ import UploadFormat from "./UploadFormat";
 import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, runLabel, useClock, type Timing } from "./RunStrip";
 import { ModeTabs, outlineOf, PartsTable, summarize, Viewer, type RowDetail } from "./shared";
 import { ORDERING_ENABLED, ORDERING_PAUSED } from "@/lib/ordering";
+import KicadWindow from "../kicad/KicadWindow";
 
 // The real order flow (/dashboard/order): upload a board, watch its sourcing run, order it.
 // Prices come from the run only; a line without one is shown as needing a quote and stays off
@@ -109,6 +110,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
   const [boards, setBoards] = useState(1);
   const boardsRef = useRef(1);
   boardsRef.current = boards;
+  const [kicadOpen, setKicadOpen] = useState(false);
 
   /** Names the shown run in the address: `?run=` here, the path on a run's page. */
   const showRun = useCallback(
@@ -767,6 +769,12 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
               <button className="btn" onClick={() => fileRef.current?.click()}>
                 Upload file
               </button>
+              <button className="btn ghost kicad-btn" onClick={() => setKicadOpen(true)}>
+                Pick parts with our assistant
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/partners/kicad.svg" alt="KiCad" width={18} height={18} />
+              </button>
+              {kicadOpen && <KicadWindow onClose={() => setKicadOpen(false)} onUse={loadFile} />}
               <input
                 ref={fileRef}
                 type="file"
