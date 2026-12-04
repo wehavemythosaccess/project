@@ -936,6 +936,8 @@ def commodity_sql(lines: list[dict]) -> str:
     return "(SELECT CAST(line_id AS BIGINT) AS line_id FROM (VALUES " + ", ".join(rows) + ") AS rc(line_id))"
 
 # Prelim rows (S1 shape) of the generic lines of a batch: the best S2G candidate of each line (S2G's own ranking).
+# try_cast: a stored column that is NULL on every row comes back as VARCHAR ("Cannot mix values of type VARCHAR and
+# INTEGER_LITERAL in COALESCE" on Keenable).
 GEN_PRELIM_SQL = """SELECT
   CAST(line_id AS BIGINT) AS line_id,
   CAST(search_mpn AS VARCHAR) AS orderable_mpn,
@@ -949,7 +951,8 @@ FROM (
     *,
     row_number() OVER (
       PARTITION BY line_id
-      ORDER BY match_level DESC, (coalesce(in_stock_n, 0) > 0) DESC, unit_price_usd ASC NULLS LAST, search_mpn
+      ORDER BY try_cast(match_level AS INTEGER) DESC NULLS LAST, (coalesce(try_cast(in_stock_n AS BIGINT), 0) > 0) DESC,
+               try_cast(unit_price_usd AS DOUBLE) ASC NULLS LAST, search_mpn
     ) AS pick
   FROM {cand_gen}
 )
