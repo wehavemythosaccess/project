@@ -29,7 +29,11 @@ export async function bookCreditsCheckout(checkout: CreemCheckout): Promise<Cred
   const credits = Number(metadata.credits);
   const paidCents = Math.round(Number(checkout.order?.amount));
   if (metadata.kind !== "credits") return { credited: false, reason: "not a credits checkout" };
-  if (checkout.order?.status !== "paid") return { credited: false, reason: `payment ${checkout.order?.status ?? "not completed"}` };
+  // checkout.completed means paid; the order's own status can lag behind it.
+  if (checkout.order?.status !== "paid" && checkout.status !== "completed") {
+    log("credits_not_paid", { checkout: checkout.id, status: checkout.status, order: checkout.order?.status });
+    return { credited: false, reason: `payment ${checkout.order?.status ?? checkout.status ?? "not completed"}` };
+  }
   if (!userId || !checkout.id || !Number.isInteger(credits) || credits < 1 || credits > MAX_CREDITS) {
     log("credits_invalid", { checkout: checkout.id, userId, credits });
     return { credited: false, reason: "credits checkout without user or count" };
