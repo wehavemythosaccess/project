@@ -75,8 +75,8 @@ export default function SiteHeader({ standalone = false }: { standalone?: boolea
         )}
         Dashboard
       </a>
-      <a href={to("#demo")} className="site-cta" onClick={() => setOpen(false)}>
-        Try the demo
+      <a href="/onboarding" className="site-cta" onClick={() => setOpen(false)}>
+        Get started
       </a>
       <button
         type="button"
