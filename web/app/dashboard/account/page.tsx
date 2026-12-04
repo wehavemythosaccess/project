@@ -17,15 +17,27 @@ interface Account {
   plan: Plan;
 }
 
-const FIELDS: [keyof Profile, string, string?][] = [
-  ["company", "Company"],
-  ["vatId", "VAT id", "For invoices to a company"],
-  ["contact", "Contact person"],
-  ["phone", "Phone", "For the carrier"],
-  ["address1", "Address"],
-  ["address2", "Address line 2"],
-  ["postalCode", "Postal code"],
-  ["city", "City"],
+// Two groups on a 6-column grid: [key, label, columns spanned, hint under the input, autocomplete].
+type Field = [keyof Profile, string, number, string?, string?];
+const GROUPS: [string, Field[]][] = [
+  [
+    "Company",
+    [
+      ["company", "Company", 4, undefined, "organization"],
+      ["vatId", "VAT id", 2, "For invoices to a company"],
+      ["contact", "Contact person", 3, undefined, "name"],
+      ["phone", "Phone", 3, "For the carrier", "tel"],
+    ],
+  ],
+  [
+    "Delivery address",
+    [
+      ["address1", "Address", 6, undefined, "address-line1"],
+      ["address2", "Address line 2", 6, "Floor, building, c/o", "address-line2"],
+      ["postalCode", "Postal code", 2, undefined, "postal-code"],
+      ["city", "City", 4, undefined, "address-level2"],
+    ],
+  ],
 ];
 
 const PLAN_STATUS: Record<string, [TagKind, string]> = {
@@ -64,32 +76,35 @@ function ProfileForm({ initial }: { initial: Profile }) {
 
   return (
     <form className="ws-form" onSubmit={save}>
-      <div className="fields">
-        {FIELDS.map(([key, label, hint]) => (
-          <label key={key}>
-            {label}
-            {hint && <span>{hint}</span>}
-            <input value={profile[key]} onChange={set(key)} autoComplete="off" />
-          </label>
-        ))}
-        <label>
-          Country
-          <span>Where your orders ship, EU only</span>
-          <select value={profile.country} onChange={set("country")}>
-            {Object.entries(COUNTRIES)
-              .sort((a, b) => a[1].localeCompare(b[1]))
-              .map(([code, name]) => (
-                <option key={code} value={code}>
-                  {name}
-                </option>
-              ))}
-          </select>
-        </label>
-      </div>
-      <p className="muted small">
-        The country is where your orders ship, and the destination every sourcing run prices delivery to, including runs
-        your agents start. Sourcery delivers within the EU only.
-      </p>
+      {GROUPS.map(([title, fields]) => (
+        <div key={title} className="ws-address" role="group" aria-label={title}>
+          <p className="ws-address-title">{title}</p>
+          {fields.map(([key, label, span, hint, auto]) => (
+            <label key={key} style={{ gridColumn: `span ${span}` }}>
+              {label}
+              <input value={profile[key]} onChange={set(key)} autoComplete={auto ?? "off"} />
+              {hint && <span>{hint}</span>}
+            </label>
+          ))}
+          {title === "Delivery address" && (
+            <label style={{ gridColumn: "span 3" }}>
+              Country
+              <select value={profile.country} onChange={set("country")} autoComplete="country">
+                {Object.entries(COUNTRIES)
+                  .sort((a, b) => a[1].localeCompare(b[1]))
+                  .map(([code, name]) => (
+                    <option key={code} value={code}>
+                      {name}
+                    </option>
+                  ))}
+              </select>
+              <span>
+                Every sourcing run prices delivery to this country, including runs your agents start. EU only.
+              </span>
+            </label>
+          )}
+        </div>
+      ))}
       <div className="ws-actions">
         <button className="btn" disabled={state === "saving"} aria-busy={state === "saving"}>
           {state === "saving" ? "Saving…" : "Save address"}
