@@ -71,7 +71,7 @@ export function createOrder(tx: Any, id: string, doc: Any, o: NewOrder, today: n
       qty: l.qty, supplier: clip(l.offer.supplier, 120), supplierPn: clip(l.offer.orderCode ?? '', 120),
       unitPriceEur: l.offer.unitPrice, leadDays: Math.min(l.offer.leadDays, 3650), sourceUrl: clip(l.offer.url ?? '', 2000),
       status: 'pending', supplierOrderId: '', detail: l.replacedBy ? clip(`replaced by ${l.replacedBy}`, 1000) : '',
-      category: clip(category.get(l.lineId) ?? '', 40), origin: clip(l.offer.origin, 60), needQty: l.qty,
+      category: clip(category.get(l.lineId) ?? '', 40), origin: clip(l.offer.origin, 60), needQty: l.needQty,
     })
   );
   grant(tx, id, ownerIdentities(tx, o.runId));
@@ -196,6 +196,7 @@ export function orderJson(tx: Any, o: Any, withEvents = true) {
         key: l.key, line_index: l.lineIndex, part: l.part, mpn: l.mpn, qty: l.qty, supplier: l.supplier,
         supplier_pn: l.supplierPn, unit_price_eur: l.unitPriceEur, lead_days: l.leadDays, source_url: l.sourceUrl,
         status: l.status, supplier_order_id: l.supplierOrderId, detail: l.detail, category: l.category, origin: l.origin,
+        need_qty: l.needQty ?? 0,
       })),
     ...(withEvents
       ? {

@@ -1,25 +1,36 @@
 // Builds the facts about one part from the run document line, or from what the browser sent.
 
 import type { RunLine, RunOffer } from "../sourcer/doc";
+import { buyQuantity } from "../sourcer/pricing";
 import type { FactOffer, LineFacts, PartRiskRequest } from "./types";
 
 const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
-const offerOf = (o: RunOffer): FactOffer => ({
-  seller: o.seller,
-  sellerClass: o.seller_class,
-  stock: o.stock ?? null,
-  unitPrice: o.unit_price_at_need ?? null,
-  currency: o.currency,
-  moq: o.moq ?? undefined,
-  eta: o.delivery?.eta_earliest ?? undefined,
-  shipsFrom: o.delivery?.ships_from ?? undefined,
-  basis: o.delivery?.basis ?? undefined,
-  url: o.links?.source_url ?? undefined,
-  offeredMpn: o.offered_mpn ?? undefined,
-  supplierPn: o.supplier_pn ?? undefined,
-});
+/** One offer as a fact, priced for buying the whole need from it (as the order would). */
+const offerOf = (o: RunOffer, needQty: number): FactOffer => {
+  const buy = buyQuantity(needQty, {
+    moq: o.moq, orderMultiple: o.order_multiple, fullReelQty: o.full_reel_qty, breaks: o.price_breaks, stock: o.stock,
+    fallbackPrice: o.unit_price_at_need,
+  });
+  return {
+    seller: o.seller,
+    sellerClass: o.seller_class,
+    stock: o.stock ?? null,
+    unitPrice: buy?.unitPrice ?? o.unit_price_at_need ?? null,
+    currency: o.currency,
+    moq: o.moq ?? undefined,
+    orderMultiple: o.order_multiple ?? undefined,
+    buyQty: buy?.qty,
+    total: buy ? Math.round(buy.total * 100) / 100 : undefined,
+    eta: o.delivery?.eta_earliest ?? undefined,
+    shipsFrom: o.delivery?.ships_from ?? undefined,
+    basis: o.delivery?.basis ?? undefined,
+    url: o.links?.source_url ?? undefined,
+    offeredMpn: o.offered_mpn ?? undefined,
+    supplierPn: o.supplier_pn ?? undefined,
+  };
+};
 
 export function factsFromRun(found: RunLine, req: PartRiskRequest): LineFacts {
   const id = found.identity ?? {};
@@ -38,7 +49,7 @@ export function factsFromRun(found: RunLine, req: PartRiskRequest): LineFacts {
     productUrl: str(id.product_url, 1000),
     verdict: str(found.verdict?.verdict),
     best: str(found.verdict?.best?.seller),
-    offers: (found.offers ?? []).map(offerOf),
+    offers: (found.offers ?? []).map((o) => offerOf(o, found.need_qty)),
     alternatives: (found.alternatives ?? []).map((a) => ({
       mpn: a.mpn,
       manufacturer: str(a.manufacturer),
@@ -114,6 +125,8 @@ export function factsPrompt(f: LineFacts): string {
       ...f.offers.slice(0, 40).map(
         (o) =>
           `- ${o.seller} [${o.sellerClass}] stock ${o.stock ?? "?"}, ${o.unitPrice ?? "?"} ${o.currency}/pc${o.moq ? `, MOQ ${o.moq}` : ""}` +
+          `${o.orderMultiple ? `, multiples of ${o.orderMultiple}` : ""}` +
+          `${o.buyQty != null && o.total != null ? `, buying ${o.buyQty} pcs costs ${o.total} ${o.currency}` : ""}` +
           `${o.eta ? `, earliest ${o.eta}` : ""}${o.shipsFrom ? ` from ${o.shipsFrom}` : ""}${o.basis ? ` (${o.basis})` : ""}` +
           `${o.offeredMpn ? `, sells ${o.offeredMpn}` : ""}`,
       ),
