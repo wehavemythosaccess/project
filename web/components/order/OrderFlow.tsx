@@ -535,6 +535,41 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
     (line: BomLine, m: Mode = mode): Offer | undefined => chosen[line.id]?.offer ?? sourced[line.id]?.offers[m],
     [chosen, sourced, mode],
   );
+  /** Saves the parts list with the offer picked for each line (and all three plans' offers) as a JSON file. */
+  const downloadParts = () => {
+    const data = {
+      board: name,
+      mode,
+      boards: runBoards,
+      runId: sessionId || undefined,
+      exportedAt: new Date().toISOString(),
+      lines: lines.map((line) => {
+        const offer = offerFor(line);
+        const lp = progress?.lines[line.id];
+        const mpn = offer?.mpn ?? chosen[line.id]?.mpn ?? lp?.orderableMpn;
+        return {
+          ...line,
+          mpn: mpn ?? null,
+          manufacturer: lp?.manufacturer ?? null,
+          supplier: offer?.supplier ?? null,
+          orderCode: offer?.orderCode ?? null,
+          orderUrl: offer
+            ? offer.buyUrl ?? offer.url ?? offer.searchUrl ?? sellerSearch(offer.supplier, offer.orderCode ?? mpn ?? line.val)
+            : lp?.productUrl ?? (mpn ? sellerSearch("", mpn) : null),
+          productUrl: lp?.productUrl ?? null,
+          datasheetUrl: lp?.datasheetUrl ?? null,
+          offer: offer ?? null,
+          offers: sourced[line.id]?.offers ?? null,
+        };
+      }),
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(name || "parts").replace(/[^\w.-]+/g, "_")}-parts.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   /** Lines with the same part go into one run line: bought (and paid) once, on the first of them. */
   const pooledInto = useCallback(
     (line: BomLine) => (chosen[line.id] ? undefined : sourced[line.id]?.runLineId),
@@ -690,7 +725,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
             {state.error && <p className="remote-run-error">{state.error}</p>}
           </div>
           <div className="remote-run-foot">
-            <PromoField value={promo} onChange={setPromo} disabled={state.busy} />
+            {ORDERING_ENABLED && <PromoField value={promo} onChange={setPromo} disabled={state.busy} />}
             <div className="remote-run-actions">
               <button
                 className="btn-s"
@@ -905,28 +940,25 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                 </button>
               ) : (
                 <div className="order-actions">
-                  {runActive && current.priced > 0 && (
-                    <button className="btn ghost" disabled={!ORDERING_ENABLED || state.busy} title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED} aria-busy={busyOn("found")} onClick={() => placeOrder(true)}>
-                      {busyOn("found") ? CHECKOUT_LABEL[checkout!.step] : "Order what is found so far"}
+                  <button className="btn ghost" onClick={downloadParts}>
+                    Download parts as JSON
+                  </button>
+                  {ORDERING_ENABLED && !runActive && (
+                    <button
+                      className="btn big"
+                      disabled={phase !== "ready" || state.busy || current.priced === 0}
+                      aria-busy={busyOn("all")}
+                      onClick={() => placeOrder(false)}
+                    >
+                      {busyOn("all")
+                        ? CHECKOUT_LABEL[checkout!.step]
+                        : `Order ${current.priced} priced ${current.priced === 1 ? "line" : "lines"} · Creem`}
                     </button>
                   )}
-                  <button
-                    className="btn big"
-                    disabled={!ORDERING_ENABLED || phase !== "ready" || state.busy || current.priced === 0}
-                    title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED}
-                    aria-busy={busyOn("all")}
-                    onClick={() => placeOrder(false)}
-                  >
-                    {busyOn("all")
-                      ? CHECKOUT_LABEL[checkout!.step]
-                      : runActive
-                        ? "Sourcing via Keenable…"
-                        : `Order ${current.priced} priced ${current.priced === 1 ? "line" : "lines"} · Creem`}
-                  </button>
                 </div>
               )}
             </div>
-            {phase === "ready" && !ordered && current.priced > 0 && <PromoField value={promo} onChange={setPromo} disabled={state.busy} />}
+            {ORDERING_ENABLED && phase === "ready" && !ordered && current.priced > 0 && <PromoField value={promo} onChange={setPromo} disabled={state.busy} />}
             <p className="notice label dim">{note}</p>
           </>
         ) : (
@@ -956,6 +988,20 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
       </div>
     </div>
   );
+}
+
+/** A search for `term` on the seller's site when it is a distributor we know, else on Octopart. */
+function sellerSearch(seller: string, term: string): string {
+  const q = encodeURIComponent(term);
+  const s = seller.toLowerCase();
+  if (s.includes("mouser")) return `https://www.mouser.com/c/?q=${q}`;
+  if (s.includes("digi")) return `https://www.digikey.com/en/products/result?keywords=${q}`;
+  if (s.includes("lcsc")) return `https://www.lcsc.com/search?q=${q}`;
+  if (s.includes("farnell") || s.includes("newark") || s.includes("element14")) return `https://www.farnell.com/search?st=${q}`;
+  if (s.includes("tme")) return `https://www.tme.eu/en/katalog/?search=${q}`;
+  if (s.includes("rs ") || s.startsWith("rs") || s.includes("rs-online") || s.includes("rs components")) return `https://www.rs-online.com/web/c/?searchTerm=${q}`;
+  if (s.includes("arrow")) return `https://www.arrow.com/en/products/search?q=${q}`;
+  return `https://octopart.com/search?q=${q}`;
 }
 
 /** Boards to build in the next run: typed, or one of the quick picks of the list. */

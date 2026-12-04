@@ -27,7 +27,7 @@ export interface PricedOffer {
   /** Quantity breaks: from `qty` pieces on, each costs `price` (offer currency). */
   price_breaks?: { qty: number | null; price: number | null }[] | null;
   delivery?: { basis?: string | null; eta_earliest?: string | null; ships_from?: string | null } | null;
-  links?: { source_url?: string | null } | null;
+  links?: { source_url?: string | null; buy_url?: string | null; search_url?: string | null } | null;
   /** Seller order code as printed on the offer page; may be null or hold several codes. */
   supplier_pn?: string | null;
   /** Manufacturer part number of the part this offer sells. */
@@ -63,7 +63,12 @@ export interface PlanOffer {
   leadDays: number;
   /** The seller's own price when it is not in EUR. */
   quoted?: { price: number; currency: string };
+  /** The page the offer was read from. */
   url?: string;
+  /** The seller's add-to-cart or order page, when the offer page named one. */
+  buyUrl?: string;
+  /** A search for the part on the seller's site, when known. */
+  searchUrl?: string;
   /** The seller's own order number, unvalidated. */
   orderCode?: string;
   /** Manufacturer part number of the offered part. */
@@ -196,7 +201,9 @@ export function toOffer(offer: PricedOffer, needQty: number, today: number, rate
     total: price * rate * buy.qty,
     leadDays: Math.max(0, Math.ceil((eta - today) / DAY)),
     quoted: offer.currency === 'EUR' ? undefined : { price, currency: offer.currency },
-    url: offer.links?.source_url ?? undefined,
+    url: offer.links?.source_url || undefined,
+    buyUrl: offer.links?.buy_url || undefined,
+    searchUrl: offer.links?.search_url || undefined,
     orderCode: offer.supplier_pn?.trim() || undefined,
     mpn: offer.offered_mpn?.trim() || undefined,
   };
