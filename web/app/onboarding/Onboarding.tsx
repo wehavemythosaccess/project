@@ -191,7 +191,7 @@ function Credits({ name, signedIn, loaded }: { name: string; signedIn: boolean; 
         </p>
       </div>
 
-      <ArcticPromo />
+      <ArcticPromo logo />
       <div className="ob-packs" role="radiogroup" aria-label="Credit packs">
         {CREDIT_PACKS.map((n) => (
           <button key={n} role="radio" aria-checked={selected === n} className={`ob-pack${selected === n ? " on" : ""}`} onClick={() => setSelected(n)}>
