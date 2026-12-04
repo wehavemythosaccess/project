@@ -170,6 +170,7 @@ class _Shard:
         self._writers: dict[str, RunWriter] = {}
         self._prior: list[dict] = []          # query rows of an earlier attempt at this shard (resume)
         self.failures: list[str] = []         # stages that failed for good, as text
+        self.alt_scope = "flagged"            # S5S: 'flagged' lines only, or 'all' (alternatives on request)
 
     @property
     def ids(self) -> dict[str, str]:
@@ -565,7 +566,7 @@ class _Shard:
                         name, st.template)
             return None
         params = {"build_qty": self.cfg.build_qty, "max_generic": self.cfg.max_generic,
-                  "destination": destination_code(self.cfg.destination)}
+                  "destination": destination_code(self.cfg.destination), "alt_scope": self.alt_scope}
         if name == "S0":
             params["values"] = seed_values(self.lines)
         sql = render(name, {**self.ids, **(over or {})}, params)
