@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import type { Address, AddressInput, Company } from "./address";
 import { adminEmails } from "./config";
@@ -34,6 +35,21 @@ export async function requireAdmin(): Promise<Customer | Response> {
   const viewer = await getCustomer();
   if (!viewer) return unauthorized();
   return isTeam(viewer) ? viewer : forbidden();
+}
+
+/**
+ * Like requireAdmin, but scripts may also send `Authorization: Bearer <ADMIN_API_TOKEN>`
+ * (env var, at least 24 characters; token auth is off without it).
+ */
+export async function requireAdminOrToken(request: Request): Promise<Customer | Response> {
+  const header = request.headers.get("authorization") ?? "";
+  if (!header.toLowerCase().startsWith("bearer ")) return requireAdmin();
+  const want = process.env.ADMIN_API_TOKEN ?? "";
+  const got = header.slice(7).trim();
+  const a = createHash("sha256").update(want).digest();
+  const b = createHash("sha256").update(got).digest();
+  if (want.length < 24 || !timingSafeEqual(a, b)) return Response.json({ error: "Invalid admin token." }, { status: 401 });
+  return { id: "admin-token", email: "admin-token", name: "Admin token" };
 }
 
 // ---- profile -----------------------------------------------------------------------------
