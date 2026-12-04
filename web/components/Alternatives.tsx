@@ -1,5 +1,6 @@
 "use client";
 
+import { eur } from "@/lib/format";
 import type { Alternative } from "@/lib/types";
 
 /** Lifecycle states after which a part is gone for good: the row asks for a replacement. */
@@ -13,14 +14,6 @@ const FIT: Record<string, { label: string; hint: string }> = {
   not_drop_in: { label: "Redesign", hint: "Differs in package or function" },
 };
 const SHOWN = 3;
-
-const eur = (value: number) =>
-  new Intl.NumberFormat("en-IE", {
-    style: "currency",
-    currency: "EUR",
-    minimumFractionDigits: value < 1 ? 3 : 2,
-    maximumFractionDigits: value < 1 ? 3 : 2,
-  }).format(value);
 
 /**
  * The row under an obsolete part: what the run suggests instead, best fit first.

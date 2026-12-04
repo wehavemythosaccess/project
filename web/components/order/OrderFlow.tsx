@@ -1,0 +1,647 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { readUpload, toBom } from "@/lib/board";
+import { DEFAULT_COUNTRY, isCountry } from "@/lib/countries";
+import { dateTime, eur } from "@/lib/format";
+import {
+  deleteSession,
+  getSessionFile,
+  listSessions,
+  pickSession,
+  saveSession,
+  sessionStateLabel,
+  setRunParam,
+  updateSession,
+  type OrderSession,
+} from "@/lib/session";
+import { cancelRun } from "@/lib/sourcer/orders";
+import { sourceBom } from "@/lib/sourcing";
+import type { BomLine, LineProgress, Mode, Offer, Placement, RunProgress } from "@/lib/types";
+import AlternativesRow, { isObsolete } from "../Alternatives";
+import type { PartState } from "../BoardView";
+import { PromoField } from "../CreemPanel";
+import { useAccountSync } from "../useAccountSync";
+import { initialState, orderReducer, type Board, type FeedEvent } from "./orderReducer";
+import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, runLabel, useClock, type Timing } from "./RunStrip";
+import { ModeTabs, outlineOf, PartsTable, summarize, Viewer, type RowDetail } from "./shared";
+
+// The real order flow (/dashboard/order): upload a board, watch its sourcing run, order it.
+// Prices come from the run only; a line without one is shown as needing a quote and stays off
+// the order. The order is created and priced on the server (POST /api/orders), then paid through
+// Creem (POST /api/checkout); the browser never marks anything paid.
+
+const boardOf = (placements: Placement[], name: string, lines?: BomLine[], bomFile = ""): Board =>
+  lines?.length ? { name, placements, lines, bomFile } : { name, placements, lines: toBom(placements), bomFile: "" };
+
+const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+/** The 3D export answered with a reason to show instead of the model. */
+class ModelRefused extends Error {}
+
+export default function OrderFlow() {
+  const router = useRouter();
+  const [state, dispatch] = useReducer(orderReducer, initialState);
+  const { phase, name, placements, lines, bomFile, sourced, chosen, mode, progress, sessionId, orderId } = state;
+  const [hover, setHover] = useState<string | null>(null);
+  // Lines whose replacement suggestions are all shown. Kept here because a row remounts on progress.
+  const [altsOpen, setAltsOpen] = useState<Record<string, boolean>>({});
+  const [promo, setPromo] = useState("");
+  const [history, setHistory] = useState<OrderSession[]>([]);
+  const run = useRef<AbortController | null>(null);
+  /** The current session (run) id, for callbacks that outlive a render. */
+  const sessionRef = useRef("");
+  /** The uploaded file of the current board, kept for "Start again". */
+  const blobRef = useRef<Blob | null>(null);
+  /** Bumped on every board change; a late 3D model of an earlier board is dropped. */
+  const boardToken = useRef(0);
+  const seen = useRef<Record<string, LineProgress>>({});
+  const feedId = useRef(0);
+  const country = useRef<Promise<string> | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  /** The delivery country of new runs: the account's, else the default. Asked once. */
+  const destination = () =>
+    (country.current ??= fetch("/api/account")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((a) => (isCountry(a?.profile?.country) ? a.profile.country : DEFAULT_COUNTRY))
+      .catch(() => DEFAULT_COUNTRY));
+
+  /**
+   * Stops watching the current run. With `cancel` the run itself is stopped in the backend too,
+   * so it costs nothing further; resolves once the backend has answered.
+   */
+  const stop = useCallback(async (cancel: boolean) => {
+    run.current?.abort();
+    run.current = null;
+    const id = sessionRef.current;
+    if (!cancel || !id) return;
+    await Promise.all([cancelRun(id), updateSession(id, { status: "cancelled" })]);
+  }, []);
+
+  /** Feed events for the lines that moved on since the last report, newest last. */
+  const eventsOf = useCallback((p: RunProgress, bom: BomLine[]) => {
+    const events: FeedEvent[] = [];
+    for (const line of bom) {
+      const lp = p.lines[line.id];
+      if (!lp) continue;
+      const before = seen.current[line.id];
+      const part = lp.orderableMpn ?? line.val;
+      if (!before?.manufacturer && !before?.orderableMpn && (lp.manufacturer || lp.orderableMpn))
+        events.push({ id: ++feedId.current, lead: "Identified", text: [part, lp.manufacturer, lp.lifecycle].filter(Boolean).join(" · ") });
+      if (!before?.nOffers && lp.nOffers > 0) events.push({ id: ++feedId.current, lead: `${lp.nOffers} offers`, text: `for ${part}` });
+      if (!before?.verdict && lp.verdict)
+        events.push({ id: ++feedId.current, lead: "Final:", text: lp.best ? `${part} → ${lp.best}` : `${part} · ${lp.verdict}` });
+      seen.current[line.id] = lp;
+    }
+    return events;
+  }, []);
+
+  /**
+   * Sources a board: starts a new (paid) run, or with `resume` re-attaches to the stored one.
+   * A new run gets a stored session with its file, so a reload finds it again.
+   */
+  const source = useCallback(
+    async (
+      board: Board,
+      opts: { runId?: string; resume?: boolean; blob?: Blob | null; timing?: Timing; mode?: Mode; orderId?: string; unpriced?: string[] } = {},
+    ) => {
+      await stop(false);
+      const controller = new AbortController();
+      run.current = controller;
+      const runId = opts.runId ?? crypto.randomUUID();
+      sessionRef.current = runId;
+      setRunParam(runId);
+      seen.current = {};
+      setAltsOpen({});
+      if (!opts.resume) {
+        const blob = opts.blob ?? null;
+        blobRef.current = blob;
+        saveSession(
+          {
+            id: runId,
+            name: board.name,
+            createdAt: Date.now(),
+            bomFile: board.bomFile,
+            lines: board.lines,
+            mode: opts.mode ?? "best", // follows the page, see the effect below
+            status: "connecting",
+            placements: blob ? undefined : board.placements,
+            fileName: blob instanceof File ? blob.name : undefined,
+          },
+          blob ?? undefined,
+        );
+      }
+      dispatch({ type: "board", board, phase: "sourcing", sessionId: runId, at: Date.now(), timing: opts.timing, mode: opts.mode, orderId: opts.orderId, unpriced: opts.unpriced });
+      const onProgress = (p: RunProgress) => {
+        if (run.current === controller) dispatch({ type: "progress", progress: p, events: eventsOf(p, board.lines), at: Date.now(), resumed: Boolean(opts.resume) });
+      };
+      try {
+        const to = opts.resume ? "" : await destination();
+        for await (const item of sourceBom(board.lines, controller.signal, { destination: to, onProgress, runId, resume: opts.resume })) {
+          if (controller.signal.aborted) return;
+          dispatch({ type: "item", item });
+        }
+      } catch (e) {
+        if (!controller.signal.aborted) dispatch({ type: "error", error: errorText(e, "The sourcing run failed.") });
+      }
+      if (!controller.signal.aborted) dispatch({ type: "ended" });
+    },
+    [stop, eventsOf],
+  );
+
+  /** A saved board is only shown: a sourcing run is paid, so it starts on a click. */
+  const open = useCallback(
+    (parts: Placement[], label: string) => {
+      stop(false);
+      ++boardToken.current;
+      sessionRef.current = "";
+      setRunParam(null);
+      blobRef.current = null;
+      dispatch({ type: "art", model: "" });
+      dispatch({ type: "board", board: boardOf(parts, label), phase: "loaded", sessionId: "", at: Date.now() });
+    },
+    [stop],
+  );
+
+  /** Reads an uploaded file and shows its board; the 3D model follows from /api/pcb-glb. */
+  const showUpload = useCallback(async (file: File) => {
+    const upload = await readUpload(file);
+    const art = upload.art;
+    const token = ++boardToken.current;
+    dispatch({ type: "art", art, model: upload.board ? "exporting" : "" });
+    if (upload.board) {
+      // KiCad export on Verda, about 10-30 s. The parts start as boxes and switch to their models.
+      fetch("/api/pcb-glb", { method: "POST", body: upload.board as BlobPart })
+        .then(async (r) => {
+          if (r.status === 401) throw new ModelRefused("sign in to see the 3D model, showing boxes");
+          if (r.status === 429) throw new ModelRefused("too many 3D exports, try again later; showing boxes");
+          if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.statusText);
+          return r.blob();
+        })
+        .then((glb) => {
+          if (boardToken.current !== token) return;
+          dispatch({ type: "art", art: { ...(art ?? outlineOf(upload.placements)), model: URL.createObjectURL(glb) }, model: "ready" });
+        })
+        .catch((e) => {
+          if (boardToken.current !== token) return;
+          if (!(e instanceof ModelRefused)) console.warn("3D export failed, showing boxes.", e);
+          dispatch({ type: "art", art, model: "failed", modelNote: e instanceof ModelRefused ? e.message : "" });
+        });
+    }
+    return upload;
+  }, []);
+
+  /** A stored session re-attaches to its run (never starts a new one); one that ordered keeps its order. */
+  const restore = useCallback(
+    async (s: OrderSession) => {
+      await stop(false);
+      let parts = s.placements;
+      let blob: File | null = null;
+      if (!parts) {
+        const stored = await getSessionFile(s.id);
+        if (!stored) {
+          dispatch({ type: "error", error: "The file of this board is no longer stored in this browser." });
+          return;
+        }
+        blob = stored instanceof File ? stored : new File([stored], s.fileName ?? "board.zip");
+        parts = (await showUpload(blob)).placements;
+      } else {
+        ++boardToken.current;
+        dispatch({ type: "art", model: "" });
+      }
+      blobRef.current = blob;
+      await source(
+        { name: s.name, placements: parts, lines: s.lines, bomFile: s.bomFile },
+        { runId: s.id, resume: true, timing: s.timing, mode: s.mode, orderId: s.orderId, unpriced: s.unpriced },
+      );
+    },
+    [stop, showUpload, source],
+  );
+
+  // A reload restores the session in ?run=, else the latest unfinished one. ?board= opens a saved board.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("board")) return;
+    let stale = false;
+    listSessions().then((all) => {
+      if (stale) return;
+      const s = pickSession(all, params.get("run"));
+      if (s) restore(s).catch((e) => dispatch({ type: "error", error: errorText(e, "Could not restore that board.") }));
+      else if (params.has("run")) setRunParam(null);
+    });
+    return () => {
+      stale = true;
+    };
+    // Once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Leaving the page only ends the stream: the run goes on and a reload re-attaches to it.
+  useEffect(() => () => run.current?.abort(), []);
+
+  // The empty state lists the stored sessions.
+  useEffect(() => {
+    if (phase !== "idle") return;
+    let stale = false;
+    listSessions().then((all) => !stale && setHistory(all.slice(0, 5)));
+    return () => {
+      stale = true;
+    };
+  }, [phase]);
+
+  useAccountSync({ name, placements, lines: lines.length, sourced: phase === "ready", open });
+
+  // The stored session follows the run, so a reload and the orders page show its state.
+  const priced = Object.keys(sourced).length;
+  const runStatus = progress?.status;
+  useEffect(() => {
+    if (!sessionId || !runStatus || orderId) return;
+    updateSession(sessionId, { status: runStatus, priced, timing: state.timing, mode });
+  }, [sessionId, runStatus, priced, state.timing, mode, orderId]);
+
+  const runActive = phase === "sourcing";
+  const now = useClock(Boolean(progress && RUN_ACTIVE.has(progress.status)));
+
+  /** Starting another board while a run is going stops that run, after asking. */
+  const confirmSwitch = async () => {
+    if (!runActive) return true;
+    if (!window.confirm("This stops the running sourcing run.")) return false;
+    await stop(true);
+    return true;
+  };
+
+  const loadFile = async (file: File | undefined) => {
+    if (!file || !(await confirmSwitch())) return;
+    try {
+      const upload = await showUpload(file);
+      await source(boardOf(upload.placements, file.name, upload.lines, upload.bomFile), { blob: file });
+    } catch (e) {
+      dispatch({ type: "error", error: errorText(e, "Could not read that file.") });
+    }
+  };
+
+  const reopen = async (s: OrderSession) => {
+    if (!(await confirmSwitch())) return;
+    restore(s).catch((e) => dispatch({ type: "error", error: errorText(e, "Could not restore that board.") }));
+  };
+
+  /** Stops the run for good; the board and what was found stay, and so does the session. */
+  const stopRun = async () => {
+    await stop(true);
+    dispatch({ type: "stopped", at: Date.now() });
+  };
+
+  /** A new run for the same board, replacing the session of the old one. */
+  const startAgain = () => {
+    if (sessionRef.current) deleteSession(sessionRef.current);
+    source({ name, placements, lines, bomFile }, { blob: blobRef.current });
+  };
+
+  /** Forgets the board: deletes its session and stored file, back to the drop zone. */
+  const remove = async () => {
+    if (!(await confirmSwitch())) return;
+    await stop(false);
+    if (sessionRef.current) deleteSession(sessionRef.current);
+    ++boardToken.current;
+    sessionRef.current = "";
+    setRunParam(null);
+    blobRef.current = null;
+    dispatch({ type: "art", model: "" });
+    dispatch({ type: "reset" });
+  };
+
+  /**
+   * Creates the order on the server from the run (it prices every final line itself and lists the
+   * unpriced ones), then opens its Creem checkout. Without a checkout (503 or any failure) the
+   * order's page shows it as unpaid. `stopFirst` ends the run first, so the lines found so far
+   * count as final.
+   */
+  const placeOrder = async (stopFirst: boolean) => {
+    const runId = sessionRef.current;
+    if (!runId) return;
+    dispatch({ type: "busy", busy: true });
+    if (stopFirst) await stopRun();
+    const picks: Record<string, string> = {};
+    for (const [lineId, alt] of Object.entries(chosen)) {
+      const runLine = progress?.lines[lineId]?.runLineId;
+      if (runLine != null) picks[String(runLine)] = alt.mpn;
+    }
+    let order: { id: string };
+    let unpriced: string[];
+    try {
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId, mode, picks, board: name }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || typeof data?.order?.id !== "string") throw new Error(data?.error ?? "The order could not be placed.");
+      order = data.order;
+      unpriced = Array.isArray(data.unpriced) ? data.unpriced : [];
+    } catch (e) {
+      dispatch({ type: "error", error: errorText(e, "The order could not be placed.") });
+      return;
+    }
+    dispatch({ type: "ordered", orderId: order.id, unpriced });
+    await updateSession(runId, { status: "ordered", orderId: order.id, unpriced, mode });
+    try {
+      const res = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: order.id, promoCode: promo || undefined }),
+      });
+      const url = res.ok ? (await res.json().catch(() => null))?.url : undefined;
+      if (typeof url === "string" && url) {
+        window.location.assign(url);
+        return;
+      }
+    } catch {
+      // The order is stored; its page offers the payment again.
+    }
+    router.push(`/dashboard/orders/${encodeURIComponent(order.id)}`);
+  };
+
+  // A chosen alternative replaces its line's offer in all three plans.
+  const offerFor = useCallback(
+    (line: BomLine, m: Mode = mode): Offer | undefined => chosen[line.id]?.offer ?? sourced[line.id]?.offers[m],
+    [chosen, sourced, mode],
+  );
+  const summary = useCallback((m: Mode) => summarize(lines, offerFor, m), [lines, offerFor]);
+  const current = useMemo(() => summary(mode), [summary, mode]);
+  const ordered = Boolean(orderId);
+  const unpricedCount = lines.length - current.priced;
+
+  const states: Record<string, PartState> = {};
+  for (const line of lines) if (offerFor(line)) states[line.id] = "sourced";
+
+  const detail = (line: BomLine): RowDetail => {
+    const item = sourced[line.id];
+    const lp = progress?.lines[line.id];
+    const waiting = runActive && !(lp && FINAL_PHASES.has(lp.phase));
+    const identity = lp && (lp.manufacturer || lp.orderableMpn) ? lp : undefined;
+    const obsolete = isObsolete(lp?.lifecycle);
+    const prelim = Boolean(item?.provisional) && !chosen[line.id];
+    return {
+      key: `${line.id}:${lp?.phase}:${lp?.nOffers}:${prelim ? 1 : 0}:${identity ? 1 : 0}:${lp?.nAlternatives}:${item ? 1 : 0}`,
+      className: [prelim && "prelim", obsolete && "obsolete"].filter(Boolean).join(" ") || undefined,
+      waiting,
+      empty: runActive ? lineStatus(lp, true) || "–" : "No price yet · needs a quote",
+      tag: chosen[line.id] ? (
+        <span className="live">Replacement</span>
+      ) : prelim ? (
+        <span className="live prelim-tag">prelim.</span>
+      ) : (
+        <span className="live">Live</span>
+      ),
+      part: (
+        <>
+          {identity && (
+            <span className="sub ident">
+              {[identity.manufacturer, identity.orderableMpn !== line.val && identity.orderableMpn].filter(Boolean).join(" · ")}
+              {identity.lifecycle && (
+                <span className={`lc lc-${identity.lifecycle.toLowerCase()}`}>{identity.lifecycle.replace(/_/g, " ")}</span>
+              )}
+              {identity.datasheetUrl && (
+                <a href={identity.datasheetUrl} target="_blank" rel="noreferrer">
+                  Datasheet ↗
+                </a>
+              )}
+            </span>
+          )}
+          <span className="sub">{identity ? [identity.package, identity.function].filter(Boolean).join(" · ") || line.category : line.category}</span>
+          {chosen[line.id] && <span className="sub swapped">Ordering {chosen[line.id].mpn} instead</span>}
+          {waiting && !identity && <span className="skel" aria-hidden />}
+          {lp && (prelim || !item || !FINAL_PHASES.has(lp.phase)) && !ordered && <span className="sub state">{lineStatus(lp, runActive)}</span>}
+        </>
+      ),
+      after: obsolete && (
+        <AlternativesRow
+          part={lp?.orderableMpn ?? line.val}
+          alternatives={lp?.alternatives}
+          searching={runActive && lp?.phase !== "done"}
+          colSpan={8}
+          all={Boolean(altsOpen[line.id])}
+          chosen={chosen[line.id]?.mpn}
+          canChoose={(phase === "sourcing" || phase === "ready") && !ordered}
+          onChoose={(alt) => dispatch({ type: "choose", lineId: line.id, alt })}
+          onToggle={() => setAltsOpen((prev) => ({ ...prev, [line.id]: !prev[line.id] }))}
+          onEnter={() => setHover(line.id)}
+          onLeave={() => setHover(null)}
+        />
+      ),
+    };
+  };
+
+  // The footnote: what the table shows right now, and where it comes from.
+  const note = (() => {
+    if (phase === "loaded")
+      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines through Keenable; every search query is paid.`;
+    if (!progress) return "";
+    const fx = "converted to EUR at the day's ECB rate";
+    const gaps = unpricedCount
+      ? ` ${unpricedCount} ${unpricedCount === 1 ? "line has" : "lines have"} no price yet: ${unpricedCount === 1 ? "it needs" : "they need"} a quote and ${unpricedCount === 1 ? "is" : "are"} left out of the totals and the order.`
+      : "";
+    switch (progress.status) {
+      case "missing":
+        return "The sourcing backend no longer has this run (unknown or expired). Start again to source this board in a new run; every search query is paid.";
+      case "unreachable":
+        return "The sourcing backend could not be reached, so there are no prices for this board yet. Nothing is estimated.";
+      case "connecting":
+      case "queued":
+        return `The sourcing run is ${progress.status === "queued" ? "queued" : "starting"}; offers appear line by line once it runs.`;
+      case "running":
+        return `Sourcing run in progress: ${current.priced} of ${lines.length} lines have offers so far (${fx}); "prelim." marks offers read before the line's verdict.`;
+      default:
+        return `Sourcing run ${progress.status === "cancelled" ? "stopped" : progress.status === "failed" ? "failed" : "finished"}: ${current.priced} of ${lines.length} lines have offers (${fx}).${gaps}`;
+    }
+  })();
+
+  return (
+    <div className="demo">
+      <div className="demo-main">
+        <Viewer
+          placements={placements}
+          states={states}
+          hover={hover}
+          art={state.art}
+          entrance="drop"
+          building={state.model === "exporting"}
+          title={
+            <>
+              {name || "No board loaded"}
+              {state.model === "failed" && <span className="dim"> · {state.modelNote || "no 3D model, showing boxes"}</span>}
+            </>
+          }
+          meta={
+            lines.length > 0 &&
+            `${bomFile ? `BOM: ${bomFile}` : "BOM from board footprints"} · ${lines.length} lines · ${current.priced} priced`
+          }
+          progress={lines.length > 0 ? current.priced / lines.length : undefined}
+          hud={
+            phase === "loaded" ? (
+              <li>Ready to source {lines.length} lines</li>
+            ) : state.feed.length > 0 ? (
+              state.feed.map((event) => (
+                <li key={event.id} className="feed-in">
+                  <span className="dim">{event.lead}</span> {event.text}
+                </li>
+              ))
+            ) : (
+              progress && <li>{runLabel(progress, state.timing, now)}</li>
+            )
+          }
+          actions={
+            <>
+              <button className="btn" onClick={() => fileRef.current?.click()}>
+                Upload file
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".csv,.zip,.kicad_pcb"
+                hidden
+                onChange={(e) => {
+                  loadFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </>
+          }
+          empty={
+            <div className="dropzone">
+              <p className="display-s">Drop a board</p>
+              <p className="label dim">KiCad board (.kicad_pcb), placement file (*-pos.csv), or a zip of the project or the Gerbers</p>
+            </div>
+          }
+          onDrop={loadFile}
+        />
+
+        <div className="powered">
+          <a href="https://keenable.ai" target="_blank" rel="noreferrer">
+            <span className="label dim">Sourcing</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="powered-logo" src="/partners/keenable.png" alt="Keenable" />
+            <span className="label dim">Time Machine search over historical supplier data ↗</span>
+          </a>
+          <a href="https://www.creem.io" target="_blank" rel="noreferrer">
+            <span className="label dim">Checkout and payments</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className="powered-logo" src="/partners/creem.svg" alt="Creem" />
+            <span className="label dim">One payment for the whole bill of materials ↗</span>
+          </a>
+        </div>
+      </div>
+
+      <div className="demo-side">
+        {state.error && (
+          <p className="notice error" role="alert">
+            {state.error}
+          </p>
+        )}
+
+        {lines.length > 0 ? (
+          <>
+            <ModeTabs mode={mode} onMode={(m) => dispatch({ type: "mode", mode: m })} summary={summary} today={state.today} disabled={ordered} />
+
+            {progress && (
+              <RunStrip
+                progress={progress}
+                timing={state.timing}
+                now={now}
+                priced={current.priced}
+                actions={
+                  <>
+                    {runActive && RUN_ACTIVE.has(progress.status) && (
+                      <button className="btn ghost small" onClick={stopRun}>
+                        Cancel
+                      </button>
+                    )}
+                    {!runActive && !ordered && RUN_RETRY.has(progress.status) && (
+                      <button className="btn ghost small" onClick={startAgain} title="Starts a new, paid sourcing run for this board">
+                        Start again
+                      </button>
+                    )}
+                    <button className="btn ghost small" onClick={remove} title="Removes this board and its stored file from this browser">
+                      New board
+                    </button>
+                  </>
+                }
+              />
+            )}
+
+            <PartsTable lines={lines} offerFor={offerFor} today={state.today} onHover={setHover} detail={detail} />
+
+            <div className="orderbar">
+              <div>
+                <p className="label dim">
+                  {ordered ? "Order total" : `${current.priced} of ${lines.length} lines priced`}
+                </p>
+                <p className="display-s">{current.priced ? eur(current.total) : "–"}</p>
+              </div>
+              {ordered ? (
+                <p className="status">
+                  Order {orderId} placed.{" "}
+                  <Link href={`/dashboard/orders/${encodeURIComponent(orderId)}`}>View the order and its payment →</Link>
+                  {state.unpriced.length > 0 && (
+                    <span className="label dim">Left off for a quote: {state.unpriced.join(", ")}</span>
+                  )}
+                </p>
+              ) : phase === "loaded" ? (
+                <button className="btn big" onClick={() => source({ name, placements, lines, bomFile })}>
+                  Start sourcing · {lines.length} lines
+                </button>
+              ) : (
+                <div className="order-actions">
+                  {runActive && current.priced > 0 && (
+                    <button className="btn ghost" disabled={state.busy} onClick={() => placeOrder(true)}>
+                      Order what is found so far
+                    </button>
+                  )}
+                  <button
+                    className="btn big"
+                    disabled={phase !== "ready" || state.busy || current.priced === 0}
+                    onClick={() => placeOrder(false)}
+                  >
+                    {runActive
+                      ? "Sourcing via Keenable…"
+                      : state.busy
+                        ? "Placing the order…"
+                        : `Order ${current.priced} priced ${current.priced === 1 ? "line" : "lines"} · Creem`}
+                  </button>
+                </div>
+              )}
+            </div>
+            {phase === "ready" && !ordered && current.priced > 0 && <PromoField value={promo} onChange={setPromo} disabled={state.busy} />}
+            <p className="notice label dim">{note}</p>
+          </>
+        ) : (
+          <div className="demo-empty">
+            <div>
+              <p>Load a board to see its parts, three ways to buy them and the total.</p>
+              {history.length > 0 && (
+                <div className="recent-boards">
+                  <p className="label dim">Recent boards</p>
+                  <ul>
+                    {history.map((s) => (
+                      <li key={s.id}>
+                        <button onClick={() => reopen(s)}>
+                          <strong>{s.name}</strong>
+                          <span className="label dim">
+                            {dateTime(s.createdAt)} · {sessionStateLabel(s)} · {s.lines.length} lines
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

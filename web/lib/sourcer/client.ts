@@ -1,15 +1,12 @@
+import { SOURCER_DB, SOURCER_URL } from "../config";
 import { sourcerToken } from "./auth";
 import { isFinished, type QueryRow, type Rates, type RunDoc } from "./doc";
+
+export { sourcerConfigured } from "../config";
 
 // Connection to the sourcing backend (SpacetimeDB module `sourcer`). A run is started with the
 // `upload_bom_csv` reducer over a WebSocket, and its rows come back over a subscription on the
 // same connection. Bindings and the document assembler are copies, see ./assemble.ts.
-
-const BASE = process.env.NEXT_PUBLIC_SOURCER_URL?.replace(/\/$/, "");
-const DB = process.env.NEXT_PUBLIC_SOURCER_DB || "sourcer";
-
-/** False when no backend is configured: the demo then runs on simulated offers. */
-export const sourcerConfigured = Boolean(BASE);
 
 // The tables `assembleRunDoc` reads, all filtered by run id.
 const TABLES = [
@@ -42,25 +39,27 @@ interface Watched {
  * a row change while running, at `deadline` or on abort. Throws when the connection, the
  * subscription or the run start fails. Always disconnects; it never cancels the run: leaving the
  * page only stops watching, and `cancelRun` (./orders.ts) is for an explicit cancel.
- * Connects as the signed-in user; a backend that requires one refuses everybody else.
+ * Connects as the signed-in user; row-level security shows only that user's runs.
  *
- * `options.runId` names the run (default: a new id). With `options.resume` it watches that
- * existing run and does not start one; when the backend has no such run it throws a
- * `RunNotFoundError`.
+ * `options.runId` names the run (default: a new id). A new run is delivered to
+ * `options.destination` (ISO country). With `options.resume` it watches that existing run and
+ * does not start one; when the backend has no such run it throws a `RunNotFoundError`.
+ * The queue count comes from the public view `run_queue` (created_at and status of every run
+ * queued or running, without ids or owners).
  */
 export async function* watchRun(
   bomName: string,
   csv: string,
   deadline: number,
-  signal?: AbortSignal,
-  options?: { runId?: string; resume?: boolean },
+  signal: AbortSignal | undefined,
+  options: { destination: string; runId?: string; resume?: boolean },
 ): AsyncGenerator<{ runId: string; doc: RunDoc; queueAhead: number; createdAt: number; queries: QueryRow[] }> {
   const [{ DbConnection }, { assembleRunDoc }] = await Promise.all([
     import("./module_bindings"),
     import("./assemble"),
   ]);
   const token = await sourcerToken();
-  const runId = options?.runId ?? crypto.randomUUID();
+  const runId = options.runId ?? crypto.randomUUID();
   let failure: Error | null = null;
   let changed = false;
   let lastChange = Date.now();
@@ -87,8 +86,8 @@ export async function* watchRun(
 
   let connected = false;
   const conn = DbConnection.builder()
-    .withUri(BASE!.replace(/^http/, "ws"))
-    .withDatabaseName(DB)
+    .withUri(SOURCER_URL!.replace(/^http/, "ws"))
+    .withDatabaseName(SOURCER_DB)
     .withToken(token)
     .onConnect(() => {
       connected = true;
@@ -109,7 +108,8 @@ export async function* watchRun(
     if (signal?.aborted) return;
 
     const db = conn.db;
-    for (const table of [db.run, db.runRequestLine, db.shard, db.query, db.lineStage, db.bomLine, db.prelim, db.offer, db.offerCheck, db.verdict, db.alternative] as Watched[]) {
+    const watched = [db.run, db.runRequestLine, db.shard, db.query, db.lineStage, db.bomLine, db.prelim, db.offer, db.offerCheck, db.verdict, db.alternative, db.runQueue];
+    for (const table of watched as Watched[]) {
       table.onInsert(bump);
       table.onUpdate(bump);
       table.onDelete(bump);
@@ -125,19 +125,19 @@ export async function* watchRun(
       .subscribe(TABLES.map((t) => `SELECT * FROM ${t} WHERE run_id = '${runId}'`));
     await step(() => applied, "subscribe");
     if (signal?.aborted) return;
-    // The queue ahead of us. Optional: a backend that hides other runs only loses the count.
+    // The queue ahead of us. Optional: without the view only the count is missing.
     conn
       .subscriptionBuilder()
       .onError((ctx) => console.warn("Sourcing queue subscription failed:", ctx.event))
-      .subscribe(["SELECT * FROM run WHERE status = 'queued'", "SELECT * FROM run WHERE status = 'running'"]);
+      .subscribe(["SELECT * FROM run_queue"]);
 
-    if (options?.resume) {
+    if (options.resume) {
       // The subscription is applied: the run's rows are in the cache, or it does not exist.
       if (!db.run.runId.find(runId)) throw new RunNotFoundError(runId);
       changed = true;
     } else {
-      // One board, and the backend's single EU delivery profile.
-      await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: 1, destination: "FI" });
+      // One board, delivered to the customer's country.
+      await conn.reducers.uploadBomCsv({ runId, bomName, csv, buildQty: 1, destination: options.destination });
     }
     lastChange = Date.now();
 
@@ -154,11 +154,9 @@ export async function* watchRun(
         if (run) {
           status = run.status;
           const mine = run.createdAt.toDate().getTime();
+          // The view lists our run too, at our own created_at.
           let queueAhead = 0;
-          for (const other of db.run.iter()) {
-            if (other.runId === runId || !(other.status === "queued" || other.status === "running")) continue;
-            if (other.createdAt.toDate().getTime() <= mine) queueAhead++;
-          }
+          for (const other of db.runQueue.iter()) if (other.createdAt.toDate().getTime() < mine) queueAhead++;
           const queries = [...db.query.iter()];
           const doc: RunDoc = assembleRunDoc({
             run,

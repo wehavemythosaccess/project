@@ -1,18 +1,6 @@
 import { deflateSync, strFromU8, unzipSync, zipSync } from "fflate";
+import { CATEGORY } from "./sourcer/pricing";
 import type { BomLine, Placement } from "./types";
-
-const CATEGORY: Record<string, string> = {
-  C: "Capacitor",
-  R: "Resistor",
-  L: "Inductor",
-  D: "Diode",
-  U: "IC",
-  J: "Connector",
-  P: "Connector",
-  Q: "Transistor",
-  Y: "Crystal",
-  X: "Crystal",
-};
 
 export function categoryOf(ref: string): string {
   const prefix = ref.match(/^[A-Za-z]+/)?.[0].toUpperCase() ?? "";

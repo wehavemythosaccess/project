@@ -1,7 +1,9 @@
 // Shared contract between the demo UI and the sourcing integrations.
 // Changing these shapes is a cross-lane change: announce it in the team channel.
 
-export type Mode = "cheapest" | "best" | "fastest";
+import type { Mode, PlanOffer } from "./sourcer/pricing";
+
+export type { Mode };
 
 /** One physical part on the board, from a KiCad placement file. Units: mm, degrees. */
 export interface Placement {
@@ -24,41 +26,26 @@ export interface BomLine {
   qty: number;
 }
 
-export interface Offer {
-  supplier: string;
-  /** Where the part ships from, e.g. "Shenzhen, CN". */
-  origin: string;
-  carrier: string;
-  /** Price per piece in EUR. */
-  unitPrice: number;
-  /** Calendar days from order to delivery. */
-  leadDays: number;
-  /** Reliability index, 0 (never arrives on time) to 100 (always does). Live offers have none yet. */
-  reliability?: number;
-  /** The seller's own price when it is not in EUR; `unitPrice` is then converted at the day's ECB rate. */
-  quoted?: { price: number; currency: string };
-  /** The seller page the offer was read from. */
-  url?: string;
-  /** The seller's own order number, e.g. Mouser "595-DRV8353SRTAT". Live offers only, unvalidated. */
-  orderCode?: string;
-  /** Manufacturer part number of the offered part. Live offers only. */
-  mpn?: string;
-}
+/**
+ * One offer priced in EUR with an arrival date, as the shared pricing rules (./sourcer/pricing.ts)
+ * make it from a run, or as the landing demo simulates it.
+ */
+export type Offer = PlanOffer;
 
 /** What the sourcing stream emits: one BOM line with an offer per mode. */
 export interface SourcedItem {
   lineId: string;
-  /** "live" when the offers come from a real sourcing run. Absent means simulated. */
-  source?: "live" | "simulated";
-  /** Sourcing run the live offers came from. Live items only. */
+  /** Sourcing run the offers came from. Absent on the landing demo's simulated items. */
   runId?: string;
-  /** Live offers read before the line's verdict is final: they may still change. */
+  /** Offers read before the line's verdict is final: they may still change. */
   provisional?: boolean;
   offers: Record<Mode, Offer>;
 }
 
 /** Where one BOM line stands in a live sourcing run. */
 export interface LineProgress {
+  /** The run's line (`line_id` of the run document) this BOM line went into. */
+  runLineId?: number;
   phase:
     | "queued"
     | "identifying"

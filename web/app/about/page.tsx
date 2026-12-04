@@ -1,4 +1,5 @@
 import Link from "next/link";
+import SiteFooter from "@/components/SiteFooter";
 import SiteHeader from "@/components/SiteHeader";
 import "../landing.css";
 import "./about.css";
@@ -73,27 +74,17 @@ export default function AboutPage() {
         <section className="band closing">
           <div className="pro-section">
             <h2>Send us your next board.</h2>
-            <p className="band-note">Upload it in the demo and see the whole order in a minute.</p>
+            <p className="band-note">Upload it on the order page and watch every part get a price.</p>
             <div className="closing-actions">
-              <Link className="pro-btn" href="/#demo">
-                Try the demo
+              <Link className="pro-btn" href="/dashboard/order">
+                Upload a board
               </Link>
               <Link className="pro-btn ghost" href="/dashboard/suppliers">
                 I supply parts: see a report
               </Link>
             </div>
           </div>
-          <footer className="pro-footer">
-            <span>© Sourcery 2026</span>
-            <a className="built-at" href="https://iterate.inc/arctic-express-hackathon" target="_blank" rel="noreferrer">
-              Built at
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/arctic-express.png" alt="Arctic Express Hackathon" width={80} height={27} />
-            </a>
-            <Link href="/">Home</Link>
-            <a href="https://github.com/wehavemythosaccess/project">GitHub</a>
-            <a href="#top">Back to top</a>
-          </footer>
+          <SiteFooter top="top" />
         </section>
       </main>
     </>

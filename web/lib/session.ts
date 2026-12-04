@@ -1,8 +1,9 @@
-import type { BomLine, ChosenAlternatives, Mode, Placement, RunProgress, SourcedItem } from "./types";
+import type { BomLine, Mode, Placement, RunProgress } from "./types";
 
 // Order sessions of the real flow (/dashboard/order): one per sourcing run, kept in this
 // browser's IndexedDB with the uploaded file, so a reload shows the same board and re-attaches
-// to its run. Every call is best-effort: without IndexedDB nothing is stored and reads come back empty.
+// to its run. The order itself lives on the server; a session that ordered only keeps its id.
+// Every call is best-effort: without IndexedDB nothing is stored and reads come back empty.
 
 export type SessionStatus = RunProgress["status"] | "ordered";
 
@@ -15,23 +16,17 @@ export interface OrderSession {
   lines: BomLine[];
   mode: Mode;
   status: SessionStatus;
-  /** Boards without an uploaded file (the sample, a saved board) keep their placements here. */
+  /** Boards without an uploaded file (a saved board) keep their placements here. */
   placements?: Placement[];
   /** Name of the stored file, when there is one. */
   fileName?: string;
   timing?: { running?: number; ended?: number };
   /** Lines with an offer so far, as last seen on the order page. */
   priced?: number;
-  /** The order as placed, so a reload shows it without re-attaching to the run. */
-  ordered?: {
-    sourced: Record<string, SourcedItem>;
-    mode: Mode;
-    today: number;
-    rescued: string[];
-    /** Alternatives that replaced a part on the order. Absent in sessions stored before they could be chosen. */
-    chosen?: ChosenAlternatives;
-    paid: boolean;
-  };
+  /** The server's order for this run (POST /api/orders), once ordered. */
+  orderId?: string;
+  /** Parts the server left off that order because they had no price. */
+  unpriced?: string[];
 }
 
 const DB_NAME = "sourcery-order-sessions";
@@ -146,7 +141,7 @@ export function sessionStateLabel(s: Pick<OrderSession, "status">): string {
     case "partial":
       return "Ready to order";
     case "cancelled":
-      return "Cancelled";
+      return "Stopped";
     case "ordered":
       return "Ordered";
     case "failed":
