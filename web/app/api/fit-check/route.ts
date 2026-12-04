@@ -10,14 +10,17 @@
 // (the components tab, which has no board in the browser).
 // Signed-in customers only, at most CHECKS_PER_HOUR each: every check costs sandbox and model time.
 //
+// Before that the server looks both datasheets up by part number (web/lib/fitSheets.ts).
+//
 // Env: BOAT_API_KEY, VERDA_INFERENCE_API_KEY (or VERDA_INFERENCE_KEY); optional BOAT_SNAPSHOT (default "sourcery-kicad"),
-// VERDA_INFERENCE_MODEL, VERDA_INFERENCE_BASE_URL. Without the two keys the route answers 503.
+// VERDA_INFERENCE_MODEL, VERDA_INFERENCE_BASE_URL, MOUSER_SEARCH_API_KEY, BRAVE_SEARCH_API_KEY (both for the datasheet lookup). Without the two keys the route answers 503.
 
 import { getCustomer, unauthorized } from "@/lib/account";
 import { BoatError, boatConfigured, createSandbox, deleteSandbox, runCommand, waitReady, writeFile } from "@/lib/boat";
 import { db, ensureSchema, withinLimit } from "@/lib/db";
 import { FIT_VERDICTS, type FitJob, type FitPart, type FitResult } from "@/lib/fit";
 import { FIT_SCRIPT } from "@/lib/fitScript";
+import { withSheets } from "@/lib/fitSheets";
 
 export const maxDuration = 300;
 const CHECKS_PER_HOUR = 20;
@@ -104,12 +107,16 @@ export async function POST(request: Request) {
 
   const started = Date.now();
   let sandbox = "";
+  // While the sandbox starts, look both datasheets up by part number: the links a part comes with
+  // are often distributor pages that refuse the sandbox.
+  const sheets = Promise.all([withSheets(job.original), withSheets(job.replacement)]);
   try {
     sandbox = await createSandbox({ from: process.env.BOAT_SNAPSHOT?.trim() || "sourcery-kicad", ttlSeconds: 600, name: "fit-check" });
     await waitReady(sandbox);
+    const [original, replacement] = await sheets;
     await Promise.all([
       writeFile(sandbox, { path: "fit/board.zip", content: Buffer.from(await board.arrayBuffer()).toString("base64"), encoding: "base64" }),
-      writeFile(sandbox, { path: "fit/job.json", content: JSON.stringify(job) }),
+      writeFile(sandbox, { path: "fit/job.json", content: JSON.stringify({ ...job, original, replacement }) }),
       writeFile(sandbox, { path: "fit/check.py", content: FIT_SCRIPT }),
     ]);
     const run = await runCommand(sandbox, "python3 check.py", {
