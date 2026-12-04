@@ -4,7 +4,7 @@
 // passes the customer's Clerk user id; `user=*` (admins only, checked by the web server) means everyone.
 //
 //   GET  /web/runs?user=            runs, newest first (summaries)
-//   GET  /web/run?id=               one run with its assembled document and owner
+//   GET  /web/run?id=               one run with its assembled document, owner and cached lines
 //   GET  /web/orders?user=          orders with lines and events, newest first
 //   GET  /web/order?id=             one order with lines, events and owner
 //   POST /web/orders                {userId, runId, mode, picks, board, destination}: create, priced here
@@ -72,7 +72,12 @@ export function makeWebHandlers(deps: WebDeps) {
     if (!id) return bad('id parameter missing');
     const out = ctx.withTx((tx: Any) => {
       const r = tx.db.run.runId.find(id);
-      return r ? { run: runJson(r), doc: deps.loadDoc(tx.db, id) } : null;
+      if (!r) return null;
+      // The lines answered from the line cache, with the age of their offers (cache_tables.ts).
+      const cached = [...tx.db.cachedLine.runId.filter(id)].map((c: Any) => ({
+        line_id: c.lineId, source_run_id: c.sourceRunId, source_line_id: c.sourceLineId, cached_at: isoOf(c.cachedAt), replayed: c.replayed,
+      }));
+      return { run: runJson(r), doc: deps.loadDoc(tx.db, id), cached };
     });
     return out ? json(out) : bad('unknown run', 404);
   });

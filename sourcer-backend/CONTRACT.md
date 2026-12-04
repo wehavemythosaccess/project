@@ -358,8 +358,8 @@ many runs are ahead of theirs. `cancel_run` takes only the caller's own run.
 
 `/v1/database/sourcer/route/web/*`, header `x-sourcery-secret: <SOURCER_MCP_SECRET>`, called by the
 web server for its signed-in customers (it passes their Clerk user id) and admins (`user=*`, checked
-by the web server against `ADMIN_EMAILS`): `GET /web/runs?user=`, `GET /web/run?id=` (run and live
-document), `GET /web/orders?user=`, `GET /web/order?id=` (lines and `events`),
+by the web server against `ADMIN_EMAILS`): `GET /web/runs?user=`, `GET /web/run?id=` (run, live
+document and `cached`: one `{line_id, source_run_id, source_line_id, cached_at, replayed}` per line answered from the line cache), `GET /web/orders?user=`, `GET /web/order?id=` (lines and `events`),
 `POST /web/orders {userId, runId, mode, picks, board, destination}` (the order is priced here from
 the run with `pricing.ts`; lines without a price are left out and listed in `unpriced`),
 `POST /web/order/checkout {id, record}`, `POST /web/order/status {id, status, detail, actor, paidCents?,
