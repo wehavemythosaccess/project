@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Card, PageHead } from "@/components/dashboard/ui";
+import { Card, PageHead } from "@/components/workspace/ui";
 
 // OAuth consent for an agent (Codex, Claude Code, ...) that wants to use the Sourcery MCP server.
 // The agent opens this page with an authorization request; the signed-in customer allows or denies.

@@ -8,7 +8,6 @@ const NAV = [
   ["Demo", "#demo"],
   ["For suppliers", "#suppliers"],
   ["Why Sourcery", "#why"],
-  ["Control center", "/dashboard"],
   ["About", "/about"],
 ] as const;
 
@@ -45,7 +44,7 @@ export default function SiteHeader({ standalone = false }: { standalone?: boolea
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  const accountHref = isSignedIn ? "/account" : "/sign-in";
+  const accountHref = isSignedIn ? "/dashboard/orders" : "/sign-in?redirect_url=/dashboard/orders";
   const accountText = isSignedIn ? "My orders" : "Sign in";
 
   return (
@@ -63,7 +62,7 @@ export default function SiteHeader({ standalone = false }: { standalone?: boolea
       <a href={accountHref} className="site-account">
         {accountText}
       </a>
-      <a href="/dashboard" className="site-dashboard">
+      <a href={isSignedIn ? "/dashboard" : "/sign-in?redirect_url=/dashboard"} className="site-dashboard">
         {isSignedIn ? (
           // eslint-disable-next-line @next/next/no-img-element -- Clerk-hosted avatar, tiny
           <img src={user.imageUrl} alt="" width={26} height={26} />

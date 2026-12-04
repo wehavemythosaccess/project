@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { promoCodes } from "./config";
+import { PLAN } from "./plan";
 
 // Server-side Creem client. Everything Sourcery does with Creem goes through here:
 // per-order products, discounts, checkouts, the signed return, the customer portal,
@@ -17,14 +18,6 @@ export const MAX_CENTS = 99_999_999;
 
 /** Percent off for a promo code (SOURCERY_PROMO_CODES), 0 for an unknown one. */
 export const promoPct = (code: string | undefined) => promoCodes()[code?.trim().toUpperCase() ?? ""] ?? 0;
-
-export const PLAN = {
-  name: "Sourcery Monitor",
-  description:
-    "Continuous supply-chain monitoring for your boards: delivery tracking, risk alerts and automatic rescue orders.",
-  priceCents: 4900,
-  trialDays: 14,
-};
 
 export class CreemError extends Error {
   constructor(
