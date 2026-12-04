@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LineFacts, PartRiskEvent, PartRiskRequest, PartRiskResult } from "@/lib/partRisk/types";
 import type { BomLine, LineProgress, Mode, Offer } from "@/lib/types";
+import type { FitPart } from "@/lib/fit";
+import { FitDetails, ISSUES, VERDICT, checksOf, runCheck, watchChecks } from "../Alternatives";
 
 // The detail view of one part on /dashboard/order: everything the run knows about it (identity,
 // datasheet, every offer across sellers, replacements) and a risk analysis by an agent on Verda
@@ -100,6 +102,7 @@ export default function PartDetail({
   plans,
   autoRun,
   lookup,
+  fit,
   onClose,
 }: {
   line: BomLine;
@@ -111,6 +114,9 @@ export default function PartDetail({
   autoRun?: boolean;
   /** No run: read the facts and the stored analysis by the part term (an MPN looked up by hand). */
   lookup?: boolean;
+  /** A run whose KiCad board the server keeps, and the part's designators on it: each replacement
+   *  then gets a "Verify fit" (POST /api/fit-check with that runId). */
+  fit?: { runId: string; refs: string[] };
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -123,6 +129,13 @@ export default function PartDetail({
   const [facts, setFacts] = useState<LineFacts | null>(null);
   const [factsState, setFactsState] = useState<"loading" | "ok" | "none">(runId || lookup ? "loading" : "none");
   const [now, setNow] = useState(() => Date.now());
+  const fitChecks = useSyncExternalStore(
+    watchChecks,
+    () => checksOf(fit?.runId),
+    () => undefined,
+  );
+  // The replacement whose fit check details are open.
+  const [fitOpen, setFitOpen] = useState<string | null>(null);
 
   useEffect(() => {
     const d = dialog.current;
@@ -196,6 +209,23 @@ export default function PartDetail({
   const sellers = new Set(offers.map((o) => o.seller)).size;
   const planOffers = Object.entries(plans ?? {}).filter(([, o]) => o) as [Mode, Offer][];
   const alternatives = facts?.alternatives ?? progress?.alternatives?.map((a) => ({ ...a, sellers: a.offer ? 1 : 0, stock: 0 })) ?? [];
+  const original: FitPart = {
+    mpn: ident.orderableMpn ?? line.val,
+    manufacturer: ident.manufacturer,
+    package: ident.package,
+    urls: [ident.datasheetUrl, ident.productUrl].filter((u): u is string => Boolean(u)),
+  };
+  const fitKey = (mpn: string) => [original.mpn, mpn, fit?.refs.join(" ")].join("\n");
+  const verifyFit = (a: (typeof alternatives)[number]) => {
+    if (!fit) return;
+    // The run's facts carry no links; the line's progress has them.
+    const urls = progress?.alternatives?.find((p) => p.mpn === a.mpn)?.urls;
+    void runCheck(fit.runId, fitKey(a.mpn), {
+      refs: fit.refs,
+      original,
+      replacement: { mpn: a.mpn, manufacturer: a.manufacturer, package: a.package, urls },
+    });
+  };
   const pct = analysis ? Math.round(fraction(analysis, now) * 100) : 0;
   const elapsed = analysis ? Math.round(((analysis.status === "running" ? now : analysis.stepAt) - analysis.startedAt) / 1000) : 0;
 
@@ -403,20 +433,71 @@ export default function PartDetail({
           <section className="pd-sec">
             <div className="pd-sec-head">
               <h3>Replacements</h3>
+              {fit && <span className="dim">Fit checked on {fit.refs.slice(0, 3).join(", ")}{fit.refs.length > 3 ? " …" : ""} of your board</span>}
             </div>
             <ul className="pd-alts">
-              {alternatives.map((a) => (
-                <li key={a.mpn}>
-                  <strong>{a.mpn}</strong>
-                  <span className="dim">{[a.manufacturer, a.package, a.dropIn.replace(/_/g, " ")].filter(Boolean).join(" · ")}</span>
-                  {"sellers" in a && a.sellers > 0 && (
-                    <span className="dim">
-                      {a.sellers} sellers{a.stock ? ` · ${fmt(a.stock)} in stock` : ""}
-                    </span>
-                  )}
-                  {a.differences && <p>{a.differences}</p>}
-                </li>
-              ))}
+              {alternatives.map((a) => {
+                const check = fit ? fitChecks?.get(fitKey(a.mpn)) : undefined;
+                const result = check?.state === "result" ? check.result : undefined;
+                const checking = check?.state === "checking";
+                const detailsId = `pd-fit-${a.mpn}`.replace(/[^\w-]/g, "_");
+                return (
+                  <li key={a.mpn}>
+                    <strong>{a.mpn}</strong>
+                    <span className="dim">{[a.manufacturer, a.package, a.dropIn.replace(/_/g, " ")].filter(Boolean).join(" · ")}</span>
+                    {"sellers" in a && a.sellers > 0 && (
+                      <span className="dim">
+                        {a.sellers} sellers{a.stock ? ` · ${fmt(a.stock)} in stock` : ""}
+                      </span>
+                    )}
+                    {result && <span className={`alt-fit alt-verify-${result.verdict}`}>{VERDICT[result.verdict]}</span>}
+                    {a.differences && result?.verdict !== "fits" && <p>{a.differences}</p>}
+                    {fit && (
+                      <div className="pd-fit" aria-live="polite">
+                        {checking && <p>KiCad reads your board, then both datasheets are compared. About a minute.</p>}
+                        {check?.state === "error" && <p className="pd-fit-error">{check.error}</p>}
+                        {result && (
+                          <>
+                            <p>{result.summary}</p>
+                            {result.verdict === "differs" && result.issues.length > 0 && (
+                              <ul className="alt-verify-issues">
+                                {result.issues.slice(0, ISSUES).map((issue, i) => (
+                                  <li key={i}>{issue}</li>
+                                ))}
+                                {result.issues.length > ISSUES && <li>+{result.issues.length - ISSUES} more</li>}
+                              </ul>
+                            )}
+                          </>
+                        )}
+                        <div className="pd-fit-actions">
+                          {/* A clear verdict stands; an unclear one or a failure can be tried again. */}
+                          {(!result || result.verdict === "unknown") && (
+                            <button type="button" className="alt-verify-run" disabled={checking} onClick={() => verifyFit(a)}>
+                              {checking ? "Checking on your board…" : check ? "Check again" : "Verify fit"}
+                            </button>
+                          )}
+                          {result && (
+                            <button
+                              type="button"
+                              className="alt-verify-toggle"
+                              aria-expanded={fitOpen === a.mpn}
+                              aria-controls={detailsId}
+                              onClick={() => setFitOpen(fitOpen === a.mpn ? null : a.mpn)}
+                            >
+                              {fitOpen === a.mpn ? "Hide details" : "Details"}
+                            </button>
+                          )}
+                        </div>
+                        {result && fitOpen === a.mpn && (
+                          <ul className="pd-fit-details">
+                            <FitDetails id={detailsId} mpn={a.mpn} result={result} />
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}

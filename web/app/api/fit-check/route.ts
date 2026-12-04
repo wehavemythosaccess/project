@@ -5,7 +5,9 @@
 // pads and nets of the part from the board, fetches both datasheets and has a model on Verda
 // compare them pin by pin. The sandbox is deleted afterwards: the board stays nowhere.
 //
-// Body: multipart form with `board` (a .kicad_pcb or a zip with one) and `job` (FitJob as JSON).
+// Body: multipart form with `job` (FitJob as JSON) and either `board` (a .kicad_pcb or a zip with
+// one) or `runId`: the board the customer uploaded for that sourcing run, as stored in run_boards
+// (the components tab, which has no board in the browser).
 // Signed-in customers only, at most CHECKS_PER_HOUR each: every check costs sandbox and model time.
 //
 // Env: BOAT_API_KEY, VERDA_INFERENCE_API_KEY (or VERDA_INFERENCE_KEY); optional BOAT_SNAPSHOT (default "sourcery-kicad"),
@@ -13,7 +15,7 @@
 
 import { getCustomer, unauthorized } from "@/lib/account";
 import { BoatError, boatConfigured, createSandbox, deleteSandbox, runCommand, waitReady, writeFile } from "@/lib/boat";
-import { withinLimit } from "@/lib/db";
+import { db, ensureSchema, withinLimit } from "@/lib/db";
 import { FIT_VERDICTS, type FitJob, type FitPart, type FitResult } from "@/lib/fit";
 import { FIT_SCRIPT } from "@/lib/fitScript";
 
@@ -25,6 +27,8 @@ const MAX_BYTES = 4_400_000;
 const SCRIPT_SECONDS = 130;
 // Tried in this order: the first one the Verda project has enabled answers.
 const MODELS = "deepseek-4-1-flash-1017,glm-5-4,kimi-k3-1-pro";
+
+const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 
@@ -54,6 +58,19 @@ function parseJob(raw: FormDataEntryValue | null): FitJob | null {
   }
 }
 
+/** The stored upload of the customer's run, when it is (or zips) a KiCad board. */
+async function storedBoard(runId: string, userId: string): Promise<Blob | null> {
+  if (!RUN_ID.test(runId)) return null;
+  await ensureSchema();
+  const [row] = await db()`
+    select encode(file, 'base64') as data from run_boards
+    where run_id = ${runId} and user_id = ${userId} and file is not null`;
+  if (!row) return null;
+  const data = Buffer.from(row.data as string, "base64");
+  // A zip lists its file names in plain text; a placement CSV or Gerbers alone have no board.
+  return data.includes(".kicad_pcb") || data.includes("(kicad_pcb") ? new Blob([data]) : null;
+}
+
 /** The script's answer: the JSON after the last FIT_RESULT marker on stdout. */
 function parseResult(stdout: string): FitResult | null {
   const at = stdout.lastIndexOf("FIT_RESULT ");
@@ -75,8 +92,10 @@ export async function POST(request: Request) {
   if (!boatConfigured || !verdaKey) return fail("The fit check is not configured.", 503);
 
   const form = await request.formData().catch(() => null);
-  const board = form?.get("board");
+  const runId = form?.get("runId");
   const job = parseJob(form?.get("job") ?? null);
+  const board = typeof runId === "string" ? await storedBoard(runId, customer.id) : form?.get("board");
+  if (typeof runId === "string" && !board) return fail("No KiCad board is stored for this run.", 404);
   if (!(board instanceof Blob) || board.size === 0 || !job) return fail("Send the board and the two parts to compare.", 400);
   if (board.size > MAX_BYTES) return fail("Send a board of up to 4.4 MB.", 413);
   if (!(await withinLimit(customer.id, "fit-check", CHECKS_PER_HOUR, 3_600_000))) {

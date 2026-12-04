@@ -1195,6 +1195,47 @@
   color: var(--muted);
 }
 
+/* The fit check of a replacement in the part panel (components tab): under the replacement's line. */
+.app .order-demo .demo .pd-fit {
+  flex-basis: 100%;
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.app .order-demo .demo .pd-alts .pd-fit p {
+  margin: 0;
+}
+
+.app .order-demo .demo .pd-fit-error {
+  color: var(--late);
+}
+
+.app .order-demo .demo .pd-fit-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.app .order-demo .demo .pd-fit-actions .alt-verify-run {
+  margin-top: 0;
+}
+
+/* The nested lists are plain lists, not the replacement boxes. */
+.app .order-demo .demo .pd-alts .alt-verify-issues li {
+  display: list-item;
+  padding: 0;
+  border: 0;
+}
+
+.app .order-demo .demo .pd-fit-details {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .app .order-demo .demo .pd[open],
   .app .order-demo .demo .pd-bar span::after {

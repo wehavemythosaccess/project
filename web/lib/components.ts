@@ -1,8 +1,9 @@
 import "server-only";
 import type { LineProgress } from "./types";
+import { db, dbConfigured, ensureSchema } from "./db";
 import { componentKey, listRisks } from "./riskStore";
 import { lineProgress, type RunDoc, type RunLine } from "./sourcer/doc";
-import { parseEcbRates, plansFor, type Rates } from "./sourcer/pricing";
+import { parseEcbRates, partTerm, plansFor, type Rates } from "./sourcer/pricing";
 import { getRun, listRuns, type RunSummary } from "./sourcer/server";
 
 // Every component a customer has sourced, across all their runs (GET /api/components): one row per
@@ -46,6 +47,9 @@ export interface ComponentRow {
   /** Set when the newest run replayed this line from the line cache. */
   cache?: { at?: string; sourceRunId?: string };
   risk?: { verdict: string; score: number; at: string };
+  /** A run of this part whose uploaded KiCad board is stored, with the part's designators on it:
+   *  what POST /api/fit-check needs to check a replacement. Absent when no such run is known. */
+  fit?: { runId: string; refs: string[] };
 }
 
 /** What the backend's GET /web/run may add: the lines answered from the line cache. */
@@ -70,6 +74,27 @@ async function rates(): Promise<Rates> {
   }
 }
 
+type StoredLine = { val?: string; pkg?: string; category?: string; refs?: string[] };
+
+/** The customer's runs with a stored KiCad board (run_boards), and the lines of each. */
+async function kicadBoards(userId: string): Promise<Map<string, StoredLine[]>> {
+  if (!dbConfigured()) return new Map();
+  await ensureSchema();
+  // A zip lists its file names in plain text; a bare board starts with "(kicad_pcb".
+  const rows = await db()`
+    select run_id, session->'lines' as lines from run_boards
+    where user_id = ${userId} and file is not null
+      and (position('.kicad_pcb'::bytea in file) > 0 or position('(kicad_pcb'::bytea in file) > 0)`;
+  return new Map(rows.map((r) => [r.run_id as string, Array.isArray(r.lines) ? (r.lines as StoredLine[]) : []]));
+}
+
+/** The designators of a component's line on a stored board: matched by the part term the run used. */
+function refsOn(lines: StoredLine[], part: string): string[] {
+  const term = part.trim().toLowerCase();
+  const line = lines.find((l) => typeof l.val === "string" && partTerm(l.val, l.pkg ?? "", l.category ?? "").trim().toLowerCase() === term);
+  return (line?.refs ?? []).filter((r): r is string => typeof r === "string");
+}
+
 async function readRuns(runs: RunSummary[]) {
   const out: { run: RunSummary; doc: RunDoc; cached: CachedLineJson[] }[] = [];
   for (let i = 0; i < runs.length; i += PARALLEL) {
@@ -89,7 +114,12 @@ export async function listComponents(userId: string): Promise<{ components: Comp
   const all = await listRuns(userId, 100);
   const done = all.filter((r) => r.status === "complete" || r.status === "partial");
   const picked = done.slice(0, MAX_RUNS);
-  const [docs, eurPer, risks] = await Promise.all([readRuns(picked), rates(), listRisks(userId).catch(() => new Map())]);
+  const [docs, eurPer, risks, boards] = await Promise.all([
+    readRuns(picked),
+    rates(),
+    listRisks(userId).catch(() => new Map()),
+    kicadBoards(userId).catch(() => new Map<string, StoredLine[]>()),
+  ]);
   docs.sort((a, b) => Date.parse(runAt(b.run)) - Date.parse(runAt(a.run)));
 
   const today = Date.now();
@@ -133,6 +163,15 @@ export async function listComponents(userId: string): Promise<{ components: Comp
   for (const row of rows.values()) {
     const r = risks.get(row.key);
     if (r) row.risk = { verdict: r.result.verdict, score: r.result.score, at: r.at };
+    // The newest run with the part on a stored board.
+    for (const use of row.uses) {
+      const lines = boards.get(use.runId);
+      const refs = lines ? refsOn(lines, row.part) : [];
+      if (refs.length) {
+        row.fit = { runId: use.runId, refs };
+        break;
+      }
+    }
   }
   const components = [...rows.values()].sort((a, b) => Date.parse(b.uses[0].at) - Date.parse(a.uses[0].at) || a.mpn.localeCompare(b.mpn));
   return { components, runs: docs.length, skipped: done.length - picked.length };
