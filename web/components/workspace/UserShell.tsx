@@ -18,6 +18,7 @@ import { NEW_ORDER_EVENT } from "@/lib/session";
 const ICON = {
   overview: "M2 7l6-5 6 5v7H2z",
   order: "M8 3v10M3 8h10",
+  schematic: "M1 8h2.5l1.25-3 2.5 6 2.5-6 2.5 6 1.25-3H15",
   components: "M5 3.5h6v9H5zM5 6H2.5M5 10H2.5M11 6h2.5M11 10h2.5",
   orders: "M2 4.5l6-3 6 3v7l-6 3-6-3zM2 4.5l6 3 6-3M8 7.5v7",
   account: "M8 7.5a3 3 0 100-6 3 3 0 000 6zM2.5 14.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5",
@@ -36,6 +37,7 @@ const GROUPS: { title: string; items: Item[]; admin?: boolean }[] = [
     items: [
       ["Overview", "/dashboard", "overview"],
       ["New order", "/dashboard/order", "order"],
+      ["Schematic", "/dashboard/schematic", "schematic"],
       ["Orders", "/dashboard/orders", "orders"],
       ["Components", "/dashboard/components", "components"],
     ],
