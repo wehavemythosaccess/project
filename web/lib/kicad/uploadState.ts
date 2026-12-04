@@ -6,6 +6,26 @@ export interface SchematicPick {
   mpn: string;
   seller: string;
   supplierPn: string | null;
+  /** The one-line search run the picked candidate came from; set on every pick from a search result. */
+  runId?: string;
+}
+
+/** One message of a part chat (state.chats). */
+export interface PartChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+/**
+ * The latest search run of a part chat (state.searches). Stored before the run starts, so a reload
+ * watches that run again instead of starting (and charging) a new one.
+ */
+export interface PartSearch {
+  runId: string;
+  /** What was searched for: the chat's spec, or the customer's edit of it. */
+  spec: { summary: string; category: string; package: string; queries: string[] };
+  /** ISO time the search was started. */
+  startedAt: string;
 }
 
 export interface SchematicSettings {
@@ -31,7 +51,9 @@ export type SchematicState = {
   /** Parts chosen for open symbols, by pickKey. A pick makes its symbol count as chosen. */
   picks?: Record<string, SchematicPick>;
   /** Per-part chat messages, by the same key as picks. Written by the part chat. */
-  chats?: Record<string, unknown[]>;
+  chats?: Record<string, PartChatMessage[]>;
+  /** The latest search run of each part chat, by the same key as picks. */
+  searches?: Record<string, PartSearch>;
 };
 
 /** "<sheet file>|<symbol uuid>": a symbol of a sheet file, in every instance of the sheet. */

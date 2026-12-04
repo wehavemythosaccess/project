@@ -20,8 +20,8 @@ import {
   type ProjectFile,
   type SchematicLine,
 } from "@/lib/kicad/project";
-import { childInstance, isChosen, sheetInstances, type PlacedSymbol, type Project, type SheetBox, type SheetInstance } from "@/lib/kicad/schematic";
-import { pickKey, type SchematicPick, type SchematicState } from "@/lib/kicad/uploadState";
+import { childInstance, sheetInstances, type PlacedSymbol, type Project, type SheetBox, type SheetInstance } from "@/lib/kicad/schematic";
+import { pickKey, type PartChatMessage, type PartSearch, type SchematicPick, type SchematicState } from "@/lib/kicad/uploadState";
 import { boardCount, MAX_BOARDS } from "@/lib/sourcer/client";
 import { cancelRun } from "@/lib/sourcer/orders";
 import { sourceBom } from "@/lib/sourcing";
@@ -41,6 +41,7 @@ import {
 import SchematicView from "../kicad/SchematicView";
 import { initialState, orderReducer } from "../order/orderReducer";
 import PartDetail from "../order/PartDetail";
+import { withoutPick, withPick } from "./picks";
 import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, useClock } from "../order/RunStrip";
 import { PartsTable, type RowDetail } from "../order/shared";
 import "../kicad/kicad.css";
@@ -59,9 +60,16 @@ export interface OpenPartContext {
   symbol: PlacedSymbol;
   ref: string;
   /** The stored conversation about this symbol (state.chats[pickKey]). */
-  messages: unknown[];
+  messages: PartChatMessage[];
   /** Stores the conversation (debounced) under the symbol's key. */
-  onMessages: (messages: unknown[]) => void;
+  onMessages: (messages: PartChatMessage[]) => void;
+  /** The latest search run of this symbol's chat (state.searches[pickKey]), if any. */
+  search: PartSearch | null;
+  /**
+   * Stores (or with null removes) the chat's search run at once. Resolves false when it could not be
+   * stored; a new run must not start then, so a reload never loses a paid run.
+   */
+  onSearch: (search: PartSearch | null) => Promise<boolean>;
   /** Applies a chosen part: see `applyPick`. */
   onPick: (pick: SchematicPick) => void;
   onClose: () => void;
@@ -162,7 +170,10 @@ export default function SchematicFlow({
   const [upload, setUpload] = useState<UploadMeta | null>(null);
   const [files, setFiles] = useState<ProjectFile[] | null>(null);
   const [picks, setPicks] = useState<Record<string, SchematicPick>>({});
-  const [chats, setChats] = useState<Record<string, unknown[]>>({});
+  const [chats, setChats] = useState<Record<string, PartChatMessage[]>>({});
+  const [searches, setSearches] = useState<Record<string, PartSearch>>({});
+  /** `searches` for async writers, which must build on the latest copy. */
+  const searchesRef = useRef(searches);
   const [boards, setBoards] = useState(1);
   const [deliverTo, setDeliverTo] = useState("");
   /** Sheet instance path on screen; "" is the root. */
@@ -257,6 +268,8 @@ export default function SchematicFlow({
       setFiles(projectFiles);
       setPicks(storedPicks);
       setChats(stored.chats ?? {});
+      searchesRef.current = stored.searches ?? {};
+      setSearches(searchesRef.current);
       setPath("");
       setSelected(null);
       setDetailOf(null);
@@ -324,6 +337,7 @@ export default function SchematicFlow({
         summary: summaryOf(linesOf(partsOf(loaded))),
         picks: {},
         chats: {},
+        searches: {},
       };
       const created = await createUpload("schematic", name, state, new File([zip as BlobPart], `${name}.zip`, { type: "application/zip" }));
       const { state: s, ...meta } = created;
@@ -346,6 +360,8 @@ export default function SchematicFlow({
     setFiles(null);
     setPicks({});
     setChats({});
+    searchesRef.current = {};
+    setSearches({});
     setSelected(null);
     setDetailOf(null);
     setNotice("");
@@ -402,22 +418,46 @@ export default function SchematicFlow({
   const applyPick = useCallback(
     (file: string, symbol: PlacedSymbol, pick: SchematicPick) => {
       if (!project) return;
-      const next = { ...picks, [pickKey(file, symbol.uuid)]: pick };
-      for (const sh of project.sheets.values()) {
-        for (const s of sh.symbols) {
-          if (isChosen(s) && !picks[pickKey(sh.file, s.uuid)]) continue;
-          if (s.libId === symbol.libId && s.props.value === symbol.props.value && s.props.footprint === symbol.props.footprint) {
-            next[pickKey(sh.file, s.uuid)] = pick;
-          }
-        }
-      }
+      const next = withPick(project, picks, file, symbol, pick);
       setPicks(next);
       patcher.current?.patch({ picks: next, summary: summaryOf(linesOf(partsOf(projectOf(files ?? [], next)))) });
     },
     [project, picks, files],
   );
 
-  const storeChat = useCallback((key: string, messages: unknown[]) => {
+  /**
+   * Undoes the pick of `symbol` (on sheet file `file`) and of every symbol `applyPick` gave the same
+   * part with it. The merge of PATCH /api/uploads/:id replaces top-level keys, so the whole `picks`
+   * without those keys is sent.
+   */
+  const undoPick = useCallback(
+    (file: string, symbol: PlacedSymbol) => {
+      if (!project || !picks[pickKey(file, symbol.uuid)]) return;
+      const next = withoutPick(project, picks, file, symbol);
+      setPicks(next);
+      patcher.current?.patch({ picks: next, summary: summaryOf(linesOf(partsOf(projectOf(files ?? [], next)))) });
+    },
+    [project, picks, files],
+  );
+
+  /** Stores a chat's search run right away (not debounced): see OpenPartContext.onSearch. */
+  const storeSearch = useCallback(
+    async (key: string, search: PartSearch | null) => {
+      if (!upload) return false;
+      const next = { ...searchesRef.current };
+      if (search) next[key] = search;
+      else delete next[key];
+      // Only this function writes `searches`, so the debounced patcher cannot send an older copy.
+      const saved = await patchUpload(upload.id, { state: { searches: next } });
+      if (!saved && search) return false;
+      searchesRef.current = next;
+      setSearches(next);
+      return true;
+    },
+    [upload],
+  );
+
+  const storeChat = useCallback((key: string, messages: PartChatMessage[]) => {
     setChats((all) => {
       const next = { ...all, [key]: messages };
       patcher.current?.patch({ chats: next });
@@ -476,6 +516,8 @@ export default function SchematicFlow({
   /** The run ran (fully or in part): its parts are in Components. */
   const ran = Boolean(progress && ["complete", "partial", "cancelled", "failed"].includes(progress.status));
   const shownLines = filter === "open" ? lines.filter((l) => l.open) : lines;
+  /** The run ended and lines have a part number now (picks) that it did not source. */
+  const unsourced = ended && !runActive ? chosenLines.filter((l) => !state.lines.some((b) => b.id === l.id)).length : 0;
 
   const selectedLine = selected ? lines.find((l) => l.members.some((m) => m.path === selected.path && m.uuid === selected.uuid)) : undefined;
   const hoverLine = hover ? lines.find((l) => l.id === hover) : undefined;
@@ -555,6 +597,8 @@ export default function SchematicFlow({
           ref: openRef,
           messages: chats[pickKey(current.file, openSymbol.uuid)] ?? [],
           onMessages: (m) => storeChat(pickKey(current.file, openSymbol.uuid), m),
+          search: searches[pickKey(current.file, openSymbol.uuid)] ?? null,
+          onSearch: (search) => storeSearch(pickKey(current.file, openSymbol.uuid), search),
           onPick: (pick) => {
             applyPick(current.file, openSymbol, pick);
             setSelected(null);
@@ -562,6 +606,10 @@ export default function SchematicFlow({
           onClose: () => setSelected(null),
         }
       : null;
+  // The selected symbol that has a part from a pick: it can be undone.
+  const pickedSymbol = selected && current && selected.path === current.path && !openCtx ? sheet?.symbols.find((s) => s.uuid === selected.uuid) : undefined;
+  const picked = pickedSymbol && current ? picks[pickKey(current.file, pickedSymbol.uuid)] : undefined;
+  const pickedRef = picked && selectedLine ? selectedLine.members.find((m) => m.uuid === pickedSymbol?.uuid && m.path === current?.path)?.ref : undefined;
 
   const count = (inst: SheetInstance) => {
     const own = parts.filter((p) => p.sheet.path === inst.path);
@@ -783,6 +831,39 @@ export default function SchematicFlow({
                   )}
                 </div>
               )}
+              {picked && pickedSymbol && current && (
+                <div className="sch-slot">
+                  <div className="sch-openpart sch-picked" role="dialog" aria-label={`${pickedRef ?? pickedSymbol.props.reference}: picked part`}>
+                    <div className="sch-openpart-head">
+                      <span className="kc-check" aria-hidden>
+                        ✓
+                      </span>
+                      <strong>{pickedRef ?? pickedSymbol.props.reference}</strong> {pickedSymbol.props.value}
+                      <button className="sch-close" onClick={() => setSelected(null)} aria-label="Close">
+                        ×
+                      </button>
+                    </div>
+                    <p>
+                      <strong>{picked.mpn}</strong>
+                      <span className="kc-dim kc-small">
+                        {" "}
+                        · {picked.seller}
+                        {picked.supplierPn ? ` ${picked.supplierPn}` : ""}
+                      </span>
+                    </p>
+                    <p className="kc-dim kc-small">Picked in the part chat. It goes into the next sourcing run with the other parts that have a part number.</p>
+                    <button
+                      className="btn-s"
+                      onClick={() => {
+                        undoPick(current.file, pickedSymbol);
+                        setSelected(null);
+                      }}
+                    >
+                      Undo pick
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -854,7 +935,7 @@ export default function SchematicFlow({
                         Buy credits
                       </Link>
                     )}
-                    {!runActive && RUN_RETRY.has(progress.status) && chosenLines.length > 0 && (
+                    {!runActive && (RUN_RETRY.has(progress.status) || unsourced > 0) && chosenLines.length > 0 && (
                       <button className="btn ghost small" onClick={startRun} title={`Starts a new sourcing run for ${creditsText(runCost(chosenLines.length))}`}>
                         Start again
                       </button>
@@ -892,6 +973,12 @@ export default function SchematicFlow({
               />
             )}
             {footnote && <p className="notice label dim">{footnote}</p>}
+            {unsourced > 0 && (
+              <p className="notice label dim">
+                {unsourced} {unsourced === 1 ? "line has" : "lines have"} a part number now that this run did not source. Start again to source all{" "}
+                {chosenLines.length} lines in a new run.
+              </p>
+            )}
           </>
         ) : (
           <div className="demo-empty">

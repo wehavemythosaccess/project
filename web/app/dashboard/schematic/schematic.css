@@ -191,6 +191,14 @@
   overflow: auto;
 }
 
+/* The part chat fills the slot's height and scrolls inside. */
+.sch-slot:has(> .pchat) {
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100% - 24px));
+  overflow: hidden;
+}
+
 .sch-openpart {
   display: grid;
   gap: 6px;
@@ -199,6 +207,14 @@
   border-radius: 10px;
   background: #fff;
   box-shadow: 0 8px 24px rgba(20, 22, 27, 0.12);
+}
+
+.sch-openpart.sch-picked {
+  border-color: #cfe9da;
+}
+
+.sch-picked .btn-s {
+  justify-self: start;
 }
 
 .sch-openpart p {

@@ -38,7 +38,7 @@ npm run dev     # http://localhost:3000
 npm run build   # the check; must pass before a PR
 ```
 
-Environment (set in Vercel, or `web/.env.local` locally): Clerk keys, `DATABASE_URL`, `CREEM_*`, `MOUSER_*`, `NEXT_PUBLIC_SOURCER_URL`, `NEXT_PUBLIC_SOURCER_DB`, `SOURCER_TOKEN`, `SOURCER_MCP_SECRET`, `VERDA_PCB_EXPORT_URL`. Never commit them.
+Environment (set in Vercel, or `web/.env.local` locally): Clerk keys, `DATABASE_URL`, `CREEM_*`, `MOUSER_*`, `NEXT_PUBLIC_SOURCER_URL`, `NEXT_PUBLIC_SOURCER_DB`, `SOURCER_TOKEN`, `SOURCER_MCP_SECRET`, `VERDA_PCB_EXPORT_URL`. The part chat on the schematic page needs no variable of its own: it goes through the sourcing backend. Never commit them.
 
 Sourcing backend: see the quickstart in [`sourcer-backend/README.md`](sourcer-backend/README.md) (local SpacetimeDB, worker identity, publish, worker, sample BOM).
 
