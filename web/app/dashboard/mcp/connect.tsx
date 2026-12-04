@@ -3,51 +3,97 @@
 import { useEffect, useRef, useState } from "react";
 import "./connect.css";
 
-// "Connect Sourcery" menu in the MCP setup header. Cursor and VS Code install the server through
-// their own deeplinks. Claude and ChatGPT have no install link, so their connector settings open
-// with the server URL already on the clipboard. "Setup for agents" copies the generic agent prompt.
+// "Connect Sourcery" menu on /dashboard/mcp. Claude Code, Codex and T3 Code open through their deep
+// links with a setup prompt filled in (the prompt is for the agent, so the page never shows it).
+// Cursor and VS Code install the server directly through their MCP install links. The last item
+// copies the generic prompt for any other agent.
 
-type Client = {
-  id: string;
-  label: string;
-  href: (url: string) => string;
-  copyUrl?: string; // shown after the URL is copied
-  icon: React.ReactNode;
-};
+const USAGE = `How to use Sourcery once it is connected:
+- Send my bill of materials with source_bom (part number or value, package for passives, total quantity).
+- Sourcing takes a few minutes: call get_quote about once a minute until its status is "ready".
+- Show me the total for each plan (cheapest, best, fastest) and the lines that are unavailable.
+- Only call place_order after I have confirmed a plan. It returns a checkout link: give it to me, I pay there myself.
+- list_orders and get_order show my orders and whether they are paid.`;
+
+const INTRO = "Set up the Sourcery MCP server so you can source and order PCB parts for me.";
+
+function claudeCodePrompt(url: string): string {
+  return `${INTRO}
+
+1. Run: claude mcp add --transport http --scope user sourcery ${url}
+2. Tell me to type /mcp, pick "sourcery" and choose Authenticate. My browser opens a Sourcery sign-in page where I sign in and click Allow.
+3. After I say it is done, run: claude mcp list and check that sourcery is connected.
+4. Tell me it is ready.
+
+${USAGE}`;
+}
+
+function codexPrompt(url: string): string {
+  return `${INTRO}
+
+1. Run: codex mcp add sourcery --url ${url}
+2. Run: codex mcp login sourcery
+   It opens a Sourcery sign-in page in my browser. Tell me to sign in and click Allow, then wait until the command prints "Successfully logged in".
+3. Run: codex mcp list and check that sourcery shows Auth "OAuth".
+4. Tell me it is ready. The Sourcery tools are available in a new session.
+
+${USAGE}`;
+}
+
+function genericPrompt(url: string): string {
+  return `${INTRO}
+
+Add a remote MCP server to the agent you run in (for example with "claude mcp add --transport http --scope user sourcery ${url}" in Claude Code or "codex mcp add sourcery --url ${url}" in Codex) with these settings:
+- Name: sourcery
+- Transport: Streamable HTTP
+- URL: ${url}
+- Authentication: OAuth. The server advertises its sign-in (RFC 9728); when the browser opens, tell me to sign in to Sourcery and click Allow.
+
+Then check that the tools source_bom, get_quote, place_order, list_orders and get_order are available and tell me it is ready.
+
+${USAGE}`;
+}
+
+type Client = { id: string; label: string; href: (url: string) => string; icon: React.ReactNode };
+
+const q = encodeURIComponent;
 
 const CLIENTS: Client[] = [
   {
-    id: "chatgpt",
-    label: "ChatGPT",
-    href: () => "https://chatgpt.com/#settings/Connectors",
-    copyUrl: "URL copied. In ChatGPT: Connectors → Create, paste it as the MCP server URL.",
+    id: "claude",
+    label: "Claude Code",
+    href: (url) => `claude-cli://open?q=${q(claudeCodePrompt(url))}`,
+    icon: <ClaudeIcon />,
+  },
+  {
+    id: "codex",
+    label: "Codex",
+    href: (url) => `codex://threads/new?prompt=${q(codexPrompt(url))}`,
     icon: <OpenAiIcon />,
   },
   {
-    id: "claude",
-    label: "Claude",
-    href: () => "https://claude.ai/settings/connectors",
-    copyUrl: "URL copied. In Claude: Add custom connector, paste it as the URL.",
-    icon: <ClaudeIcon />,
+    id: "t3",
+    label: "T3 Code",
+    href: (url) => `t3code://new?prompt=${q(genericPrompt(url))}`,
+    icon: <T3Icon />,
   },
   {
     id: "cursor",
     label: "Cursor",
-    href: (url) =>
-      `cursor://anysphere.cursor-deeplink/mcp/install?name=sourcery&config=${encodeURIComponent(btoa(JSON.stringify({ url })))}`,
+    href: (url) => `cursor://anysphere.cursor-deeplink/mcp/install?name=sourcery&config=${q(btoa(JSON.stringify({ url })))}`,
     icon: <CursorIcon />,
   },
   {
     id: "vscode",
     label: "VS Code",
-    href: (url) => `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: "sourcery", type: "http", url }))}`,
+    href: (url) => `vscode:mcp/install?${q(JSON.stringify({ name: "sourcery", type: "http", url }))}`,
     icon: <CopilotIcon />,
   },
 ];
 
-export function ConnectMenu({ url, agentPrompt }: { url: string; agentPrompt: string }) {
+export function ConnectMenu({ url }: { url: string }) {
   const [open, setOpen] = useState(false);
-  const [hint, setHint] = useState("");
+  const [copied, setCopied] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -65,23 +111,14 @@ export function ConnectMenu({ url, agentPrompt }: { url: string; agentPrompt: st
   }, [open]);
 
   useEffect(() => {
-    if (!hint) return;
-    const t = setTimeout(() => setHint(""), 5000);
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 4000);
     return () => clearTimeout(t);
-  }, [hint]);
-
-  const copy = (text: string, message: string) => {
-    navigator.clipboard?.writeText(text).then(() => setHint(message), () => setHint(""));
-  };
+  }, [copied]);
 
   return (
     <div className="connect" ref={root}>
-      <button
-        className="connect-btn"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
+      <button className="connect-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="connect-stack" aria-hidden>
           {CLIENTS.slice(0, 3).map((c) => (
             <span key={c.id} className={`connect-logo ${c.id}`}>
@@ -98,18 +135,7 @@ export function ConnectMenu({ url, agentPrompt }: { url: string; agentPrompt: st
       {open && (
         <div className="connect-menu" role="menu">
           {CLIENTS.map((c) => (
-            <a
-              key={c.id}
-              role="menuitem"
-              className="connect-item"
-              href={c.href(url)}
-              target={c.copyUrl ? "_blank" : undefined}
-              rel="noreferrer"
-              onClick={() => {
-                if (c.copyUrl) copy(url, c.copyUrl);
-                setOpen(false);
-              }}
-            >
+            <a key={c.id} role="menuitem" className="connect-item" href={c.href(url)} onClick={() => setOpen(false)}>
               <span className={`connect-logo ${c.id}`} aria-hidden>
                 {c.icon}
               </span>
@@ -124,7 +150,7 @@ export function ConnectMenu({ url, agentPrompt }: { url: string; agentPrompt: st
             role="menuitem"
             className="connect-item connect-agents"
             onClick={() => {
-              copy(agentPrompt, "Prompt copied. Paste it into Claude Code, Codex or any other agent.");
+              navigator.clipboard?.writeText(genericPrompt(url)).then(() => setCopied(true));
               setOpen(false);
             }}
           >
@@ -132,17 +158,27 @@ export function ConnectMenu({ url, agentPrompt }: { url: string; agentPrompt: st
               <rect x="7" y="7" width="10" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
               <path d="M13 4.5V4a1 1 0 00-1-1H4a1 1 0 00-1 1v8a1 1 0 001 1h.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
             </svg>
-            <span className="connect-label">Setup for agents</span>
+            <span className="connect-label">Setup for other agents</span>
           </button>
         </div>
       )}
 
-      {hint && (
+      {copied && (
         <p className="connect-hint small" role="status">
-          {hint}
+          Setup prompt copied. Paste it into your agent.
         </p>
       )}
     </div>
+  );
+}
+
+function T3Icon() {
+  return (
+    <svg viewBox="0 0 24 24">
+      <text x="12" y="16.2" textAnchor="middle" fill="currentColor" fontSize="12" fontWeight="700" fontFamily="ui-sans-serif, system-ui, sans-serif">
+        T3
+      </text>
+    </svg>
   );
 }
 
