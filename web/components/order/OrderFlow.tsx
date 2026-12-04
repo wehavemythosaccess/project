@@ -764,6 +764,8 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                 <label className="deliver-to" title="Delivery dates (transit and customs) of the next sourcing run are computed for this country">
                   <span className="label dim">Deliver to</span>
                   <select
+                    id="deliver-to"
+                    name="deliverTo"
                     value={deliverTo}
                     disabled={runActive || !deliverTo}
                     onChange={(e) => setDeliverTo(e.target.value)}
@@ -1007,6 +1009,8 @@ function BoardsField({ value, onChange, disabled }: { value: number; onChange: (
     <label className="build-qty" title="How many boards to build: each part is bought once for all of them, before the run starts">
       <span className="label dim">Boards</span>
       <input
+        id="build-qty"
+        name="buildQty"
         type="number"
         inputMode="numeric"
         min={1}
