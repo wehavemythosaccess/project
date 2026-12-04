@@ -18,6 +18,7 @@ const ICON = {
   overview: "M2 7l6-5 6 5v7H2z",
   order: "M8 3v10M3 8h10",
   components: "M5 3.5h6v9H5zM5 6H2.5M5 10H2.5M11 6h2.5M11 10h2.5",
+  runs: "M2.5 3.5h11M2.5 8h11M2.5 12.5h7",
   orders: "M2 4.5l6-3 6 3v7l-6 3-6-3zM2 4.5l6 3 6-3M8 7.5v7",
   account: "M8 7.5a3 3 0 100-6 3 3 0 000 6zM2.5 14.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5",
   agents: "M4 4.5h8a1.5 1.5 0 011.5 1.5v5A1.5 1.5 0 0112 12.5H4A1.5 1.5 0 012.5 11V6A1.5 1.5 0 014 4.5zM8 4.5V2M6 8.5h.01M10 8.5h.01M1 8v2M15 8v2",
@@ -35,6 +36,7 @@ const GROUPS: { title: string; items: Item[]; admin?: boolean }[] = [
     items: [
       ["Overview", "/dashboard", "overview"],
       ["New order", "/dashboard/order", "order"],
+      ["Sourcing runs", "/dashboard/runs", "runs"],
       ["Orders", "/dashboard/orders", "orders"],
       ["Components", "/dashboard/components", "components"],
     ],
@@ -59,7 +61,7 @@ function Icon({ name }: { name: IconName }) {
   );
 }
 
-const UNGATED = ["/dashboard/credits", "/dashboard/account", "/dashboard/orders", "/dashboard/agents/authorize"];
+const UNGATED = ["/dashboard/credits", "/dashboard/account", "/dashboard/orders", "/dashboard/runs", "/dashboard/agents/authorize"];
 
 /** The customer's run credits, read again on every page change and when a page says they changed. */
 function useCredits(initial: number | null): number | null {
