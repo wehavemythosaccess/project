@@ -53,7 +53,7 @@ export default function Page() {
 
         <div className="pro">
           <div className="arctic-landing">
-            <ArcticPromo cta={{ href: "/onboarding", label: "Get credits" }} />
+            <ArcticPromo logo cta={{ href: "/onboarding", label: "Get credits" }} />
           </div>
           <section className="pro-section pro-lead">
             <p className="lead reveal">
