@@ -172,15 +172,18 @@ function privateIp(ip: string): boolean {
   return v6 === "::" || v6 === "::1" || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6) || v6.startsWith("ff");
 }
 
+/** A URL the guard refuses (not public, not http(s)); no other path may read it either. */
+export class BlockedUrl extends Error {}
+
 /** Throws unless the URL is http(s) on the default ports and its host resolves to public addresses only. */
 async function assertPublic(url: URL) {
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("only http and https URLs");
-  if (url.port && url.port !== "80" && url.port !== "443") throw new Error("only the default ports");
-  if (url.username || url.password) throw new Error("no credentials in URLs");
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new BlockedUrl("only http and https URLs");
+  if (url.port && url.port !== "80" && url.port !== "443") throw new BlockedUrl("only the default ports");
+  if (url.username || url.password) throw new BlockedUrl("no credentials in URLs");
   const host = url.hostname.replace(/^\[|\]$/g, "");
-  if (/^localhost$|\.localhost$|\.local$|\.internal$/i.test(host)) throw new Error("not a public host");
+  if (/^localhost$|\.localhost$|\.local$|\.internal$/i.test(host)) throw new BlockedUrl("not a public host");
   const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
-  if (!addrs.length || addrs.some((a) => privateIp(a.address))) throw new Error("not a public host");
+  if (!addrs.length || addrs.some((a) => privateIp(a.address))) throw new BlockedUrl("not a public host");
 }
 
 async function readCapped(res: Response, signal: AbortSignal): Promise<Uint8Array> {
@@ -217,7 +220,12 @@ export interface FetchedPage {
 /** Fetches a public page or PDF as plain text, at most MAX_TEXT characters. */
 export async function fetchUrl(raw: string, signal?: AbortSignal): Promise<FetchedPage> {
   const timeout = AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), ...(signal ? [signal] : [])]);
-  let url = new URL(raw);
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new BlockedUrl("not a valid URL");
+  }
   let res: Response | undefined;
   for (let hop = 0; hop < 4; hop++) {
     await assertPublic(url);

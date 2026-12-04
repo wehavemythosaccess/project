@@ -8,8 +8,9 @@
 // The server reads the line from the run itself when the customer owns it; otherwise it only uses
 // what the browser sent (no offers).
 //
-// Env: VERDA_INFERENCE_API_KEY (or VERDA_INFERENCE_KEY), optional VERDA_INFERENCE_MODEL,
-// optional BRAVE_SEARCH_API_KEY. Without a Verda key POST answers 503.
+// Env: VERDA_INFERENCE_API_KEY (or VERDA_INFERENCE_KEY), optional VERDA_INFERENCE_MODEL; web search
+// through BRAVE_SEARCH_API_KEY, else KEENABLE_API_KEYS (at most 0.40 USD per analysis), else keyless.
+// Without a Verda key POST answers 503.
 
 import { getCustomer, unauthorized } from "@/lib/account";
 import { withinLimit } from "@/lib/db";
