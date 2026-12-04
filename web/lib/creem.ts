@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { promoCodes } from "./config";
 import type { CreemCheckout } from "./creditPurchase";
-import { buyable, CREDIT, CREDIT_UNIT, MAX_CREDITS } from "./credits";
+import { buyable, CREDIT, CREDIT_UNIT, MAX_CREDITS, maxCreditsFor } from "./credits";
 import { PLAN } from "./plan";
 
 // Server-side Creem client. Everything Sourcery does with Creem goes through here:
@@ -251,18 +251,20 @@ const creditProductId = () =>
   }));
 
 /**
- * Checkout for `credits` credits at CREDIT.priceCents each, sold in units of CREDIT_UNIT. The webhook, or the return to the
- * credits page, adds them to `userId` once Creem reports the payment (lib/creditPurchase.ts).
+ * Checkout that charges `paid` credits at CREDIT.priceCents each, sold in units of CREDIT_UNIT, and books `credits`
+ * (paid plus volume bonus and promo, lib/credits.ts creditsFor). The webhook, or the return to the credits page, adds
+ * them to `userId` once Creem reports the payment (lib/creditPurchase.ts).
  */
-export async function createCreditsCheckout(credits: number, successUrl: string, userId: string, email: string, customerId?: string) {
-  if (!buyable(credits)) throw new CreemError(400, `Buy between ${CREDIT_UNIT} and ${MAX_CREDITS} credits, in steps of ${CREDIT_UNIT}.`);
+export async function createCreditsCheckout(paid: number, credits: number, successUrl: string, userId: string, email: string, customerId?: string) {
+  if (!buyable(paid)) throw new CreemError(400, `Buy between ${CREDIT_UNIT} and ${MAX_CREDITS} credits, in steps of ${CREDIT_UNIT}.`);
+  if (!Number.isInteger(credits) || credits < paid || credits > maxCreditsFor(paid)) throw new CreemError(400, "Invalid credit amount.");
   return checkoutUrl(
     {
       product_id: await creditProductId(),
       request_id: `credits-${crypto.randomUUID()}`,
-      units: credits / CREDIT_UNIT,
+      units: paid / CREDIT_UNIT,
       success_url: successUrl,
-      metadata: { kind: "credits", credits, userId },
+      metadata: { kind: "credits", credits, paid, userId },
     },
     email,
     customerId,

@@ -1,5 +1,5 @@
 import { saveCreemCustomer } from "@/lib/account";
-import { CREDIT, MAX_CREDITS, OLD_CREDIT, SIGNUP_CREDITS } from "@/lib/credits";
+import { CREDIT, MAX_CREDITS, maxCreditsFor, OLD_CREDIT, SIGNUP_CREDITS } from "@/lib/credits";
 import { addCredits, type Credits } from "@/lib/sourcer/server";
 
 // Books a paid Creem checkout of run credits (metadata.kind = "credits"). Called by the webhook
@@ -27,16 +27,28 @@ export async function bookCreditsCheckout(checkout: CreemCheckout): Promise<Cred
   const metadata = checkout.metadata ?? {};
   const userId = typeof metadata.userId === "string" ? metadata.userId : "";
   let credits = Number(metadata.credits);
+  // Credits paid for; the rest of `credits` is volume bonus and promo. Checkouts before scaled pricing have no `paid`.
+  const hasPaid = metadata.paid != null;
+  let paid = hasPaid ? Number(metadata.paid) : credits;
   const paidCents = Math.round(Number(checkout.order?.amount));
   if (metadata.kind !== "credits") return { credited: false, reason: "not a credits checkout" };
   if (checkout.order?.status !== "paid") return { credited: false, reason: `payment ${checkout.order?.status ?? "not completed"}` };
-  if (!userId || !checkout.id || !Number.isInteger(credits) || credits < 1 || credits > MAX_CREDITS) {
-    log("credits_invalid", { checkout: checkout.id, userId, credits });
+  if (
+    !userId ||
+    !checkout.id ||
+    !Number.isInteger(credits) ||
+    !Number.isInteger(paid) ||
+    paid < 1 ||
+    paid > MAX_CREDITS ||
+    credits < paid ||
+    credits > maxCreditsFor(paid)
+  ) {
+    log("credits_invalid", { checkout: checkout.id, userId, credits, paid });
     return { credited: false, reason: "credits checkout without user or count" };
   }
   // A checkout opened under the old pricing (one credit per run, 5 EUR) and paid now: booked in today's credits.
-  if (credits <= OLD_CREDIT.max && paidCents >= credits * OLD_CREDIT.priceCents * (1 - PAID_TOLERANCE)) credits *= OLD_CREDIT.credits;
-  const expected = credits * CREDIT.priceCents;
+  if (!hasPaid && credits <= OLD_CREDIT.max && paidCents >= credits * OLD_CREDIT.priceCents * (1 - PAID_TOLERANCE)) paid = credits *= OLD_CREDIT.credits;
+  const expected = paid * CREDIT.priceCents;
   if (!Number.isFinite(paidCents) || paidCents < expected * (1 - PAID_TOLERANCE)) {
     log("credits_amount_mismatch", { checkout: checkout.id, userId, paidCents, expected });
     return { credited: false, reason: "amount mismatch" };
@@ -44,7 +56,7 @@ export async function bookCreditsCheckout(checkout: CreemCheckout): Promise<Cred
   // A backend error throws: the caller retries, and the checkout id keeps the retry from adding twice.
   const booked = await addCredits(userId, credits, `creem:${checkout.id}`, "purchase");
   await saveCreemCustomer(userId, idOf(checkout.customer)).catch((e) => console.warn("Creem customer not stored", e));
-  log("credits_added", { checkout: checkout.id, userId, credits, new: booked.booked, balance: booked.balance });
+  log("credits_added", { checkout: checkout.id, userId, credits, paid, new: booked.booked, balance: booked.balance });
   return { credited: booked.booked, balance: booked.balance, credits };
 }
 

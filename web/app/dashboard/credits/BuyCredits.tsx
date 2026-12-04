@@ -2,7 +2,22 @@
 
 import { useState } from "react";
 import { Card, send } from "@/components/workspace/ui";
-import { ANALYSIS_COST, buyable, CACHED_LINE_COST, CREDIT, CREDIT_PACKS, CREDIT_UNIT, creditsText, LINE_COST, MAX_CREDITS } from "@/lib/credits";
+import {
+  ANALYSIS_COST,
+  bonusPct,
+  buyable,
+  CACHED_LINE_COST,
+  CREDIT,
+  CREDIT_PACKS,
+  CREDIT_UNIT,
+  creditsFor,
+  creditsText,
+  LINE_COST,
+  MAX_CREDITS,
+  PROMO,
+  promoActive,
+  VOLUME_BONUS,
+} from "@/lib/credits";
 import { cents } from "@/lib/format";
 import { usePageRestore } from "@/lib/usePageRestore";
 
@@ -37,8 +52,18 @@ export default function BuyCredits({ title = "Buy credits", note }: { title?: st
     setBusy(0);
   };
 
+  const promo = promoActive();
+  /** What a checkout of `n` paid credits adds on top: "+10%", "2×", "2× +10%". */
+  const extra = (n: number) => [promo ? `${PROMO.multiplier}×` : "", bonusPct(n) ? `+${bonusPct(n)}%` : ""].filter(Boolean).join(" ");
   const label = (n: number) =>
-    busy === n ? (redirecting ? "Redirecting to Creem…" : "Opening Creem…") : `${creditsText(n)} · ${cents(n * CREDIT.priceCents)}`;
+    busy === n ? (
+      redirecting ? "Redirecting to Creem…" : "Opening Creem…"
+    ) : (
+      <>
+        {creditsText(creditsFor(n))} · {cents(n * CREDIT.priceCents)}
+        {extra(n) && <span className="muted"> ({extra(n)})</span>}
+      </>
+    );
 
   return (
     <Card title={title} note={note ?? `${cents(CREDIT_UNIT * CREDIT.priceCents)} per ${creditsText(CREDIT_UNIT)} · ${LINE_COST} credits per component searched · VAT included`}>
@@ -51,6 +76,19 @@ export default function BuyCredits({ title = "Buy credits", note }: { title?: st
           <dd>{creditsText(CACHED_LINE_COST)}</dd>
           <dt>Risk analysis of a part</dt>
           <dd>{creditsText(ANALYSIS_COST)}</dd>
+          <dt>Volume bonus</dt>
+          <dd>
+            {[...VOLUME_BONUS]
+              .reverse()
+              .map((t) => `+${t.pct}% from ${cents(t.from * CREDIT.priceCents)}`)
+              .join(" · ")}
+          </dd>
+          {promo && (
+            <>
+              <dt>{PROMO.name} sale</dt>
+              <dd>{PROMO.multiplier}× credits on every checkout ({PROMO.offPct}% off)</dd>
+            </>
+          )}
         </dl>
         <div className="ws-actions">
           {CREDIT_PACKS.map((n) => (
@@ -72,13 +110,13 @@ export default function BuyCredits({ title = "Buy credits", note }: { title?: st
             max={MAX_CREDITS}
             step={CREDIT_UNIT}
             inputMode="numeric"
-            placeholder="Other amount"
+            placeholder="Other amount (credits paid)"
             aria-label="Number of credits"
             value={custom}
             onChange={(e) => setCustom(e.target.value)}
           />
           <button className="btn-s" type="submit" disabled={busy !== 0 || !custom} aria-busy={busy !== 0 && busy === Number(custom)}>
-            {buyable(Number(custom)) ? `Buy for ${cents(Number(custom) * CREDIT.priceCents)}` : "Buy"}
+            {buyable(Number(custom)) ? `Get ${creditsText(creditsFor(Number(custom)))} for ${cents(Number(custom) * CREDIT.priceCents)}` : "Buy"}
           </button>
         </form>
         {error && <p className="ws-error small">{error}</p>}
