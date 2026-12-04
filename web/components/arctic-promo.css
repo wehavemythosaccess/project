@@ -125,9 +125,9 @@
 }
 /* On the landing page, between the hero and the light sheet */
 .arctic-landing {
-  padding: 24px 16px 0;
-  max-width: 1120px;
+  max-width: 1240px;
   margin: 0 auto;
+  padding: 32px 32px 0;
 }
 @media (max-width: 560px) {
   .arctic {
@@ -138,6 +138,127 @@
   }
   .arctic-cta {
     width: 100%;
+    text-align: center;
+  }
+}
+
+/* The landing page shows the offer in the look of its dark bands: night over the board backdrop,
+   the hackathon logo, the type and the blue button of the light page. No ice gradient, no snow. */
+.arctic-landing .arctic {
+  gap: 20px 40px;
+  margin: 0;
+  padding: 28px 32px;
+  border: 0;
+  border-radius: 12px;
+  background:
+    linear-gradient(90deg, #0a0f1c 30%, rgba(10, 15, 28, 0.82)),
+    url("/sample/board-backdrop.webp") right 38% / 60% no-repeat,
+    #0a0f1c;
+  color: #fff;
+}
+.arctic-landing .arctic-snow {
+  display: none;
+}
+.arctic-landing .arctic-copy {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 32px;
+}
+.arctic-landing .arctic-logo {
+  grid-row: 1 / span 3;
+  box-sizing: content-box;
+  width: auto;
+  height: 52px;
+  padding-right: 32px;
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+}
+.arctic-landing .arctic-eyebrow,
+.arctic-landing .arctic-title,
+.arctic-landing .arctic-sub {
+  grid-column: 2;
+}
+.arctic-landing .arctic-eyebrow {
+  margin-bottom: 6px;
+  color: #7fb0ff;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.arctic-landing .arctic-title {
+  font-size: clamp(24px, 2.2vw, 30px);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+}
+.arctic-landing .arctic-title strong {
+  background: none;
+  font-weight: 500;
+  -webkit-text-fill-color: currentColor;
+}
+.arctic-landing .arctic-sub {
+  margin-top: 8px;
+  color: #aab3c2;
+  font-size: 15px;
+}
+.arctic-landing .arctic-clock {
+  gap: 8px;
+}
+.arctic-landing .arctic-ends {
+  color: #aab3c2;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.arctic-landing .arctic-unit {
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(6px);
+}
+.arctic-landing .arctic-unit b {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.arctic-landing .arctic-unit i {
+  color: #aab3c2;
+  font-size: 12px;
+}
+.arctic-landing .arctic-cta {
+  padding: 12px 20px;
+  background: #0162ff;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 500;
+  transition: background 0.15s;
+}
+.arctic-landing .arctic-cta:hover {
+  background: #0050d4;
+}
+@media (max-width: 900px) {
+  .arctic-landing .arctic-copy {
+    display: block;
+  }
+  .arctic-landing .arctic-logo {
+    display: block;
+    height: 36px;
+    margin-bottom: 16px;
+    padding: 0;
+    border: 0;
+  }
+}
+@media (max-width: 560px) {
+  .arctic-landing {
+    padding: 24px 20px 0;
+  }
+  .arctic-landing .arctic {
+    padding: 22px 20px;
+    background: #0a0f1c;
+  }
+  .arctic-landing .arctic-cta {
     text-align: center;
   }
 }
