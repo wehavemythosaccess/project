@@ -272,7 +272,17 @@
           "items": {
             "$ref": "#/$defs/alternative"
           },
-          "description": "Present for lines whose verdict is not OK or whose lifecycle is not ACTIVE."
+          "description": "Present for lines whose verdict is not OK or whose lifecycle is not ACTIVE, and for lines whose alternatives were asked for (alt_search)."
+        },
+        "alt_search": {
+          "enum": [
+            "queued",
+            "running",
+            "done",
+            "failed",
+            null
+          ],
+          "description": "Status of the newest alternatives request (request_alternatives) that covers this line; null when none was made."
         },
         "progress": {
           "type": "object",

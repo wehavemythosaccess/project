@@ -11,7 +11,8 @@ import { makeAgentHandlers } from './agent';
 import { accessTables, grant, revokeAll, backfillGrants, GRANTED_TABLES, grantFilter } from './access';
 import { addEvent, clip, setStatus, orderError, orderJson, ORDER_ID_RE, MAX_CENTS } from './orders';
 import { makeWebHandlers } from './web_routes';
-import { creditTables, chargeRun, refundRun } from './credits';
+import { creditTables, chargeRun, refundRun, bookCredits } from './credits';
+import { altTables, altLines, ALT_PASS_CREDITS, ALT_PENDING } from './alt_tables';
 
 // ---------------------------------------------------------------- nested types
 const Evidence = t.object('Evidence', { url: t.string(), raw: t.option(t.string()), quote: t.option(t.string()) });
@@ -328,7 +329,7 @@ const runDoc = table(
 );
 
 const spacetimedb = schema(
-  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables, ...cacheTables, ...accessTables, ...creditTables },
+  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables, ...cacheTables, ...accessTables, ...creditTables, ...altTables },
   {
     env: {
       INGEST_IDENTITIES: t.string(),
@@ -575,6 +576,7 @@ function collectRun(db: any, runId: string) {
     checks: [...db.offerCheck.runId.filter(runId)],
     verdicts: [...db.verdict.runId.filter(runId)],
     alternatives: [...db.alternative.runId.filter(runId)],
+    altRequests: [...db.altRequest.runId.filter(runId)],
   };
 }
 
@@ -1123,6 +1125,68 @@ export const rebuild_doc = spacetimedb.reducer({ runId: t.string() }, (ctx, { ru
   rebuildDoc(ctx, runId);
 });
 
+// ---------------------------------------------------------------- alternatives on request (alt_tables.ts)
+// The run owner asks for alternatives for lines that have none yet (empty line_ids: every such line).
+// A no-op while a request of the run is queued or running, and when no requested line is eligible.
+// Asked while the run is still queued or running, the lines are picked when the worker claims it.
+export const request_alternatives = spacetimedb.reducer(
+  { runId: t.string(), lineIds: t.array(t.u32()) },
+  (ctx, { runId, lineIds }) => {
+    requireUser(ctx);
+    const r = mustRun(ctx, runId);
+    const caller = callerUserId(ctx);
+    if (!isStaff(ctx) && (!r.ownerId || caller !== r.ownerId))
+      throw new SenderError('only the customer who queued the run may ask for its alternatives');
+    if (r.status === 'failed' || r.status === 'cancelled') throw new SenderError(`run ${runId} is ${r.status}`);
+    const all = [...ctx.db.altRequest.runId.filter(runId)];
+    if (all.some((q: any) => ALT_PENDING.includes(q.status))) return; // one pass at a time; a second click does nothing
+    const finished = r.status === 'complete' || r.status === 'partial';
+    const lines = finished ? altLines(ctx, runId, lineIds) : [...new Set(lineIds)].sort((a, b) => a - b);
+    if (finished && lines.length === 0) return; // every requested line has alternatives or was searched
+    const n = all.reduce((m: number, q: any) => Math.max(m, q.n), 0) + 1;
+    const id = `${runId}:A${n}`;
+    if (ALT_PASS_CREDITS > 0 && r.ownerId) bookCredits(ctx, r.ownerId, `alts:${id}`, -ALT_PASS_CREDITS, 'alternatives');
+    ctx.db.altRequest.insert({
+      id, runId, n, lineIds: lines, status: 'queued', ownerId: isStaff(ctx) ? '' : caller, workerId: '',
+      credits: r.ownerId ? ALT_PASS_CREDITS : 0, error: '', createdAt: ctx.timestamp, updatedAt: ctx.timestamp,
+      finishedAt: undefined,
+    });
+    if (finished) rebuildDoc(ctx, runId);
+  }
+);
+
+// The worker takes a queued request of a finished run and fixes its lines. A request with no line left
+// is finished as done at once. Fails unless the request is queued and its run complete or partial.
+export const claim_alternatives = spacetimedb.reducer({ id: t.string(), workerId: t.string() }, (ctx, { id, workerId }) => {
+  requireWriter(ctx);
+  const q = ctx.db.altRequest.id.find(id);
+  if (!q) throw new SenderError(`unknown alternatives request ${id}`);
+  if (q.status !== 'queued') throw new SenderError(`alternatives request ${id} is ${q.status}, not queued`);
+  const r = mustRun(ctx, q.runId);
+  if (r.status !== 'complete' && r.status !== 'partial') throw new SenderError(`run ${q.runId} is ${r.status}, not finished`);
+  const lineIds = altLines(ctx, q.runId, q.lineIds);
+  const done = lineIds.length === 0;
+  ctx.db.altRequest.id.update({
+    ...q, lineIds: done ? q.lineIds : lineIds, status: done ? 'done' : 'running', workerId, updatedAt: ctx.timestamp,
+    finishedAt: done ? ctx.timestamp : undefined, error: done ? 'no line left to search' : '',
+  });
+  rebuildDoc(ctx, q.runId);
+});
+
+// The worker ends a running request (status done or failed); the run document is rebuilt.
+export const finish_alternatives = spacetimedb.reducer(
+  { id: t.string(), status: t.string(), error: t.string() },
+  (ctx, { id, status, error }) => {
+    requireWriter(ctx);
+    if (status !== 'done' && status !== 'failed') throw new SenderError('status must be done or failed');
+    const q = ctx.db.altRequest.id.find(id);
+    if (!q) throw new SenderError(`unknown alternatives request ${id}`);
+    if (q.status === 'done' || q.status === 'failed') return;
+    ctx.db.altRequest.id.update({ ...q, status, error: clip(error, 1000), updatedAt: ctx.timestamp, finishedAt: ctx.timestamp });
+    if (ctx.db.run.runId.find(q.runId)) rebuildDoc(ctx, q.runId);
+  }
+);
+
 export const delete_run = spacetimedb.reducer({ runId: t.string() }, (ctx, { runId }) => {
   requireWriter(ctx);
   deleteRun(ctx, runId);
@@ -1131,7 +1195,7 @@ export const delete_run = spacetimedb.reducer({ runId: t.string() }, (ctx, { run
 // Removes a run with every row that belongs to it (also used when a customer deletes their account).
 function deleteRun(ctx: any, runId: string) {
   const db: any = ctx.db;
-  for (const name of ['runRequestLine', 'shard', 'query', 'lineStage', 'bomLine', 'prelim', 'offer', 'offerCheck', 'verdict', 'alternative']) {
+  for (const name of ['runRequestLine', 'shard', 'query', 'lineStage', 'bomLine', 'prelim', 'offer', 'offerCheck', 'verdict', 'alternative', 'altRequest']) {
     const pk = name === 'shard' ? 'shardId' : name === 'query' ? 'queryKey' : name === 'lineStage' ? 'lsId' : 'id';
     const keys = [...db[name].runId.filter(runId)].map((row: any) => row[pk]);
     for (const k of keys) db[name][pk].delete(k);
