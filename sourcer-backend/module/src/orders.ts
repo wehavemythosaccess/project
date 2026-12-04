@@ -101,6 +101,11 @@ export function setStatus(tx: Any, id: string, c: StatusChange) {
   const o = tx.db.purchaseOrder.id.find(id);
   if (!o) throw new OrderError(`unknown order ${clip(id, 80)}`);
   if (!ORDER_STATUSES.includes(c.status)) throw new OrderError(`status must be one of ${ORDER_STATUSES.join(', ')}`);
+  // A customer can only cancel an order that is not paid yet; payment states come from the payment
+  // provider, the supplier side or the team.
+  if (c.actor === 'customer' && !(c.status === 'cancelled' && ['placed', 'priced'].includes(o.status))) {
+    throw new OrderError(`a customer can only cancel an unpaid order (order ${clip(id, 80)} is ${o.status})`);
+  }
   const move = c.force ? (o.status === c.status ? 'same' : true) : orderMove(o.status, c.status);
   if (!move) throw new OrderError(`order ${clip(id, 80)} is ${o.status}, cannot become ${c.status}`);
   const detail = c.detail ? clip(c.detail, 1000) : '';
