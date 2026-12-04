@@ -370,7 +370,12 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
     if (!file || !(await confirmSwitch())) return;
     try {
       const upload = await showUpload(file);
-      await source(boardOf(upload.placements, file.name, upload.lines, upload.bomFile), { blob: file });
+      // A run costs credits per line, so the upload is only shown: with its price, and the run starts on a click.
+      await stop(false);
+      sessionRef.current = "";
+      showRun(null);
+      blobRef.current = file;
+      dispatch({ type: "board", board: boardOf(upload.placements, file.name, upload.lines, upload.bomFile), phase: "loaded", sessionId: "", at: Date.now() });
     } catch (e) {
       dispatch({ type: "error", error: errorText(e, "Could not read that file.") });
     }
@@ -895,7 +900,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                   )}
                 </p>
               ) : phase === "loaded" ? (
-                <button className="btn big" onClick={() => source({ name, placements, lines, bomFile })}>
+                <button className="btn big" onClick={() => source({ name, placements, lines, bomFile }, { blob: blobRef.current })}>
                   Start sourcing · {lines.length} lines · {boards} {boards === 1 ? "board" : "boards"} · {creditsText(runCost(lines.length))}
                 </button>
               ) : (
