@@ -105,6 +105,22 @@ export function ensureSchema(): Promise<void> {
         file_name text,
         created_at timestamptz not null default now()
       )`;
+    // Every file a customer drops into the board or schematic tool, from the moment it is dropped,
+    // with the page's state for it, so a reload or another device shows the same upload (lib/uploadStore.ts).
+    await sql`
+      create table if not exists uploads (
+        id uuid primary key default gen_random_uuid(),
+        user_id text not null,
+        kind text not null,
+        name text not null,
+        state jsonb not null default '{}',
+        run_id text,
+        file bytea,
+        file_name text,
+        created_at timestamptz not null default now(),
+        updated_at timestamptz not null default now()
+      )`;
+    await sql`create index if not exists uploads_user on uploads (user_id, kind, updated_at desc)`;
     // Rate limits of paid upstream services, one row per use.
     await sql`
       create table if not exists usage_events (
