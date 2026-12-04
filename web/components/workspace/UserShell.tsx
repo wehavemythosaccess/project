@@ -2,10 +2,17 @@
 
 import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import BuyCredits, { CREDITS_CHANGED } from "@/app/dashboard/credits/BuyCredits";
+import { RUN_COST } from "@/lib/credits";
 
 // Frame of the signed-in customer's workspace (/dashboard/*): top bar, side menu and the page.
 // Everything in it is the customer's own data; the team pages live under /admin.
+// Without run credits the workspace shows the credits offer instead of the page, except on the pages
+// a customer needs anyway: credits, account, orders, agent sign-in and paying for a finished run
+// (/dashboard/order?run=). The team (isAdmin) is never gated. The sourcing backend charges every run
+// itself, so this gate is the front door, not the lock.
 
 const ICON = {
   overview: "M2 7l6-5 6 5v7H2z",
@@ -15,6 +22,7 @@ const ICON = {
   agents: "M4 4.5h8a1.5 1.5 0 011.5 1.5v5A1.5 1.5 0 0112 12.5H4A1.5 1.5 0 012.5 11V6A1.5 1.5 0 014 4.5zM8 4.5V2M6 8.5h.01M10 8.5h.01M1 8v2M15 8v2",
   plug: "M5.5 1.5v3M10.5 1.5v3M3.5 4.5h9v3a4.5 4.5 0 01-9 0zM8 12v2.5",
   admin: "M8 1.5l5.5 2v4c0 3.5-2.4 6-5.5 7-3.1-1-5.5-3.5-5.5-7v-4z",
+  credits: "M8 14.5a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM10 5.8C9.5 5.3 8.8 5 8 5c-1.4 0-2.2.7-2.2 1.6 0 2 4.4 1 4.4 3 0 .9-.9 1.6-2.2 1.6-.9 0-1.7-.4-2.2-1M8 3.8V5M8 11.2v1",
 } as const;
 
 type IconName = keyof typeof ICON;
@@ -32,6 +40,7 @@ const GROUPS: { title: string; items: Item[]; admin?: boolean }[] = [
   {
     title: "Account",
     items: [
+      ["Credits", "/dashboard/credits", "credits"],
       ["Account & billing", "/dashboard/account", "account"],
       ["Agents", "/dashboard/agents", "agents"],
       ["MCP setup", "/dashboard/mcp", "plug"],
@@ -48,8 +57,58 @@ function Icon({ name }: { name: IconName }) {
   );
 }
 
-export default function UserShell({ isAdmin, children }: { isAdmin: boolean; children: React.ReactNode }) {
+const UNGATED = ["/dashboard/credits", "/dashboard/account", "/dashboard/orders", "/dashboard/agents/authorize"];
+
+/** The customer's run credits, read again on every page change and when a page says they changed. */
+function useCredits(initial: number | null): number | null {
   const path = usePathname();
+  const [credits, setCredits] = useState(initial);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      fetch("/api/account/credits", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((c) => {
+          if (live && c && typeof c.balance === "number") setCredits(c.balance);
+        })
+        .catch(() => undefined);
+    load();
+    window.addEventListener(CREDITS_CHANGED, load);
+    return () => {
+      live = false;
+      window.removeEventListener(CREDITS_CHANGED, load);
+    };
+  }, [path]);
+  return credits;
+}
+
+function Paywall() {
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <h1>Buy credits to use your workspace</h1>
+          <p className="muted">
+            Every sourcing run costs {RUN_COST} credit. Your account, orders and receipts stay open without one.
+          </p>
+        </div>
+      </header>
+      <BuyCredits title="Run credits" />
+    </>
+  );
+}
+
+export default function UserShell({ isAdmin, credits: initialCredits, children }: { isAdmin: boolean; credits: number | null; children: React.ReactNode }) {
+  const path = usePathname();
+  const query = useSearchParams();
+  const credits = useCredits(initialCredits);
+  // null: the backend could not say; the page stays open and the backend decides when a run starts.
+  const gated =
+    !isAdmin &&
+    credits !== null &&
+    credits < RUN_COST &&
+    !UNGATED.some((p) => path === p || path.startsWith(`${p}/`)) &&
+    !(path === "/dashboard/order" && query.get("run"));
   // Sub-pages (/dashboard/orders/<id>, /dashboard/agents/authorize) belong to their parent item.
   const matches = (href: string) => href === path || (href !== "/dashboard" && path.startsWith(`${href}/`));
   // The order flow needs the whole width for the board and the offer tables.
@@ -80,6 +139,7 @@ export default function UserShell({ isAdmin, children }: { isAdmin: boolean; chi
                 <Link key={href} href={href} aria-current={matches(href) ? "page" : undefined}>
                   <Icon name={icon} />
                   {label}
+                  {href === "/dashboard/credits" && credits !== null && <span className="badge">{credits}</span>}
                 </Link>
               ))}
             </div>
@@ -87,7 +147,7 @@ export default function UserShell({ isAdmin, children }: { isAdmin: boolean; chi
         </nav>
       </aside>
       <main className={`content${wide ? " ws-wide" : ""}`}>
-        <div className="page">{children}</div>
+        <div className="page">{gated ? <Paywall /> : children}</div>
       </main>
     </div>
   );

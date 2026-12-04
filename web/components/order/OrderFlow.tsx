@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { readUpload, toBom } from "@/lib/board";
+import { CREDITS_CHANGED } from "@/app/dashboard/credits/BuyCredits";
 import { DEFAULT_COUNTRY, isCountry } from "@/lib/countries";
+import { RUN_COST } from "@/lib/credits";
 import { dateTime, eur } from "@/lib/format";
 import {
   deleteSession,
@@ -152,7 +154,13 @@ export default function OrderFlow() {
         );
       }
       dispatch({ type: "board", board, phase: "sourcing", sessionId: runId, at: Date.now(), timing: opts.timing, mode: opts.mode, orderId: opts.orderId, unpriced: opts.unpriced });
+      let charged = Boolean(opts.resume);
       const onProgress = (p: RunProgress) => {
+        // The backend took the run and its credit: the side menu reads the balance again.
+        if (!charged && p.status !== "connecting" && p.status !== "no_credits" && p.status !== "unreachable") {
+          charged = true;
+          window.dispatchEvent(new Event(CREDITS_CHANGED));
+        }
         if (run.current === controller) dispatch({ type: "progress", progress: p, events: eventsOf(p, board.lines), at: Date.now(), resumed: Boolean(opts.resume) });
       };
       try {
@@ -473,7 +481,7 @@ export default function OrderFlow() {
   // The footnote: what the table shows right now, and where it comes from.
   const note = (() => {
     if (phase === "loaded")
-      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines through Keenable; every search query is paid.`;
+      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines through Keenable, for ${RUN_COST} credit.`;
     if (!progress) return "";
     const fx = "converted to EUR at the day's ECB rate";
     const gaps = unpricedCount
@@ -482,6 +490,8 @@ export default function OrderFlow() {
     switch (progress.status) {
       case "missing":
         return "The sourcing backend no longer has this run (unknown or expired). Start again to source this board in a new run; every search query is paid.";
+      case "no_credits":
+        return `Every sourcing run costs ${RUN_COST} credit and this account has none left, so the run did not start and nothing was charged. Buy credits, then start again.`;
       case "unreachable":
         return "The sourcing backend could not be reached, so there are no prices for this board yet. Nothing is estimated.";
       case "connecting":
@@ -650,8 +660,13 @@ export default function OrderFlow() {
                         Cancel
                       </button>
                     )}
+                    {progress.status === "no_credits" && (
+                      <Link className="btn small" href="/dashboard/credits">
+                        Buy credits
+                      </Link>
+                    )}
                     {!runActive && !ordered && RUN_RETRY.has(progress.status) && (
-                      <button className="btn ghost small" onClick={startAgain} title="Starts a new, paid sourcing run for this board">
+                      <button className="btn ghost small" onClick={startAgain} title={`Starts a new sourcing run for this board for ${RUN_COST} credit`}>
                         Start again
                       </button>
                     )}
@@ -682,7 +697,7 @@ export default function OrderFlow() {
                 </p>
               ) : phase === "loaded" ? (
                 <button className="btn big" onClick={() => source({ name, placements, lines, bomFile })}>
-                  Start sourcing · {lines.length} lines
+                  Start sourcing · {lines.length} lines · {RUN_COST} credit
                 </button>
               ) : (
                 <div className="order-actions">

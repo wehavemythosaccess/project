@@ -15,9 +15,13 @@
 //   POST /web/profile               {userId, destination}
 //   GET  /web/export?user=          everything stored for a customer
 //   POST /web/account/delete        {userId}: delete the customer's runs and keys, detach their orders
+//   GET  /web/credits?user=         {balance, purchased, spent} run credits of a customer
+//   POST /web/credits               {userId, credits, eventId, reason}: add (or with a negative number
+//                                   take) credits once per eventId; {booked: false} for a repeat
 import { json, queryParam, fromWeb, forbidden, body, ms, isoOf, ecbRates } from './http_util';
 import { parseEcbRates, type Mode } from './pricing';
 import { grant, revokeAll } from './access';
+import { bookCredits, creditsOf } from './credits';
 import { createOrder, newOrderId, orderError, orderJson, recordCheckout, setLines, setStatus } from './orders';
 
 type Any = any;
@@ -187,6 +191,7 @@ export function makeWebHandlers(deps: WebDeps) {
           id: k.keyId, name: k.name, prefix: k.prefix, created_at: isoOf(k.createdAt), last_used_at: isoOf(k.lastUsedAt), revoked_at: isoOf(k.revokedAt),
         })),
         profile: tx.db.userProfile.userId.find(user) ? { destination: tx.db.userProfile.userId.find(user).destination } : null,
+        credits: creditsOf(tx, user),
       };
     }));
   });
@@ -214,5 +219,23 @@ export function makeWebHandlers(deps: WebDeps) {
     }));
   });
 
-  return { runs, run, orders, order, createOrder: createOrderRoute, checkout, status, ops, settings, rescue, profile, exportData, deleteAccount };
+  const credits = guard((ctx, req) => {
+    const user = queryParam(req, 'user');
+    if (!user || user === ALL) return bad('user parameter missing');
+    return json(ctx.withTx((tx: Any) => creditsOf(tx, user)));
+  });
+
+  const grantCredits = guard((ctx, req) => {
+    const b = body(req);
+    const n = Number(b?.credits);
+    if (!b || typeof b.userId !== 'string' || !b.userId || b.userId === ALL) return bad('userId is required');
+    if (!Number.isInteger(n) || n === 0) return bad('credits must be a whole number other than 0');
+    if (typeof b.eventId !== 'string' || !b.eventId || b.eventId.length > 200) return bad('eventId is required');
+    return json(ctx.withTx((tx: Any) => {
+      const booked = bookCredits(tx, b.userId, b.eventId, n, typeof b.reason === 'string' ? b.reason : 'grant');
+      return { booked, ...creditsOf(tx, b.userId) };
+    }));
+  });
+
+  return { credits, grantCredits, runs, run, orders, order, createOrder: createOrderRoute, checkout, status, ops, settings, rescue, profile, exportData, deleteAccount };
 }

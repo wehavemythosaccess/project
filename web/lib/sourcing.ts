@@ -1,3 +1,4 @@
+import { NO_CREDITS } from "./credits";
 import { fetchRates, RunNotFoundError, sourcerConfigured, watchRun } from "./sourcer/client";
 import { bomCsv, docLineFor, pickLiveLines, runProgressOf, type Rates } from "./sourcer/doc";
 import { isFinal, plansFor } from "./sourcer/pricing";
@@ -21,7 +22,8 @@ const TIMEOUT_MS = (Number(process.env.NEXT_PUBLIC_SOURCER_TIMEOUT_S) || 3600) *
  *
  * A new run is delivered to `options.destination`. `options.runId` names the run; with
  * `options.resume` the stream re-attaches to that existing run instead of starting a new (paid)
- * one, and reports `missing` when the backend has no such run.
+ * one, and reports `missing` when the backend has no such run. A new run costs one credit; without
+ * one the backend refuses it and the stream reports `no_credits`.
  */
 export async function* sourceBom(
   lines: BomLine[],
@@ -70,6 +72,11 @@ export async function* sourceBom(
     if (signal?.aborted) return;
     if (error instanceof RunNotFoundError) {
       report(runProgressOf(null, live, { runId: options.runId, startedAt, status: "missing" }));
+      return;
+    }
+    // The backend refused to queue the run: the customer has no credit left (nothing was charged).
+    if (error instanceof Error && error.message.includes(NO_CREDITS)) {
+      report(runProgressOf(null, live, { runId: options.runId, startedAt, status: "no_credits" }));
       return;
     }
     console.warn("Sourcing backend unavailable:", error);
