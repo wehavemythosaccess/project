@@ -218,19 +218,11 @@ function Credits({ name, signedIn, loaded }: { name: string; signedIn: boolean; 
   );
 }
 
-/** A small board drawing for the welcome step: traces that draw themselves in. */
+/** The sample board for the welcome step, turning slowly in 3D. */
 function Board() {
   return (
-    <svg className="ob-board" viewBox="0 0 160 110" aria-hidden>
-      <rect x="6" y="6" width="148" height="98" rx="10" className="pcb" />
-      <path className="trace" d="M30 30h34v22h26M30 80h22V60h48v20h26M118 30v18h-28" />
-      <rect x="62" y="40" width="32" height="24" rx="3" className="chip" />
-      <rect x="20" y="24" width="12" height="12" rx="2" className="pad" />
-      <rect x="20" y="74" width="12" height="12" rx="2" className="pad" />
-      <rect x="112" y="22" width="12" height="12" rx="2" className="pad" />
-      <rect x="124" y="74" width="12" height="12" rx="2" className="pad" />
-      <circle cx="140" cy="20" r="3" className="hole" />
-      <circle cx="20" cy="96" r="3" className="hole" />
-    </svg>
+    <div className="ob-board" aria-hidden>
+      <div className="ob-board-pcb" />
+    </div>
   );
 }
