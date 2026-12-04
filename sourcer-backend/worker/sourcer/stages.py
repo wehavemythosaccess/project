@@ -92,6 +92,12 @@ def template_exists(stage: str) -> bool:
     return (SQL_DIR / STAGES[stage].template).is_file()
 
 
+def destination_code(value: object) -> str:
+    """The run's delivery country as a safe {{param:destination}}: two letters A-Z, else DE (the module's default)."""
+    code = str(value or "").strip().upper()
+    return code if re.fullmatch(r"[A-Z]{2}", code) else "DE"
+
+
 def _sql_param(value: object) -> str:
     if value is None:
         raise ValueError("parameter value is None")
