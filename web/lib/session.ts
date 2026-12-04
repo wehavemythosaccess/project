@@ -150,5 +150,7 @@ export function sessionStateLabel(s: Pick<OrderSession, "status">): string {
       return "Backend unreachable";
     case "missing":
       return "Run not found";
+    case "no_credits":
+      return "No credits left";
   }
 }

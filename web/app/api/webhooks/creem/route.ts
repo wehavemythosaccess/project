@@ -1,10 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { saveCreemCustomer } from "@/lib/account";
 import { expectedPaidCents } from "@/lib/checkout";
+import { CREDIT, MAX_CREDITS } from "@/lib/credits";
 import { db, dbConfigured, ensureSchema } from "@/lib/db";
 import { getCart, placeOrder } from "@/lib/mouser";
 import { isMouserOrderCode } from "@/lib/sourcer/pricing";
-import { getOrder, setOrderStatus, type OrderJson } from "@/lib/sourcer/server";
+import { addCredits, getOrder, setOrderStatus, type OrderJson } from "@/lib/sourcer/server";
 
 // POST /api/webhooks/creem
 // Register this URL in Creem (Developers > Webhooks) for `checkout.completed`, `refund.created` and
@@ -25,6 +26,9 @@ import { getOrder, setOrderStatus, type OrderJson } from "@/lib/sourcer/server";
 //      while lines outside the cart are still to be bought by the team); a preview leaves it `paid`
 //      with the reason, for the team to order by hand.
 // checkout.completed of the plan (metadata.plan) and subscription.*: the account's plan status.
+// checkout.completed of run credits (metadata.kind = "credits"): once the payment covers
+//   metadata.credits x CREDIT.priceCents, the credits are added to metadata.userId in the sourcing
+//   backend, booked once per checkout id (a retried delivery adds nothing).
 //
 // Creem retries deliveries until it gets a 2xx. The order status is the deduplication: an order
 // that is already past `paid` is not bought again.
@@ -158,6 +162,29 @@ async function handleOrder(event: CreemEvent, order: OrderJson) {
   return { ordered: true, mouserOrder: mouserId };
 }
 
+async function handleCredits(event: CreemEvent) {
+  const checkout = event.object ?? {};
+  const metadata = checkout.metadata ?? {};
+  const userId = typeof metadata.userId === "string" ? metadata.userId : "";
+  const credits = Number(metadata.credits);
+  const paidCents = Math.round(Number(checkout.order?.amount));
+  if (checkout.order?.status !== "paid") return { ignored: `payment ${checkout.order?.status}` };
+  if (!userId || !checkout.id || !Number.isInteger(credits) || credits < 1 || credits > MAX_CREDITS) {
+    log("credits_invalid", { checkout: checkout.id, userId, credits });
+    return { ignored: "credits checkout without user or count" };
+  }
+  const expected = credits * CREDIT.priceCents;
+  if (!Number.isFinite(paidCents) || paidCents < expected * (1 - PAID_TOLERANCE)) {
+    log("credits_amount_mismatch", { checkout: checkout.id, userId, paidCents, expected });
+    return { credited: false, reason: "amount mismatch" };
+  }
+  // A backend error throws: Creem retries, and the checkout id keeps the retry from adding twice.
+  const booked = await addCredits(userId, credits, `creem:${checkout.id}`, "purchase");
+  await saveCreemCustomer(userId, idOf(checkout.customer)).catch((e) => console.warn("Creem customer not stored", e));
+  log("credits_added", { checkout: checkout.id, userId, credits, new: booked.booked, balance: booked.balance });
+  return { credited: booked.booked, balance: booked.balance };
+}
+
 export async function POST(request: Request) {
   const secret = process.env.CREEM_WEBHOOK_SECRET;
   if (!secret) return Response.json({ error: "CREEM_WEBHOOK_SECRET is not set." }, { status: 503 });
@@ -183,6 +210,9 @@ export async function POST(request: Request) {
   if (event.eventType === "checkout.completed" && metadata.plan === "monitor") {
     await savePlan(String(metadata.userId ?? ""), "active", idOf(object.customer), idOf(object.subscription));
     return Response.json({ plan: "active" });
+  }
+  if (event.eventType === "checkout.completed" && metadata.kind === "credits") {
+    return Response.json(await handleCredits(event));
   }
   if (event.eventType === "refund.created") {
     const orderId = typeof metadata.orderId === "string" ? metadata.orderId : "";

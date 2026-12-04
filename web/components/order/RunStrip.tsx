@@ -11,7 +11,7 @@ export type Timing = { running?: number; ended?: number };
 export const FINAL_PHASES = new Set<LineProgress["phase"]>(["verdict", "alternatives", "done", "no_data", "failed"]);
 export const RUN_ACTIVE = new Set<RunProgress["status"]>(["connecting", "queued", "running"]);
 /** Run states after which the same board can be sourced again. */
-export const RUN_RETRY = new Set<RunProgress["status"]>(["cancelled", "failed", "unreachable", "missing"]);
+export const RUN_RETRY = new Set<RunProgress["status"]>(["cancelled", "failed", "unreachable", "missing", "no_credits"]);
 
 /** The current time, ticking every second while `active`. */
 export function useClock(active: boolean) {
@@ -57,6 +57,8 @@ export function runLabel(p: RunProgress, timing: Timing, now: number): string {
       return "Sourcing backend unreachable";
     case "missing":
       return "Run not found on the sourcing backend";
+    case "no_credits":
+      return "No credits left: buy credits to start this run";
   }
 }
 
