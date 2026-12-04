@@ -1,0 +1,189 @@
+/* "Connect Sourcery" menu on /dashboard/mcp (connect.tsx). */
+
+.connect {
+  position: relative;
+  flex: none;
+}
+
+.connect *,
+.connect *::before,
+.connect *::after {
+  box-sizing: border-box;
+}
+
+.connect-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px 0 5px;
+  border: 1px solid color-mix(in srgb, #fff 22%, var(--accent));
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.connect-btn:hover,
+.connect-btn[aria-expanded="true"] {
+  background: color-mix(in srgb, #000 12%, var(--accent));
+}
+
+.connect-stack {
+  display: inline-flex;
+}
+
+.connect-stack .connect-logo {
+  width: 30px;
+  height: 30px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.connect-stack .connect-logo + .connect-logo {
+  margin-left: -9px;
+}
+
+.connect-chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s;
+}
+
+.connect-btn[aria-expanded="true"] .connect-chevron {
+  transform: rotate(180deg);
+}
+
+/* Logos: a filled disc per client */
+
+.connect-logo {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #000;
+  color: #fff;
+}
+
+.connect-logo svg {
+  width: 58%;
+  height: 58%;
+}
+
+.connect-logo.claude {
+  background: #d97757;
+}
+
+.connect-logo.claude svg {
+  width: 62%;
+  height: 62%;
+}
+
+.connect-logo.t3 svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Menu */
+
+.connect-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: 248px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow:
+    0 12px 32px rgb(20 22 27 / 0.14),
+    0 2px 6px rgb(20 22 27 / 0.06);
+  animation: connect-in 0.12s ease-out;
+}
+
+@keyframes connect-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.connect-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.connect-item:hover,
+.connect-item:focus-visible {
+  background: var(--bg);
+}
+
+.connect-label {
+  flex: 1;
+}
+
+.connect-arrow {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.connect-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--line);
+}
+
+.connect-agents {
+  gap: 10px;
+  padding-left: 12px;
+}
+
+.connect-copy {
+  width: 20px;
+  height: 20px;
+  color: var(--ink);
+}
+
+.connect-hint {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 29;
+  width: 260px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #fff;
+}
+
+@media (max-width: 640px) {
+  .page-head:has(.connect) {
+    flex-wrap: wrap;
+  }
+
+  .connect-menu,
+  .connect-hint {
+    right: auto;
+    left: 0;
+  }
+}
