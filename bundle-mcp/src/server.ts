@@ -7,6 +7,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { Endpoint, GraphQLOperation, Manifest } from "./manifest.ts";
+import { browserFetch, type Reply } from "./browser.ts";
 
 export interface ServeOptions {
   /** Where relative endpoint paths go. Defaults to the scanned site's origin. */
@@ -17,11 +18,13 @@ export interface ServeOptions {
   /** Only expose endpoints whose `METHOD url` matches. */
   include?: RegExp;
   maxResponseChars?: number;
+  /** Chrome DevTools endpoint: send every request as fetch() from a tab on the site. */
+  browser?: string;
 }
 
 interface Handler {
   tool: Tool;
-  run: (args: Record<string, any>) => Promise<Response>;
+  run: (args: Record<string, any>) => Promise<Reply>;
 }
 
 const MAX_NAME = 64;
@@ -30,6 +33,8 @@ export function buildTools(manifest: Manifest, opts: ServeOptions = {}): Map<str
   const base = opts.base ?? manifest.origin;
   const tools = new Map<string, Handler>();
   const headers = { accept: "application/json, text/plain, */*", ...opts.headers };
+  const browser = opts.browser ? { cdp: opts.browser, origin: manifest.origin } : undefined;
+  const send = (b: string, method: string, path: string, query: any, body: any, h: Record<string, string>) => request(b, method, path, query, body, h, browser);
 
   const add = (name: string, h: Omit<Handler, "tool"> & { tool: Omit<Tool, "name"> }) => {
     let n = name.slice(0, MAX_NAME);
@@ -116,12 +121,11 @@ export async function serve(manifest: Manifest, opts: ServeOptions = {}) {
     if (!h) return { isError: true, content: [{ type: "text", text: `unknown tool ${req.params.name}` }] };
     try {
       const res = await h.run(req.params.arguments ?? {});
-      let body = await res.text();
+      let body = res.text;
       if (body.length > max) body = body.slice(0, max) + `\n… truncated ${body.length - max} chars`;
-      const type = res.headers.get("content-type") ?? "";
       return {
         isError: res.status >= 400,
-        content: [{ type: "text", text: `HTTP ${res.status} ${res.statusText}\ncontent-type: ${type}\nurl: ${res.url}\n\n${body}` }],
+        content: [{ type: "text", text: `HTTP ${res.status} ${res.statusText}\ncontent-type: ${res.type}\nurl: ${res.url}\n\n${body}` }],
       };
     } catch (err) {
       return { isError: true, content: [{ type: "text", text: `request failed: ${(err as Error).message} ${(err as any).cause?.code ?? ""}`.trim() }] };
@@ -129,10 +133,18 @@ export async function serve(manifest: Manifest, opts: ServeOptions = {}) {
   });
 
   await server.connect(new StdioServerTransport());
-  process.stderr.write(`bundle-mcp: serving ${tools.size} tools for ${manifest.site} -> ${opts.base ?? manifest.origin}\n`);
+  process.stderr.write(`bundle-mcp: serving ${tools.size} tools for ${manifest.site} -> ${opts.base ?? manifest.origin}${opts.browser ? ` via Chrome at ${opts.browser}` : ""}\n`);
 }
 
-async function send(base: string, method: string, path: string, query: any, body: any, headers: Record<string, string>) {
+async function request(
+  base: string,
+  method: string,
+  path: string,
+  query: any,
+  body: any,
+  headers: Record<string, string>,
+  browser?: { cdp: string; origin: string },
+): Promise<Reply> {
   const url = new URL(/^https?:\/\//i.test(path) ? path : joinUrl(base, path.startsWith("/") ? path : "/" + path));
   if (query && typeof query === "object") {
     for (const [k, v] of Object.entries(query)) {
@@ -149,12 +161,22 @@ async function send(base: string, method: string, path: string, query: any, body
       if (!Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) (init.headers as any)["content-type"] = "application/json";
     }
   }
+  if (browser) {
+    return browserFetch(browser.cdp, browser.origin, { method, url: url.href, headers: init.headers as Record<string, string>, body: init.body as string | undefined });
+  }
+  const reply = async (res: Response): Promise<Reply> => ({
+    status: res.status,
+    statusText: res.statusText,
+    url: res.url || url.href,
+    type: res.headers.get("content-type") ?? "",
+    text: await res.text(),
+  });
   try {
-    return await fetch(url, init);
+    return reply(await fetch(url, init));
   } catch (err) {
     // One retry for reads on connection errors; never replay a write.
     if (method !== "GET" && method !== "HEAD") throw err;
-    return fetch(url, { ...init, signal: AbortSignal.timeout(60_000) });
+    return reply(await fetch(url, { ...init, signal: AbortSignal.timeout(60_000) }));
   }
 }
 

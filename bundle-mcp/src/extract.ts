@@ -8,6 +8,7 @@
 import { parse, type Node } from "acorn";
 import type { Endpoint, GraphQLOperation, Manifest } from "./manifest.ts";
 import type { Asset } from "./crawl.ts";
+import type { Observed } from "./har.ts";
 
 type N = any; // acorn's ESTree nodes; typed loosely on purpose
 
@@ -30,7 +31,7 @@ interface Hit {
   bodyKeys?: string[];
 }
 
-export function analyze(assets: Asset[], site: string, origin: string): Manifest {
+export function analyze(assets: Asset[], site: string, origin: string, observed: Observed[] = []): Manifest {
   const endpoints = new Map<string, Endpoint>();
   const graphql = new Map<string, GraphQLOperation>();
   const baseUrls = new Set<string>();
@@ -47,6 +48,12 @@ export function analyze(assets: Asset[], site: string, origin: string): Manifest
       }
     }
     for (const hit of hits) addEndpoint(endpoints, hit, asset.url, origin.startsWith("https://"));
+  }
+
+  // Calls the browser really made (HAR input): method, query and body are facts.
+  for (const o of observed) {
+    const hit = observedHit(o, origin);
+    if (hit) addEndpoint(endpoints, hit, "observed", origin.startsWith("https://"));
   }
 
   // Loose hits that also exist with a known method are folded into that entry.
@@ -336,6 +343,14 @@ export function shape(pieces: Piece[], strict: boolean): { url: string; pathPara
     if (typeof ps[1] === "string" && ps[1].startsWith("/")) ps = ps.slice(1);
     else return null;
   }
+  // "/api/pricing" + qs, or "/page/" + id + qs: a trailing hole glued to the
+  // previous piece (no "/" before it) is a query string or suffix, not a path part.
+  while (ps.length > 1 && typeof ps[ps.length - 1] !== "string") {
+    const prev = ps[ps.length - 2];
+    if (typeof prev === "string" && prev.endsWith("/")) break;
+    if (typeof prev === "string" && /[?&=]$/.test(prev)) break;
+    ps = ps.slice(0, -1);
+  }
 
   const names = new Map<string, number>();
   const params: string[] = [];
@@ -361,7 +376,7 @@ export function shape(pieces: Piece[], strict: boolean): { url: string; pathPara
     if (!strict || !/^[\w-]+(\/|$|\?)/.test(text) || text.includes(" ")) return null;
     text = "/" + text;
   }
-  if (text.length > 300 || /[\s<>"'\\]/.test(text) || text.includes("{}")) return null;
+  if (text.length > 300 || /[\s<>"'\\]/.test(text) || text.includes("{}") || text.includes("{{")) return null;
 
   const [pathPart, qs = ""] = splitOnce(text, "?");
   let path = pathPart.replace(/#.*$/, "");
@@ -384,6 +399,7 @@ export function shape(pieces: Piece[], strict: boolean): { url: string; pathPara
     host = m[1];
     pathname = m[2] || "/";
     if (NOISE_HOSTS.test(host) || host.includes("*")) return null;
+    if (!host.includes(".") && !/^localhost(:\d+)?$/.test(host)) return null; // fetch("https://a") feature probes
   }
   if (STATIC_EXT.test(pathname.replace(/\{[^}]+\}$/, ""))) return null;
   if (/\/:[a-z]/i.test(pathname) && !strict) return null; // client router pattern "/users/:id"
@@ -394,6 +410,44 @@ export function shape(pieces: Piece[], strict: boolean): { url: string; pathPara
   }
   if (pathname === "/" && !absolute) return null;
   return { url: path, pathParams, query };
+}
+
+/** Cloudflare challenge, Akamai Bot Manager sensor and similar traffic, not site APIs. */
+function isBotWallPath(path: string): boolean {
+  if (/^\/(cdn-cgi|akam|_Incapsula_Resource|_sec)\//i.test(path)) return true;
+  // Akamai sensor URLs: several random mixed-case segments, e.g. /dlNdqNbAYlz6/SGtB3OYz_d/Ll/uwEwphSrVfmLbf/…
+  const random = path.split("/").filter((seg) => /[a-z]/.test(seg) && /[A-Z]/.test(seg) && /[A-Z][a-z]*[A-Z]|\d/.test(seg) && !/^[A-Z]?[a-z]+([A-Z][a-z]+)+$/.test(seg));
+  return random.length >= 3;
+}
+
+const ID_SEGMENT = /^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,}|(?=[^/]*\d)(?=[^/]*[a-z])[\w-]{20,})$/i;
+
+/** A recorded request -> a hit: ids in the path become {id}, query values are dropped. */
+function observedHit(o: Observed, origin: string): Hit | null {
+  let u: URL;
+  try {
+    u = new URL(o.url);
+  } catch {
+    return null;
+  }
+  if (isBotWallPath(u.pathname)) return null;
+  // Same origin stays relative so it merges with what the bundle analysis found and follows --base.
+  const pieces: Piece[] = u.origin === origin ? [] : [u.origin];
+  for (const seg of u.pathname.split("/").slice(1)) {
+    pieces.push("/");
+    if (ID_SEGMENT.test(decodeURIComponent(seg))) pieces.push({ param: "id" });
+    else pieces.push(seg);
+  }
+  let bodyKeys: string[] = [];
+  if (o.body) {
+    try {
+      const json = JSON.parse(o.body);
+      if (json && typeof json === "object" && !Array.isArray(json)) bodyKeys = Object.keys(json);
+    } catch {
+      if (/x-www-form-urlencoded/.test(o.contentType ?? "")) bodyKeys = [...new URLSearchParams(o.body).keys()];
+    }
+  }
+  return { method: o.method, pieces, via: "observed", strict: true, query: [...new Set(u.searchParams.keys())], bodyKeys };
 }
 
 function addGql(map: Map<string, GraphQLOperation>, op: Omit<GraphQLOperation, "sources">, source: string) {
