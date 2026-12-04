@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Card, PageHead } from "@/components/workspace/ui";
 import { SOURCER_DB, SOURCER_ROUTES } from "@/lib/config";
+import { ConnectMenu } from "./connect";
 
 // MCP setup: a prompt to paste into an AI agent, which then connects itself to the Sourcery MCP
 // server (in the SpacetimeDB sourcing backend) and signs in through the dashboard (OAuth, Clerk).
@@ -179,7 +180,9 @@ export default function McpSetup() {
 
   return (
     <>
-      <PageHead title="MCP setup" note="Copy one prompt into your AI agent and it connects itself to Sourcery" />
+      <PageHead title="MCP setup" note="Copy one prompt into your AI agent and it connects itself to Sourcery">
+        <ConnectMenu url={url} agentPrompt={prompt("other", url, origin)} />
+      </PageHead>
 
       {!MCP_URL && (
         <Card title="Not connected on this deployment">
