@@ -1,0 +1,352 @@
+/* The schematic page (/dashboard/schematic) inside the order page's frame (../order/order.css):
+   the drawing on the left, the settings, run and BOM lines on the right, one screen high. */
+
+.app .order-demo.sch-page .demo {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.app .order-demo.sch-page .demo-main {
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app .order-demo.sch-page .demo-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app .order-demo.sch-page .demo-side > * {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
+.app .order-demo.sch-page .demo .table-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+.app .order-demo.sch-page .demo .notice:not(.error) {
+  margin: 8px 0 0;
+}
+
+/* The drop card on the empty drawing, as on the board page */
+.sch-drop {
+  padding: 56px 16px 72px;
+}
+
+.sch-drop::before {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  pointer-events: none;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.viewer:hover .sch-drop::before {
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.sch-drop.dragging::before {
+  border-color: #0162ff;
+  background: rgba(1, 98, 255, 0.14);
+}
+
+.sch-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 560px;
+}
+
+.sch-drop.dragging .sch-card {
+  pointer-events: none;
+}
+
+.sch-icon {
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+  border-radius: 50%;
+  background: rgba(1, 98, 255, 0.2);
+  fill: none;
+  stroke: #8fb6ff;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.2s;
+}
+
+.sch-drop.dragging .sch-icon {
+  transform: translateY(-4px);
+}
+
+.pro .demo .sch-drop .display-s {
+  font-size: clamp(22px, 2.2vw, 32px);
+}
+
+.sch-types {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
+}
+
+.sch-types code {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 12px;
+}
+
+.sch-cta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.app .order-demo .demo .sch-cta .btn.ghost {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+  background: transparent;
+}
+
+.sch-fine {
+  max-width: 420px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+@media (max-height: 820px) {
+  .sch-icon {
+    display: none;
+  }
+
+  .sch-card {
+    gap: 10px;
+  }
+}
+
+/* The drawing: a light panel with the sheet navigation over the schematic */
+.sch-drawing {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  font-size: 13px;
+}
+
+.sch-drawing-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sch-name .dim {
+  color: var(--muted, #5d6470);
+}
+
+.sch-canvas {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The chat slot: over the drawing, at its right edge */
+.sch-slot {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  width: min(380px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+}
+
+.sch-openpart {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid #f6d3b3;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(20, 22, 27, 0.12);
+}
+
+.sch-openpart p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.sch-openpart-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sch-close {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--muted, #5d6470);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* Run settings and the start button over the list */
+.sch-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.sch-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.sch-field:focus-within {
+  border-color: var(--blue, #0162ff);
+}
+
+.sch-field select,
+.sch-field input {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 500;
+}
+
+.sch-field select {
+  max-width: 13rem;
+  cursor: pointer;
+}
+
+.sch-field input {
+  width: 3.5rem;
+}
+
+.app .order-demo .demo .sch-settings .btn.big {
+  margin-left: auto;
+}
+
+.app .order-demo .demo .sch-components {
+  margin-left: auto;
+  color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+.sch-openline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sch-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sch-list-head p {
+  margin: 0;
+}
+
+/* BOM lines: the check or question mark of the drawing, open lines with an orange bar */
+.pro .demo .sch-mark {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.app .order-demo.sch-page .demo tr.sch-open td {
+  background: #fffaf4;
+}
+
+.app .order-demo.sch-page .demo tr.sch-open td:first-child {
+  box-shadow: inset 3px 0 #e8710a;
+}
+
+.app .order-demo.sch-page .demo tr.on td {
+  background: #eef3ff;
+}
+
+/* Recent uploads with a delete button */
+.pro .demo .recent-boards li.sch-recent {
+  display: flex;
+  gap: 6px;
+}
+
+.pro .demo .recent-boards li.sch-recent button:first-child {
+  flex: 1;
+}
+
+.pro .demo .recent-boards button.sch-delete {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  color: var(--muted, #5d6470);
+  font-size: 18px;
+}
+
+.pro .demo .recent-boards button.sch-delete:hover {
+  border-color: #c0362c;
+  color: #c0362c;
+}
+
+@media (max-width: 900px) {
+  .app .order-demo.sch-page .demo {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .app .order-demo.sch-page .demo .viewer,
+  .sch-drawing {
+    flex: none;
+    height: 520px;
+  }
+
+  .app .order-demo.sch-page .demo .table-wrap {
+    max-height: 70vh;
+  }
+}
