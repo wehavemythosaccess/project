@@ -8,7 +8,7 @@
 // Body: multipart form with `board` (a .kicad_pcb or a zip with one) and `job` (FitJob as JSON).
 // Signed-in customers only, at most CHECKS_PER_HOUR each: every check costs sandbox and model time.
 //
-// Env: BOAT_API_KEY, VERDA_INFERENCE_API_KEY; optional BOAT_SNAPSHOT (default "sourcery-kicad"),
+// Env: BOAT_API_KEY, VERDA_INFERENCE_API_KEY (or VERDA_INFERENCE_KEY); optional BOAT_SNAPSHOT (default "sourcery-kicad"),
 // VERDA_INFERENCE_MODEL, VERDA_INFERENCE_BASE_URL. Without the two keys the route answers 503.
 
 import { getCustomer, unauthorized } from "@/lib/account";
@@ -70,7 +70,8 @@ export async function POST(request: Request) {
   const customer = await getCustomer();
   if (!customer) return unauthorized();
   if (Number(request.headers.get("content-length")) > MAX_BYTES) return fail("Send a board of up to 4.4 MB.", 413);
-  const verdaKey = (process.env.VERDA_INFERENCE_API_KEY || "").trim();
+  // VERDA_INFERENCE_KEY is the name the 3D export already uses for a Verda inference key.
+  const verdaKey = (process.env.VERDA_INFERENCE_API_KEY || process.env.VERDA_INFERENCE_KEY || "").trim();
   if (!boatConfigured || !verdaKey) return fail("The fit check is not configured.", 503);
 
   const form = await request.formData().catch(() => null);
