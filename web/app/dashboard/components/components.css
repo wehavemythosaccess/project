@@ -49,3 +49,21 @@
   display: block;
   max-width: 260px;
 }
+
+/* A use: its upload or run, then "chat pick" when the part was chosen in the part chat. */
+.app .cmp-table .cmp-use {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 220px;
+}
+
+.app .cmp-table .cmp-use a.cmp-run {
+  min-width: 0;
+}
+
+.app .cmp-table .cmp-pick {
+  flex: none;
+  color: var(--muted);
+  font-size: 11.5px;
+}

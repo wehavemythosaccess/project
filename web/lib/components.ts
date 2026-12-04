@@ -5,11 +5,14 @@ import { componentKey, listRisks } from "./riskStore";
 import { lineProgress, type RunDoc, type RunLine } from "./sourcer/doc";
 import { parseEcbRates, partTerm, plansFor, type Rates } from "./sourcer/pricing";
 import { getRun, listRuns, type RunSummary } from "./sourcer/server";
+import type { UploadKind } from "./uploads";
 
 // Every component a customer has sourced, across all their runs (GET /api/components): one row per
 // orderable MPN (else part term), with the data of the newest run that has it. A line the backend
 // answered from its line cache (sourcer-backend/CONTRACT.md, "Line cache") is marked as such, with
-// the time its offers were actually read.
+// the time its offers were actually read. Each use names the upload (table `uploads`) the run
+// belongs to. A part chat's search run (one `spec:` line, CONTRACT.md "Spec lines") is not a BOM:
+// of its candidates only the one a schematic upload picked (`state.picks`) is listed.
 
 /** Runs read per request, newest first, and how many at once. */
 const MAX_RUNS = 40;
@@ -23,6 +26,10 @@ export interface ComponentUse {
   at: string;
   needQty: number;
   cached: boolean;
+  /** The board or schematic upload the run belongs to: its whole-BOM run, or the search run of a pick. */
+  upload?: { id: string; kind: UploadKind; name: string };
+  /** The part was chosen in the part chat from this search run's candidates. */
+  pick?: true;
 }
 
 export interface ComponentRow {
@@ -95,8 +102,68 @@ function refsOn(lines: StoredLine[], part: string): string[] {
   return (line?.refs ?? []).filter((r): r is string => typeof r === "string");
 }
 
+type UploadRef = NonNullable<ComponentUse["upload"]>;
+
+/** Which upload each run belongs to, and the candidates picked from part chat search runs. */
+export interface RunUploads {
+  /** Run id -> the upload whose whole-BOM run it is. */
+  byRun: Map<string, UploadRef>;
+  /** Search run id -> normalized MPN -> the upload that picked it. */
+  picks: Map<string, Map<string, UploadRef>>;
+}
+
+/** MPNs compare without case, spaces and dashes (as lib/kicad/search.ts groups candidates). */
+const normMpn = (mpn: string) => mpn.toUpperCase().replace(/[\s-]/g, "");
+
+/** A part chat search line: generic, with a description "spec:{queries, words}" (CONTRACT.md, "Spec lines"). */
+export const isSearchLine = (line: RunLine) => {
+  const description = (line as RunLine & { description?: string | null }).description;
+  return typeof description === "string" && description.trimStart().startsWith("spec:");
+};
+
+/**
+ * Turns `uploads` rows (one per upload and pick, see uploadRefs) into the run maps. Rows come
+ * newest upload first, so the newest upload wins when two name the same run.
+ */
+export function runUploads(rows: Record<string, unknown>[]): RunUploads {
+  const byRun = new Map<string, UploadRef>();
+  const picks = new Map<string, Map<string, UploadRef>>();
+  for (const r of rows) {
+    if (r.kind !== "board" && r.kind !== "schematic") continue;
+    const ref: UploadRef = { id: String(r.id), kind: r.kind, name: String(r.name ?? "") };
+    if (typeof r.run_id === "string" && r.run_id && !byRun.has(r.run_id)) byRun.set(r.run_id, ref);
+    if (typeof r.pick_run === "string" && r.pick_run && typeof r.pick_mpn === "string" && r.pick_mpn.trim()) {
+      const of = picks.get(r.pick_run) ?? new Map<string, UploadRef>();
+      const k = normMpn(r.pick_mpn);
+      if (!of.has(k)) of.set(k, ref);
+      picks.set(r.pick_run, of);
+    }
+  }
+  return { byRun, picks };
+}
+
+/**
+ * The customer's uploads that name a run, in one query: one row per upload and pick
+ * (`state.picks["<sheet>|<uuid>"] = { mpn, runId, ... }`), plus one row with no pick for an
+ * upload with a run but no picks. Only the picks are read from the state, never the rest.
+ */
+async function uploadRefs(userId: string): Promise<RunUploads> {
+  if (!dbConfigured()) return runUploads([]);
+  await ensureSchema();
+  const rows = await db()`
+    select u.id::text as id, u.kind, u.name, u.run_id, p.value->>'runId' as pick_run, p.value->>'mpn' as pick_mpn
+    from uploads u
+    left join lateral (
+      select value from jsonb_each(case when jsonb_typeof(u.state->'picks') = 'object' then u.state->'picks' else '{}'::jsonb end)
+      where jsonb_typeof(value) = 'object' and value->>'runId' is not null and value->>'mpn' is not null
+    ) p on true
+    where u.user_id = ${userId} and (u.run_id is not null or p.value is not null)
+    order by u.updated_at desc, u.created_at desc`;
+  return runUploads(rows);
+}
+
 async function readRuns(runs: RunSummary[]) {
-  const out: { run: RunSummary; doc: RunDoc; cached: CachedLineJson[] }[] = [];
+  const out: ReadRun[] = [];
   for (let i = 0; i < runs.length; i += PARALLEL) {
     const batch = await Promise.all(
       runs.slice(i, i + PARALLEL).map((r) =>
@@ -110,33 +177,53 @@ async function readRuns(runs: RunSummary[]) {
   return out;
 }
 
-export async function listComponents(userId: string): Promise<{ components: ComponentRow[]; runs: number; skipped: number }> {
-  const all = await listRuns(userId, 100);
-  const done = all.filter((r) => r.status === "complete" || r.status === "partial");
-  const picked = done.slice(0, MAX_RUNS);
-  const [docs, eurPer, risks, boards] = await Promise.all([
-    readRuns(picked),
-    rates(),
-    listRisks(userId).catch(() => new Map()),
-    kicadBoards(userId).catch(() => new Map<string, StoredLine[]>()),
-  ]);
-  docs.sort((a, b) => Date.parse(runAt(b.run)) - Date.parse(runAt(a.run)));
+/** A run as listComponents reads it. */
+export interface ReadRun {
+  run: RunSummary;
+  doc: RunDoc;
+  cached: CachedLineJson[];
+}
 
-  const today = Date.now();
+/**
+ * A search line narrowed to one picked candidate: its offers for that part number, and the line's
+ * identity and verdict only when they are about that part (the backend's prelim and verdict are
+ * the best candidate's, which need not be the one picked).
+ */
+function pickedLine(line: RunLine, offers: RunLine["offers"]): RunLine {
+  const mpn = (offers[0].offered_mpn ?? "").trim();
+  const same = normMpn(line.identity?.orderable_mpn ?? "") === normMpn(mpn);
+  const picked = { ...line, mpn, offers, alternatives: null, description: null } as RunLine & { description: null };
+  picked.identity = same ? line.identity : { orderable_mpn: mpn };
+  picked.verdict = same ? line.verdict : null;
+  return picked;
+}
+
+/**
+ * The component rows of the given runs, newest run first. Pure: lib/components.ts reads the runs,
+ * uploads, risks and boards; this only combines them.
+ */
+export function componentRows(
+  docs: ReadRun[],
+  uploads: RunUploads,
+  eurPer: Rates,
+  today = Date.now(),
+): Map<string, ComponentRow> {
   const rows = new Map<string, ComponentRow>();
   for (const { run, doc, cached } of docs) {
     const cachedBy = new Map(cached.map((c) => [c.line_id, c]));
-    for (const line of doc.lines) {
+    const add = (line: RunLine, upload: UploadRef | undefined, pick: boolean) => {
       const key = componentKey(line.identity?.orderable_mpn, line.mpn);
-      if (!key) continue;
+      if (!key) return;
       const fromCache = cachedBy.has(line.line_id) || replayed(line);
       const use: ComponentUse = { runId: run.run_id, bom: run.bom_name, at: runAt(run), needQty: line.need_qty, cached: fromCache };
+      if (upload) use.upload = upload;
+      if (pick) use.pick = true;
       const seen = rows.get(key);
       if (seen) {
         if (!seen.uses.some((u) => u.runId === run.run_id)) seen.uses.push(use);
         // An older run that read the suppliers itself dates a cached newest line, when the backend does not.
         if (seen.cache && !seen.sourcedAt && !fromCache && line.need_qty === seen.needQty) seen.sourcedAt = use.at;
-        continue;
+        return;
       }
       const offers = line.offers ?? [];
       const plans = plansFor(line, today, eurPer);
@@ -158,8 +245,40 @@ export async function listComponents(userId: string): Promise<{ components: Comp
         sourcedAt: fromCache ? c?.cached_at || undefined : use.at,
         cache: fromCache ? { at: c?.cached_at || undefined, sourceRunId: c?.source_run_id } : undefined,
       });
+    };
+    const picks = uploads.picks.get(run.run_id);
+    for (const line of doc.lines) {
+      if (!isSearchLine(line)) {
+        add(line, uploads.byRun.get(run.run_id), false);
+        continue;
+      }
+      // A search line's candidates are listed only once picked, each as its own part.
+      for (const [mpn, upload] of picks ?? []) {
+        const offers = (line.offers ?? []).filter((o) => normMpn(o.offered_mpn ?? "") === mpn);
+        if (offers.length) add(pickedLine(line, offers), upload, true);
+      }
     }
   }
+  return rows;
+}
+
+export async function listComponents(userId: string): Promise<{ components: ComponentRow[]; runs: number; skipped: number }> {
+  const [all, uploads] = await Promise.all([
+    listRuns(userId, 100),
+    uploadRefs(userId).catch(() => runUploads([])),
+  ]);
+  const done = all.filter((r) => r.status === "complete" || r.status === "partial");
+  // The newest runs, and any older search run a pick came from (each is one line).
+  const picked = done.filter((r, i) => i < MAX_RUNS || uploads.picks.has(r.run_id));
+  const [docs, eurPer, risks, boards] = await Promise.all([
+    readRuns(picked),
+    rates(),
+    listRisks(userId).catch(() => new Map()),
+    kicadBoards(userId).catch(() => new Map<string, StoredLine[]>()),
+  ]);
+  docs.sort((a, b) => Date.parse(runAt(b.run)) - Date.parse(runAt(a.run)));
+
+  const rows = componentRows(docs, uploads, eurPer);
   for (const row of rows.values()) {
     const r = risks.get(row.key);
     if (r) row.risk = { verdict: r.result.verdict, score: r.result.score, at: r.at };

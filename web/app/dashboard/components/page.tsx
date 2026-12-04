@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import FindAlternatives from "@/components/FindAlternatives";
 import PartDetail from "@/components/order/PartDetail";
 import { Card, Empty, PageHead, Pending, Tag, ms, useApi } from "@/components/workspace/ui";
-import type { ComponentRow } from "@/lib/components";
+import type { ComponentRow, ComponentUse } from "@/lib/components";
 import { altEligibleIds, altSearching, requestAlternatives } from "@/lib/sourcer/alternatives";
 import { dateTime, eur } from "@/lib/format";
 import "../../landing.css";
@@ -16,7 +16,8 @@ import "./components.css";
 // the part's detail panel (the one of /dashboard/order) and starts a fresh risk analysis there; the
 // last stored analysis shows until the new one is in. The search box doubles as "Look up an MPN": a
 // part that is in no listed run opens the same panel without a run (GET /api/part-risk?val=), also
-// from the deep link /dashboard/components?mpn=<MPN>.
+// from the deep link /dashboard/components?mpn=<MPN>. Each row names the uploads it came from: a
+// schematic (opened at /dashboard/schematic?upload=<id>) or a board run (/dashboard/order?run=<id>).
 
 const ago = (iso?: string) => {
   const t = ms(iso);
@@ -36,9 +37,24 @@ const validMpn = (s: string) => s.length >= 2 && /[a-z0-9]/i.test(s);
 
 const RISK: Record<string, "fix" | "rescued" | "on"> = { high: "fix", medium: "rescued", low: "on" };
 
+/** Where a use links to and what it is called: its upload when it has one, else its run. */
+function useLink(u: ComponentUse): { href: string; label: string } {
+  if (u.upload?.kind === "schematic") return { href: `/dashboard/schematic?upload=${encodeURIComponent(u.upload.id)}`, label: `Schematic · ${u.upload.name}` };
+  const href = `/dashboard/order?run=${encodeURIComponent(u.runId)}`;
+  if (u.upload) return { href, label: `Board · ${u.upload.name}` };
+  return { href, label: u.bom || u.runId };
+}
+
+const SOURCES = ["All", "Board", "Schematic"] as const;
+type Source = (typeof SOURCES)[number];
+/** Schematic: some use is a schematic upload's. Board: some use is a board run (with or without an upload). */
+const fromSource = (c: ComponentRow, source: Source) =>
+  source === "All" || c.uses.some((u) => (u.upload?.kind === "schematic") === (source === "Schematic"));
+
 export default function Components() {
   const [loaded, reload] = useApi<{ components: ComponentRow[]; runs: number; skipped: number }>("/api/components");
   const [query, setQuery] = useState("");
+  const [source, setSource] = useState<Source>("All");
   const [open, setOpen] = useState<ComponentRow | null>(null);
   /** An MPN in no listed component, opened without a run. */
   const [lookup, setLookup] = useState<string | null>(null);
@@ -87,16 +103,21 @@ export default function Components() {
     return () => clearInterval(timer);
   }, [searching, reload]);
 
+  // The Board / Schematic filter shows once some component came from a schematic.
+  const schematics = components.some((c) => c.uses.some((u) => u.upload?.kind === "schematic"));
+  const shown = schematics ? source : "All";
+
   const rows = useMemo(() => {
     if (loaded.state !== "ok") return [];
     const q = query.trim().toLowerCase();
-    if (!q) return loaded.data.components;
-    return loaded.data.components.filter((c) =>
-      [c.mpn, c.part, c.progress.manufacturer, c.progress.function, c.description, ...c.uses.map((u) => u.bom)]
+    const listed = loaded.data.components.filter((c) => fromSource(c, shown));
+    if (!q) return listed;
+    return listed.filter((c) =>
+      [c.mpn, c.part, c.progress.manufacturer, c.progress.function, c.description, ...c.uses.flatMap((u) => [u.bom, u.upload?.name])]
         .filter(Boolean)
         .some((s) => s!.toLowerCase().includes(q)),
     );
-  }, [loaded, query]);
+  }, [loaded, query, shown]);
 
   return (
     <>
@@ -124,6 +145,15 @@ export default function Components() {
             </button>
           )}
         </form>
+        {schematics && (
+          <div className="seg" role="tablist" aria-label="Filter components by upload">
+            {SOURCES.map((s) => (
+              <button key={s} type="button" role="tab" aria-selected={shown === s} onClick={() => setSource(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
         {components.length > 0 && <FindAlternatives className="btn-s" lines={components.map((c) => c.progress)} onFind={findAll} />}
       </PageHead>
       <Card
@@ -144,7 +174,7 @@ export default function Components() {
                     <th>Lifecycle</th>
                     <th className="ws-num">Best price</th>
                     <th className="ws-num">Stock</th>
-                    <th>Boards</th>
+                    <th>Used in</th>
                     <th>Data from</th>
                     <th>Risk</th>
                   </tr>
@@ -182,17 +212,26 @@ export default function Components() {
                         </span>
                       </td>
                       <td>
-                        {c.uses.slice(0, 3).map((u) => (
-                          <Link
-                            key={u.runId}
-                            className="cmp-run"
-                            href={`/dashboard/order?run=${encodeURIComponent(u.runId)}`}
-                            onClick={(e) => e.stopPropagation()}
-                            title={`Open the run of ${dateTime(ms(u.at))}`}
-                          >
-                            {u.bom || u.runId}
-                          </Link>
-                        ))}
+                        {c.uses.slice(0, 3).map((u) => {
+                          const { href, label } = useLink(u);
+                          return (
+                            <span key={u.runId} className="cmp-use">
+                              <Link
+                                className="cmp-run"
+                                href={href}
+                                onClick={(e) => e.stopPropagation()}
+                                title={u.upload?.kind === "schematic" ? `Open the schematic ${u.upload.name}` : `Open the run of ${dateTime(ms(u.at))}`}
+                              >
+                                {label}
+                              </Link>
+                              {u.pick && (
+                                <span className="cmp-pick" title="Chosen in the part chat">
+                                  chat pick
+                                </span>
+                              )}
+                            </span>
+                          );
+                        })}
                         {c.uses.length > 3 && <span className="sub">+{c.uses.length - 3} more</span>}
                       </td>
                       <td>
@@ -216,7 +255,7 @@ export default function Components() {
                   {!rows.length && (
                     <tr>
                       <td colSpan={7} className="muted">
-                        No component matches “{query}”.{" "}
+                        {query ? <>No component matches “{query}”.</> : `No component from a ${shown.toLowerCase()} upload.`}{" "}
                         {validMpn(mpn) && (
                           <button className="btn-s" type="button" onClick={() => openMpn(mpn)}>
                             Analyze {mpn}
