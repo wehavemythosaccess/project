@@ -1,8 +1,5 @@
-// COPY of sourcer-backend/module/src/assemble.ts (and module_bindings/ next to it is a copy of
-// sourcer-backend/module_bindings/). Vercel builds web/ on its own, so the backend files cannot be
-// imported. Do not edit here: change the original, then refresh both copies from the repo root:
-//   cp sourcer-backend/module/src/assemble.ts web/lib/sourcer/assemble.ts  (and re-add this header)
-//   rm -r web/lib/sourcer/module_bindings && cp -r sourcer-backend/module_bindings web/lib/sourcer/
+// COPY of sourcer-backend/module/src/assemble.ts, made by sourcer-backend/scripts/generate-bindings.sh.
+// Do not edit here: change the original and run the script again.
 
 // Pure function that turns the rows of one run into the run document (schema_version 1.0).
 // It is imported by the module (to write run_doc and serve /doc-live) AND by clients

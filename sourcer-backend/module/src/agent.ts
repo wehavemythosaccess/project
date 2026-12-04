@@ -15,6 +15,10 @@
 // them to paid, ordering and ordered with set_order_status. Tables: agent_tables.ts, order_tables.ts.
 import { SyncResponse } from 'spacetimedb/server';
 import { sha256Hex } from './sha256';
+import { CATEGORY, MODES, isGeneric, parseEcbRates, plansFor, isFinal, TERMINAL_RUN, type Mode, type PlanOffer } from './pricing';
+import { json, queryParam, fromWeb, forbidden, ms, isoOf as iso, ecbRates } from './http_util';
+import { destinationOf } from './access';
+import { createOrder, newOrderId, orderError, orderJson, recordCheckout } from './orders';
 
 type Any = any;
 
@@ -22,7 +26,7 @@ export interface AgentDeps {
   queueRun: (
     ctx: Any, runId: string, bomName: string,
     lines: Array<{ lineId: number; mpn: string; qtyPerBoard: number; description?: string; kind?: string }>,
-    buildQty: number, destination: string, source: string, csvRows: number
+    buildQty: number, destination: string, source: string, csvRows: number, ownerId: string
   ) => void;
   /** The run document (sourcer-backend/schema) as it stands, or null for an unknown run. */
   loadDoc: (db: Any, runId: string) => Any;
@@ -38,19 +42,9 @@ const MAX_LINES = 40; // a live line costs about a dozen paid Keenable queries
 const MAX_QUOTES_PER_HOUR = 6;
 const MAX_KEYS_PER_USER = 20;
 const QUOTE_TIMEOUT_MS = 20 * 60_000; // pending lines count as unavailable after this
-const DESTINATION = 'FI'; // the backend's single EU delivery profile
-const MODES = ['cheapest', 'best', 'fastest'] as const;
-type Mode = (typeof MODES)[number];
-const MOUSER_PN = /^\d{2,4}-\S{1,56}$/;
-const DAY = 86_400_000;
-
-// ---------------------------------------------------------------- small helpers
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new SyncResponse(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
-const ms = (ts: Any): number => Number(ts.toMillis());
-const iso = (ts: Any): string | null => (ts ? new Date(ms(ts)).toISOString() : null);
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+// ---------------------------------------------------------------- small helpers
 class ToolError extends Error {}
 
 function str(v: unknown, name: string, max: number, optional = false): string | undefined {
@@ -67,33 +61,7 @@ function int(v: unknown, name: string, min: number, max: number, fallback?: numb
   return v;
 }
 
-function queryParam(req: Any, name: string): string | null {
-  const m = new RegExp(`[?&]${name}=([^&]+)`).exec(req.url || req.uri || '');
-  return m ? decodeURIComponent(m[1]) : null;
-}
-
-/** The shared secret, or null when it is unset or too short to be one. */
-function webSecret(ctx: Any): string | null {
-  const s = ctx.env.SOURCER_MCP_SECRET;
-  return typeof s === 'string' && s.length >= 24 ? s : null;
-}
-function sameString(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-function fromWeb(ctx: Any, req: Any): boolean {
-  const secret = webSecret(ctx);
-  const given = req.headers.get('x-sourcery-secret') ?? '';
-  return secret !== null && sameString(given, secret);
-}
-
 // ---------------------------------------------------------------- BOM lines
-const CATEGORY: Record<string, string> = {
-  C: 'Capacitor', R: 'Resistor', L: 'Inductor', D: 'Diode', U: 'IC', J: 'Connector', P: 'Connector', Q: 'Transistor', Y: 'Crystal', X: 'Crystal',
-};
-const GENERIC = new Set(['Capacitor', 'Resistor', 'Inductor']);
 
 /** One merged BOM line of a quote. `lineId` is the line id in the sourcing run. */
 interface AgentLine {
@@ -137,7 +105,7 @@ function parseLines(raw: unknown): AgentLine[] {
   // Pass 2: the backend merges equal part terms, so lines must have unique terms.
   const byTerm = new Map<string, AgentLine>();
   for (const l of byPart.values()) {
-    const term = GENERIC.has(l.category) && l.package ? `${l.part} ${l.package}` : l.part;
+    const term = isGeneric(l.category) && l.package ? `${l.part} ${l.package}` : l.part;
     const same = byTerm.get(term.toLowerCase());
     if (same) same.quantity += l.quantity;
     else byTerm.set(term.toLowerCase(), { ...l, lineId: byTerm.size + 1, term });
@@ -146,72 +114,8 @@ function parseLines(raw: unknown): AgentLine[] {
 }
 
 // ---------------------------------------------------------------- offers and plans
-// Same rules as the web demo (web/lib/sourcer/doc.ts): standard distributors with a price and enough
-// stock first, brokers only when there are none; cheapest = lowest EUR unit price, fastest = earliest
-// arrival, best = the seller the verdict names.
-const TERMINAL = new Set(['complete', 'partial', 'failed', 'cancelled']);
-const STANDARD = new Set(['standard', 'standard_via_aggregator']);
-
-interface Offer {
-  supplier: string;
-  origin: string;
-  broker: boolean;
-  unitPriceEur: number;
-  leadDays: number;
-  quoted?: { price: number; currency: string };
-  url?: string;
-  orderCode?: string;
-  mpn?: string;
-}
-
-function toOffer(o: Any, now: number, rates: Record<string, number>): Offer | null {
-  const price = o.unit_price_at_need;
-  const rate = o.currency === 'EUR' ? 1 : rates[o.currency];
-  if (price == null || !rate) return null;
-  const eta = o.delivery?.eta_earliest ? Date.parse(o.delivery.eta_earliest) : NaN;
-  if (Number.isNaN(eta)) return null;
-  return {
-    supplier: o.seller,
-    origin: o.delivery?.ships_from ?? 'Unknown',
-    broker: !STANDARD.has(o.seller_class),
-    unitPriceEur: price * rate,
-    leadDays: Math.max(0, Math.ceil((eta - now) / DAY)),
-    quoted: o.currency === 'EUR' ? undefined : { price, currency: o.currency },
-    url: o.links?.source_url ?? undefined,
-    orderCode: o.supplier_pn?.trim() || undefined,
-    mpn: o.offered_mpn?.trim() || undefined,
-  };
-}
-
-function plansFor(line: Any, now: number, rates: Record<string, number>): Record<Mode, Offer> | null {
-  const offers: Any[] = line.offers ?? [];
-  const inStock = offers.filter((o) => o.stock != null && o.stock >= line.need_qty);
-  const price = (group: Any[]) => group.map((o) => toOffer(o, now, rates)).filter((o): o is Offer => o !== null);
-  let priced = price(inStock.filter((o) => STANDARD.has(o.seller_class)));
-  if (priced.length === 0) priced = price(inStock);
-  if (priced.length === 0) return null;
-  const cheapest = [...priced].sort((a, b) => a.unitPriceEur - b.unitPriceEur)[0];
-  const fastest = [...priced].sort((a, b) => a.leadDays - b.leadDays || a.unitPriceEur - b.unitPriceEur)[0];
-  const named = line.verdict?.best?.seller;
-  return { cheapest, fastest, best: priced.find((o) => o.supplier === named) ?? cheapest };
-}
-
-// ECB reference rates (EUR value of one unit of each currency), cached for an hour per instance.
-let ratesCache: { at: number; rates: Record<string, number> } | null = null;
-function ecbRates(ctx: Any, now: number): Record<string, number> {
-  if (ratesCache && now - ratesCache.at < 3_600_000) return ratesCache.rates;
-  try {
-    const res = ctx.http.fetch('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml');
-    const rates: Record<string, number> = {};
-    for (const [, currency, rate] of res.text().matchAll(/currency='([A-Z]{3})' rate='([\d.]+)'/g)) {
-      if (Number(rate) > 0) rates[currency] = 1 / Number(rate);
-    }
-    if (Object.keys(rates).length > 0) ratesCache = { at: now, rates };
-    return rates;
-  } catch {
-    return ratesCache?.rates ?? {}; // offers in other currencies are skipped without a rate
-  }
-}
+// The rules are the shared ones in pricing.ts, the same the web app shows and orders with.
+type Offer = PlanOffer;
 
 // ---------------------------------------------------------------- quotes
 interface QuoteLine {
@@ -244,22 +148,22 @@ function readQuote(ctx: Any, deps: AgentDeps, userId: string, quoteId: string): 
   const now = ms(ctx.timestamp);
   const lines: AgentLine[] = JSON.parse(q.linesJson);
   const runStatus: string = doc?.run?.status ?? 'unknown';
-  const finished = TERMINAL.has(runStatus) || now > ms(q.createdAt) + QUOTE_TIMEOUT_MS;
+  const finished = TERMINAL_RUN.includes(runStatus) || now > ms(q.createdAt) + QUOTE_TIMEOUT_MS;
   const needsRates = (doc?.lines ?? []).some((l: Any) => (l.offers ?? []).some((o: Any) => o.currency && o.currency !== 'EUR'));
-  const rates = needsRates ? ecbRates(ctx, now) : {};
+  const rates = needsRates ? ecbRates(ctx, now, parseEcbRates) : {};
 
   const quoted: QuoteLine[] = lines.map((line) => {
     const base = { part: line.part, package: line.package, quantity: line.quantity };
     const docLine = doc?.lines?.find((l: Any) => l.line_id === line.lineId);
     // A verdict other than OK is not final: broker offers and alternatives arrive after it.
-    if (docLine && (finished || docLine.verdict?.verdict === 'OK')) {
+    if (docLine && (finished || isFinal(docLine, runStatus))) {
       const offers = plansFor(docLine, now, rates);
       if (offers) return { ...base, status: 'priced', offers };
     }
     return { ...base, status: finished ? 'unavailable' : 'pending' };
   });
   const totalsEur = Object.fromEntries(
-    MODES.map((m) => [m, round2(quoted.reduce((s, l) => s + (l.offers ? l.offers[m].unitPriceEur * l.quantity : 0), 0))])
+    MODES.map((m) => [m, round2(quoted.reduce((s, l) => s + (l.offers ? l.offers[m].unitPrice * l.quantity : 0), 0))])
   ) as Record<Mode, number>;
   return {
     quoteId: q.quoteId,
@@ -287,7 +191,7 @@ function showQuote({ runId: _runId, ...q }: Quote) {
               const o = l.offers![m];
               return [m, {
                 supplier: o.supplier, origin: o.origin, broker: o.broker,
-                unitPriceEur: Math.round(o.unitPriceEur * 10_000) / 10_000, leadDays: o.leadDays,
+                unitPriceEur: Math.round(o.unitPrice * 10_000) / 10_000, leadDays: o.leadDays,
                 ...(o.url ? { url: o.url } : {}),
               }];
             })
@@ -409,14 +313,18 @@ function sourceBom(ctx: Any, deps: AgentDeps, caller: Caller, args: Any) {
     if (recent.length >= MAX_QUOTES_PER_HOUR) throw new ToolError(`At most ${MAX_QUOTES_PER_HOUR} BOMs per hour. Reuse a quote with get_quote.`);
     deps.queueRun(
       tx, runId, board,
-      lines.map((l) => ({ lineId: l.lineId, mpn: l.term, qtyPerBoard: l.quantity, description: l.category, kind: GENERIC.has(l.category) ? 'generic' : 'mpn' })),
-      1, DESTINATION, 'mcp', 0
+      lines.map((l) => ({ lineId: l.lineId, mpn: l.term, qtyPerBoard: l.quantity, description: l.category, kind: isGeneric(l.category) ? 'generic' : 'mpn' })),
+      1, destinationOf(tx, caller.userId), 'mcp', 0, caller.userId
     );
     tx.db.agentQuote.insert({ quoteId, userId: caller.userId, board, runId, linesJson: JSON.stringify(lines), createdAt: tx.timestamp });
   });
   return showQuote(readQuote(ctx, deps, caller.userId, quoteId));
 }
 
+// The order is priced here with the shared rules (orders.ts) and stored first; the web app then
+// creates the Creem checkout for that stored order (POST /api/checkout with the shared secret), so
+// no price ever comes from the agent. The web app answers with the checkout, which is stored here:
+// the web app does not call back into the module while this handler waits for it.
 function placeOrder(ctx: Any, deps: AgentDeps, caller: Caller, args: Any) {
   const quoteId = str(args.quoteId, 'quoteId', 80)!;
   const mode = args.mode as Mode;
@@ -427,76 +335,55 @@ function placeOrder(ctx: Any, deps: AgentDeps, caller: Caller, args: Any) {
 
   const quote = readQuote(ctx, deps, caller.userId, quoteId);
   if (quote.status !== 'ready') throw new ToolError('The quote is still sourcing. Call get_quote again in a minute.');
-  const priced = quote.lines.filter((l) => l.offers);
-  if (priced.length === 0) throw new ToolError('No line of this quote can be bought in stock right now.');
-
-  // Mouser lines with an order number, and other lines with a manufacturer part number, become Mouser
-  // cart items that the web app orders after payment; the rest is charged as `extraCents`.
-  const items: Any[] = [];
-  let extra = 0;
-  const records = priced.map((l) => {
-    const o = l.offers![mode];
-    const base = { quantity: l.quantity, unitPrice: o.unitPriceEur };
-    if (o.supplier === 'Mouser' && o.orderCode && MOUSER_PN.test(o.orderCode)) items.push({ mouserPartNumber: o.orderCode, ...base });
-    else if (o.mpn) items.push({ mpn: o.mpn, ...base });
-    else extra += o.unitPriceEur * l.quantity;
-    return { line: l, offer: o };
+  const now = ms(ctx.timestamp);
+  const orderId = newOrderId(ctx);
+  const rates = ecbRates(ctx, now, parseEcbRates); // fetched outside the transaction
+  const created = ctx.withTx((tx: Any) => {
+    const doc = deps.loadDoc(tx.db, quote.runId);
+    try {
+      const made = createOrder(tx, orderId, doc, {
+        userId: caller.userId, runId: quote.runId, board: quote.board, mode, picks: {},
+        destination: destinationOf(tx, caller.userId), source: 'mcp',
+      }, now, rates);
+      tx.db.agentOrder.insert({ orderId, userId: caller.userId, quoteId, checkoutUrl: undefined, placedAt: tx.timestamp });
+      return { ...made, order: orderJson(tx, tx.db.purchaseOrder.id.find(orderId), false) };
+    } catch (e) {
+      throw new ToolError(orderError(e));
+    }
   });
-  const orderId = `mcp-${ctx.newUuidV4().toString().replace(/-/g, '').slice(0, 12)}`;
-  const body = {
-    ...(items.length ? { items, extraCents: Math.round(extra * 100) } : { amountCents: Math.round(quote.totalsEur[mode] * 100) }),
-    board: quote.board, lines: priced.length, mode, promoCode, orderId,
-  };
 
   let res: Any;
   try {
     res = ctx.http.fetch(`${webUrl}/api/checkout`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json', 'x-sourcery-secret': String(ctx.env.SOURCER_MCP_SECRET ?? '') },
+      body: JSON.stringify({ order: created.order, userId: caller.userId, promoCode }),
     });
   } catch {
-    throw new ToolError('The payment service could not be reached. Try again later.');
+    throw new ToolError(`Order ${orderId} is recorded, but the payment service could not be reached. Try again later.`);
   }
   let reply: Any = {};
   try { reply = res.json(); } catch { /* not JSON */ }
-  let checkoutUrl: string | undefined;
-  let totalCents = Math.round(quote.totalsEur[mode] * 100);
-  if (res.status === 200 && typeof reply.url === 'string') {
-    checkoutUrl = reply.url;
-    totalCents = Number(reply.amountCents) || totalCents;
-  } else if (res.status !== 503) {
-    throw new ToolError(`Checkout failed: ${reply.error ?? `HTTP ${res.status}`}`);
+  if (res.status === 503) {
+    return {
+      orderId, checkoutUrl: null, totalEur: Number(created.order.total_cents) / 100, leftOut: created.unpriced,
+      note: 'Payments are not configured on the web app yet: the order is recorded and waits unpaid. Nothing is ordered until it is paid.',
+    };
   }
-
-  // The same rows the public place_order reducer writes, plus the owner in agent_order.
+  if (res.status !== 200 || typeof reply.url !== 'string') throw new ToolError(`Checkout failed: ${reply.error ?? `HTTP ${res.status}`}`);
   ctx.withTx((tx: Any) => {
-    tx.db.purchaseOrder.insert({
-      id: orderId, runId: quote.runId, board: quote.board.slice(0, 200), mode, status: 'placed',
-      totalCents: BigInt(totalCents), currency: 'EUR', checkoutId: '',
-      detail: checkoutUrl ? 'Placed by an agent; waiting for the Creem payment.' : 'Placed by an agent as a demo order; payments are not configured.',
-      placedAt: tx.timestamp, updatedAt: tx.timestamp, cartKey: undefined, cartTotalCents: undefined, extraCents: 0n,
-    });
-    records.forEach(({ line, offer }, i) =>
-      tx.db.purchaseOrderLine.insert({
-        key: `${orderId}:${i}`, orderId, lineIndex: i, part: line.part.slice(0, 200), mpn: (offer.mpn ?? '').slice(0, 120),
-        qty: line.quantity, supplier: offer.supplier.slice(0, 120), supplierPn: (offer.orderCode ?? '').slice(0, 120),
-        unitPriceEur: offer.unitPriceEur, leadDays: Math.min(offer.leadDays, 3650), sourceUrl: (offer.url ?? '').slice(0, 2000),
-        status: 'pending', supplierOrderId: '', detail: '',
-      })
-    );
-    tx.db.agentOrder.insert({ orderId, userId: caller.userId, quoteId, checkoutUrl, placedAt: tx.timestamp });
+    recordCheckout(tx, orderId, reply.record);
+    const a = tx.db.agentOrder.orderId.find(orderId);
+    if (a) tx.db.agentOrder.orderId.update({ ...a, checkoutUrl: reply.url });
   });
   return {
     orderId,
-    checkoutUrl: checkoutUrl ?? null,
-    totalEur: totalCents / 100,
-    discountPct: Number(reply.discountPct) || 0,
-    supplierCart: Boolean(reply.cartKey),
-    leftOut: quote.lines.filter((l) => !l.offers).map((l) => l.part),
-    note: checkoutUrl
-      ? 'Give checkoutUrl to the customer: the parts are ordered once they pay there.'
-      : 'Payments are not configured on the web app, so the order is recorded unpaid as a demo order.',
+    checkoutUrl: reply.url,
+    totalEur: Number(reply.record?.chargedCents ?? 0) / 100,
+    discountPct: Number(reply.record?.discountPct) || 0,
+    supplierCart: Boolean(reply.record?.cartKey),
+    leftOut: created.unpriced,
+    note: 'Give checkoutUrl to the customer: the parts are ordered once they pay there.',
   };
 }
 
@@ -644,7 +531,6 @@ export function makeAgentHandlers(deps: AgentDeps) {
     return json({ jsonrpc: '2.0', id: msg.id, ...rpc(ctx, deps, caller, msg) });
   };
 
-  const forbidden = () => json({ error: 'forbidden' }, 403);
 
   /** POST /agent/keys {keyId, hash, prefix, name, userId, userEmail, userName}: register a key the web app made. */
   const createKey = (ctx: Any, req: Any) => {

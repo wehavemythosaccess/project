@@ -72,6 +72,7 @@ import UploadBomCsvReducer from "./upload_bom_csv_reducer";
 // Import all procedure arg schemas
 
 // Import all table schema definitions
+import AccessGrantRow from "./access_grant_table";
 import AlternativeRow from "./alternative_table";
 import BomLineRow from "./bom_line_table";
 import CachedLineRow from "./cached_line_table";
@@ -92,6 +93,7 @@ import RiskFindingRow from "./risk_finding_table";
 import RunRow from "./run_table";
 import RunDocRow from "./run_doc_table";
 import RunRequestLineRow from "./run_request_line_table";
+import RunQueueRow from "./run_queue_table";
 import ShardRow from "./shard_table";
 import VerdictRow from "./verdict_table";
 
@@ -99,6 +101,23 @@ import VerdictRow from "./verdict_table";
 
 /** The schema information for all tables in this module. This is defined the same was as the tables would have been defined in the server. */
 const tablesSchema = __schema({
+  accessGrant: __table({
+    name: 'access_grant',
+    indexes: [
+      { accessor: 'id', name: 'access_grant_id_idx_btree', algorithm: 'btree', columns: [
+        'id',
+      ] },
+      { accessor: 'subject', name: 'access_grant_subject_idx_btree', algorithm: 'btree', columns: [
+        'subject',
+      ] },
+      { accessor: 'who', name: 'access_grant_who_idx_btree', algorithm: 'btree', columns: [
+        'who',
+      ] },
+    ],
+    constraints: [
+      { name: 'access_grant_id_key', constraint: 'unique', columns: ['id'] },
+    ],
+  }, AccessGrantRow),
   alternative: __table({
     name: 'alternative',
     indexes: [
@@ -410,6 +429,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, CreemEventQueueRow),
+  runQueue: __table({
+    name: 'run_queue',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, RunQueueRow),
 });
 
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
@@ -458,6 +484,8 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
   tables: typeof tablesSchema.schemaType.tables & {
     /** @deprecated Use `creemEventQueue` instead. This alias will be removed in the next major version. */
     readonly "creem_event_queue": Omit<typeof tablesSchema.schemaType.tables["creemEventQueue"], "accessorName"> & { readonly accessorName: "creem_event_queue" };
+    /** @deprecated Use `runQueue` instead. This alias will be removed in the next major version. */
+    readonly "run_queue": Omit<typeof tablesSchema.schemaType.tables["runQueue"], "accessorName"> & { readonly accessorName: "run_queue" };
   };
 };
 
@@ -477,6 +505,7 @@ const REMOTE_MODULE = {
 
 const tableAccessorAliases = {
   "creem_event_queue": "creemEventQueue",
+  "run_queue": "runQueue",
 } as const;
 
 function __withTableAccessorAliases<T extends object>(target: T, freeze = false): T {
@@ -501,6 +530,8 @@ type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
 export type Tables = __TablesBase & {
   /** @deprecated Use `creemEventQueue` instead. This alias will be removed in the next major version. */
   readonly "creem_event_queue": __TablesBase["creemEventQueue"];
+  /** @deprecated Use `runQueue` instead. This alias will be removed in the next major version. */
+  readonly "run_queue": __TablesBase["runQueue"];
 };
 
 /** The tables available in this remote SpacetimeDB module. Each table reference doubles as a query builder. */

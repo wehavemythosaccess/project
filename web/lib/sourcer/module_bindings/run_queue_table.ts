@@ -10,18 +10,7 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
-import {
-  PageMeta,
-  PrelimIn,
-} from "./types";
-
-export default {
-  runId: __t.string(),
-  queryKey: __t.string(),
-  get meta() {
-    return PageMeta;
-  },
-  get rows() {
-    return __t.array(PrelimIn);
-  },
-};
+export default __t.row({
+  createdAt: __t.timestamp().name("created_at"),
+  status: __t.string(),
+});

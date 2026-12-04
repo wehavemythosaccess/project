@@ -5,9 +5,12 @@ import { assembleRunDoc } from './assemble';
 import { parseBomCsv, CsvError } from './csv';
 import { opsTables, DEFAULT_SETTINGS, RISK_SCOPES, RISK_SEVERITIES, RISK_CATEGORIES } from './ops_tables';
 import { cacheTables, cacheKey } from './cache_tables';
-import { orderTables, creemEvent, ORDER_MODES, ORDER_FLOW, ORDER_FINAL, ORDER_STATUSES, LINE_STATUSES } from './order_tables';
+import { orderTables, creemEvent, ORDER_MODES, LINE_STATUSES } from './order_tables';
 import { agentTables } from './agent_tables';
 import { makeAgentHandlers } from './agent';
+import { accessTables, grant, revokeAll, backfillGrants, GRANTED_TABLES, grantFilter } from './access';
+import { addEvent, clip, setStatus, orderError, orderJson, ORDER_ID_RE, MAX_CENTS } from './orders';
+import { makeWebHandlers } from './web_routes';
 
 // ---------------------------------------------------------------- nested types
 const Evidence = t.object('Evidence', { url: t.string(), raw: t.option(t.string()), quote: t.option(t.string()) });
@@ -105,6 +108,8 @@ const run = table(
     queriesOk: t.u32(),
     docVersion: t.u32(),
     note: t.string(),
+    // Added later, so at the end and with a default (deploy/README.md, "Schema changes").
+    ownerId: t.string().default(''), // Clerk user id of the customer who queued it; '' for worker, CLI and older runs
   }
 );
 
@@ -319,7 +324,7 @@ const runDoc = table(
 );
 
 const spacetimedb = schema(
-  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables, ...cacheTables },
+  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables, ...cacheTables, ...accessTables },
   {
     env: {
       INGEST_IDENTITIES: t.string(),
@@ -332,6 +337,12 @@ const spacetimedb = schema(
   }
 );
 export default spacetimedb;
+
+// Row-level security (access.ts): every caller but the owner sees only the runs and orders it holds a grant for.
+export const rlsAccessGrant = spacetimedb.clientVisibilityFilter.sql('SELECT * FROM access_grant WHERE who = :sender');
+export const rlsGranted = spacetimedb.exportGroup(
+  Object.fromEntries(GRANTED_TABLES.map(([tbl, col]) => [`rls_${tbl}`, spacetimedb.clientVisibilityFilter.sql(grantFilter(tbl, col))]))
+);
 
 // ---------------------------------------------------------------- input row types
 const SeedIn = t.object('SeedIn', {
@@ -484,6 +495,25 @@ function isWriter(ctx: any): boolean {
   return isListed(ctx, 'INGEST_IDENTITIES');
 }
 
+/** The worker or a server-side caller (SERVICE_IDENTITIES). */
+function isStaff(ctx: any): boolean {
+  return ctx.senderAuth.isInternal || isWriter(ctx) || isListed(ctx, 'SERVICE_IDENTITIES');
+}
+
+function requireStaff(ctx: any) {
+  if (!isStaff(ctx)) throw new SenderError('only the worker and the web server may call this; customers go through the web app');
+}
+
+/** The Clerk user id (JWT subject) of a signed-in customer, '' for every other caller. */
+// Without AUTH_ISSUERS (local development) any token's subject counts.
+function callerUserId(ctx: any): string {
+  if (isStaff(ctx)) return '';
+  const jwt = ctx.senderAuth.jwt;
+  const issuers = envList(ctx, 'AUTH_ISSUERS').map(trimIssuer);
+  if (!jwt || (issuers.length > 0 && !issuers.includes(trimIssuer(jwt.issuer)))) return '';
+  return String(jwt.subject ?? '');
+}
+
 function isUser(ctx: any): boolean {
   const issuers = envList(ctx, 'AUTH_ISSUERS').map(trimIssuer);
   if (issuers.length === 0) return true;
@@ -501,10 +531,14 @@ function requireWriter(ctx: any) {
     const me = ctx.sender.toHexString().toLowerCase().replace(/^0x/, '');
     throw new SenderError(`identity ${me.slice(0, 12)}.. may not write`);
   }
+  backfillGrants(ctx); // once, after the deploy that added grants
 }
 
 // Refuses the connection (WebSocket subscriptions included) of a caller that is not a user.
-export const onConnect = spacetimedb.clientConnected((ctx) => requireUser(ctx));
+export const onConnect = spacetimedb.clientConnected((ctx) => {
+  requireUser(ctx);
+  if (isWriter(ctx)) backfillGrants(ctx);
+});
 
 // Labels only: refuse anything that looks like a credential.
 function checkKeyLabel(label: string) {
@@ -743,7 +777,9 @@ export const create_run = spacetimedb.reducer(
       runId, bomName, status: 'running', nLines, buildQty, destination, workerId: undefined, source: 'api', csvRows: 0,
       shardLabels: shards.map((s) => s.label),
       createdAt: ctx.timestamp, updatedAt: ctx.timestamp, finishedAt: undefined, costUsd: 0, queriesOk: 0, docVersion: 0, note,
+      ownerId: '',
     });
+    grant(ctx, runId);
     insertShards(ctx, runId, shards);
   }
 );
@@ -751,9 +787,10 @@ export const create_run = spacetimedb.reducer(
 function queueRun(
   ctx: any, runId: string, bomName: string,
   lines: Array<{ lineId: number; mpn: string; qtyPerBoard: number; description?: string; refPriceUsd?: number; kind?: string }>,
-  buildQty: number, destination: string, source: string, csvRows: number
+  buildQty: number, destination: string, source: string, csvRows: number, ownerId: string
 ) {
   if (!runId.trim() || runId.length > 128) throw new SenderError('run_id must be 1..128 characters');
+  if (destination.length > 8) throw new SenderError('destination must be an ISO country code');
   if (ctx.db.run.runId.find(runId)) throw new SenderError(`run ${runId} already exists`);
   if (lines.length === 0) throw new SenderError('lines must not be empty');
   if (buildQty < 1) throw new SenderError('build_qty must be at least 1');
@@ -770,20 +807,22 @@ function queueRun(
   ctx.db.run.insert({
     runId, bomName, status: 'queued', nLines: lines.length, buildQty, destination, workerId: undefined,
     source, csvRows, shardLabels: [], createdAt: ctx.timestamp, updatedAt: ctx.timestamp, finishedAt: undefined,
-    costUsd: 0, queriesOk: 0, docVersion: 0, note: '',
+    costUsd: 0, queriesOk: 0, docVersion: 0, note: '', ownerId,
   });
+  // The customer's session sees the run (it is a reducer call); MCP runs are read through the module's routes.
+  grant(ctx, runId, ownerId && ctx.sender ? [ctx.sender] : []);
 }
 
-// Queue a run: callable by any user. A worker picks it up with claim_run.
+// Queue a run: callable by any user; the run belongs to the caller. A worker picks it up with claim_run.
 export const request_run = spacetimedb.reducer(
   { runId: t.string(), bomName: t.string(), lines: t.array(BomLineIn), buildQty: t.u32(), destination: t.string() },
   (ctx, { runId, bomName, lines, buildQty, destination }) => {
     requireUser(ctx);
-    queueRun(ctx, runId, bomName, lines, buildQty, destination, 'api', 0);
+    queueRun(ctx, runId, bomName, lines, buildQty, destination, 'api', 0, callerUserId(ctx));
   }
 );
 
-// Queue a run from CSV text uploaded by the frontend: callable by any user.
+// Queue a run from CSV text uploaded by the frontend: callable by any user; the run belongs to the caller.
 export const upload_bom_csv = spacetimedb.reducer(
   { runId: t.string(), bomName: t.string(), csv: t.string(), buildQty: t.u32(), destination: t.string() },
   (ctx, { runId, bomName, csv, buildQty, destination }) => {
@@ -795,7 +834,7 @@ export const upload_bom_csv = spacetimedb.reducer(
       if (e instanceof CsvError) throw new SenderError(e.message);
       throw e;
     }
-    queueRun(ctx, runId, bomName, parsed.lines, buildQty, destination, 'csv', parsed.csvRows);
+    queueRun(ctx, runId, bomName, parsed.lines, buildQty, destination, 'csv', parsed.csvRows, callerUserId(ctx));
   }
 );
 
@@ -985,9 +1024,11 @@ function cancelRun(ctx: any, runId: string, note: string) {
   rebuildDoc(ctx, runId);
 }
 
-// Cancel a run: callable by any user. The worker stops a running run at its next poll.
+// Cancel a run: by the customer who queued it, or by the staff. The worker stops a running run at its next poll.
 export const cancel_run = spacetimedb.reducer({ runId: t.string() }, (ctx, { runId }) => {
   requireUser(ctx);
+  const r = mustRun(ctx, runId);
+  if (!isStaff(ctx) && (!r.ownerId || r.ownerId !== callerUserId(ctx))) throw new SenderError(`run ${runId} is not yours`);
   cancelRun(ctx, runId, 'cancelled');
 });
 
@@ -1074,6 +1115,11 @@ export const rebuild_doc = spacetimedb.reducer({ runId: t.string() }, (ctx, { ru
 
 export const delete_run = spacetimedb.reducer({ runId: t.string() }, (ctx, { runId }) => {
   requireWriter(ctx);
+  deleteRun(ctx, runId);
+});
+
+// Removes a run with every row that belongs to it (also used when a customer deletes their account).
+function deleteRun(ctx: any, runId: string) {
   const db: any = ctx.db;
   for (const name of ['runRequestLine', 'shard', 'query', 'lineStage', 'bomLine', 'prelim', 'offer', 'offerCheck', 'verdict', 'alternative']) {
     const pk = name === 'shard' ? 'shardId' : name === 'query' ? 'queryKey' : name === 'lineStage' ? 'lsId' : 'id';
@@ -1084,7 +1130,8 @@ export const delete_run = spacetimedb.reducer({ runId: t.string() }, (ctx, { run
   for (const k of [...db.lineCache.runId.filter(runId)].map((row: any) => row.key)) db.lineCache.key.delete(k);
   ctx.db.runDoc.runId.delete(runId);
   ctx.db.run.runId.delete(runId);
-});
+  revokeAll(ctx, runId);
+}
 
 // ---------------------------------------------------------------- HTTP (beta) for non-browser consumers
 function runParam(req: any): string | null {
@@ -1115,33 +1162,36 @@ export const getDocLive = spacetimedb.httpHandler((ctx, req) => {
 const MAX_INPUT_JSON = 60_000; // characters of caller input per analysis
 const MAX_QUEUED_ANALYSES = 20; // any signed-in user may queue: bound what the worker can be made to spend
 const MAX_FINDINGS = 60;
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const iso = (v: any): string | null => (v === undefined || v === null ? null : typeof v.toISOString === 'function' ? v.toISOString() : String(v));
 
-// The rules of the System page. Any user may set them; values are clamped to the ranges of the page.
-export const set_settings = spacetimedb.reducer(
-  { marginPct: t.f64(), onTimeTarget: t.f64(), minLines: t.u32(), autoRescueDays: t.u32() },
-  (ctx, a) => {
-    requireUser(ctx);
-    for (const v of [a.marginPct, a.onTimeTarget]) if (!Number.isFinite(v)) throw new SenderError('settings must be numbers');
+// The rules of the admin System page, set by the web server for an admin (web_routes.ts) or by the
+// staff directly; values are clamped to the ranges of the page.
+function saveSettings(ctx: any, a: { marginPct: number; onTimeTarget: number; minLines: number; autoRescueDays: number }) {
+    for (const v of [a.marginPct, a.onTimeTarget, a.minLines, a.autoRescueDays]) if (!Number.isFinite(v)) throw new SenderError('settings must be numbers');
     const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
     const row = {
       id: 0,
       marginPct: clamp(a.marginPct, 0, 50),
       onTimeTarget: clamp(a.onTimeTarget, 50, 100),
-      minLines: clamp(a.minLines, 1, 100),
-      autoRescueDays: clamp(a.autoRescueDays, 1, 14),
+      minLines: Math.round(clamp(a.minLines, 1, 100)),
+      autoRescueDays: Math.round(clamp(a.autoRescueDays, 1, 14)),
       updatedAt: ctx.timestamp,
     };
     if (ctx.db.opsSettings.id.find(0)) ctx.db.opsSettings.id.update(row);
     else ctx.db.opsSettings.insert(row);
+}
+
+export const set_settings = spacetimedb.reducer(
+  { marginPct: t.f64(), onTimeTarget: t.f64(), minLines: t.u32(), autoRescueDays: t.u32() },
+  (ctx, a) => {
+    requireStaff(ctx);
+    saveSettings(ctx, a);
   }
 );
 
 // Record that late order lines are reordered by express. Keys are `<orderId>:<lineIndex>`; a key
 // that is already rescued is left as it is.
-export const rescue_lines = spacetimedb.reducer({ keys: t.array(t.string()) }, (ctx, { keys }) => {
-  requireUser(ctx);
+function rescueLines(ctx: any, keys: string[]) {
   if (keys.length === 0 || keys.length > 200) throw new SenderError('keys must hold 1..200 entries');
   const parsed = keys.map((key) => {
     const m = /^(.{1,120}):(\d{1,6})$/.exec(key);
@@ -1149,10 +1199,15 @@ export const rescue_lines = spacetimedb.reducer({ keys: t.array(t.string()) }, (
     return { key, orderId: m[1], lineIndex: Number(m[2]) };
   });
   for (const r of parsed) if (!ctx.db.rescue.key.find(r.key)) ctx.db.rescue.insert({ ...r, createdAt: ctx.timestamp });
+}
+
+export const rescue_lines = spacetimedb.reducer({ keys: t.array(t.string()) }, (ctx, { keys }) => {
+  requireStaff(ctx);
+  rescueLines(ctx, keys);
 });
 
 export const unrescue_line = spacetimedb.reducer({ key: t.string() }, (ctx, { key }) => {
-  requireUser(ctx);
+  requireStaff(ctx);
   ctx.db.rescue.key.delete(key);
 });
 
@@ -1296,10 +1351,7 @@ export const report_status = spacetimedb.reducer(
 
 // Everything the dashboard needs in one document, for consumers that poll instead of subscribing.
 // Optional `?run=<id>` limits the run findings to that run.
-export const getOps = spacetimedb.httpHandler((ctx, req) => {
-  const runId = runParam(req);
-  const body = ctx.withTx((tx) => {
-    const db: any = tx.db;
+function opsJson(db: any, runId: string | null): string {
     const s = db.opsSettings.id.find(0);
     const analyses = [...db.riskAnalysis.iter()]
       .sort((x: any, y: any) => (x.requestedAt.microsSinceUnixEpoch < y.requestedAt.microsSinceUnixEpoch ? 1 : -1))
@@ -1331,18 +1383,19 @@ export const getOps = spacetimedb.httpHandler((ctx, req) => {
       analyses,
       integrations: [...db.integrationStatus.iter()].map((i: any) => ({ name: i.name, state: i.state, detail: i.detail, checked_at: iso(i.checkedAt) })),
     });
-  });
-  return json(body);
+}
+
+export const getOps = spacetimedb.httpHandler((ctx, req) => {
+  const runId = runParam(req);
+  return json(ctx.withTx((tx) => opsJson(tx.db, runId)));
 });
 
 // ---------------------------------------------------------------- orders (tables in order_tables.ts)
-// place_order, set_order_status and set_order_lines_status are callable by any user, like the
-// dashboard reducers. The payment and the supplier
-// order happen on the web server and in the worker; these rows only record them.
+// Customers create and pay orders through the web app, which calls the web routes (web_routes.ts,
+// orders.ts) with the shared secret: prices come from the run on the server, never from the browser.
+// The reducers below are for the worker and server-side callers only (SERVICE_IDENTITIES).
 const MAX_ORDER_LINES = 2000;
 const MAX_LINES_JSON = 1_000_000; // characters
-const MAX_CENTS = 100_000_000_000n; // one billion EUR: anything above is a bug in the caller
-const ORDER_ID_RE = /^[\w.:-]{1,80}$/;
 
 function parseJsonArray(text: string, what: string): any[] {
   if (text.length > MAX_LINES_JSON) throw new SenderError(`${what} is longer than ${MAX_LINES_JSON} characters`);
@@ -1382,25 +1435,23 @@ function mustOrder(ctx: any, id: string) {
   return o;
 }
 
-// 'same' for a repeat, true for an allowed move, false otherwise.
-function orderMove(from: string, to: string): boolean | 'same' {
-  if (from === to) return 'same';
-  if (ORDER_FINAL.includes(from)) return false;
-  if (to === 'failed' || to === 'cancelled') return true;
-  const a = ORDER_FLOW.indexOf(from);
-  const b = ORDER_FLOW.indexOf(to);
-  return a >= 0 && b > a;
-}
+const asSender = <T,>(f: () => T): T => {
+  try {
+    return f();
+  } catch (e) {
+    throw new SenderError(orderError(e));
+  }
+};
 
-// Record a new order. A second call with an existing id does nothing, whatever its arguments.
+// Record a new order (staff only). An id that exists already is refused.
 // lines_json: [{part, mpn?, qty, supplier, supplier_pn?, unit_price_eur, lead_days, source_url?}];
 // the array index is the line index.
 export const place_order = spacetimedb.reducer(
   { id: t.string(), runId: t.string(), board: t.string(), mode: t.string(), totalCents: t.u64(), linesJson: t.string() },
   (ctx, { id, runId, board, mode, totalCents, linesJson }) => {
-    requireUser(ctx);
+    requireStaff(ctx);
     if (!ORDER_ID_RE.test(id)) throw new SenderError('id must be 1..80 characters of letters, digits, _ . : -');
-    if (ctx.db.purchaseOrder.id.find(id)) return;
+    if (ctx.db.purchaseOrder.id.find(id)) throw new SenderError(`order ${clip(id, 80)} exists already: choose a new id`);
     if (runId.length > 128) throw new SenderError('run_id is longer than 128 characters');
     if (!ORDER_MODES.includes(mode)) throw new SenderError(`mode must be one of ${ORDER_MODES.join(', ')}`);
     if (totalCents > MAX_CENTS) throw new SenderError('total_cents is out of range');
@@ -1419,14 +1470,19 @@ export const place_order = spacetimedb.reducer(
         unitPriceEur: numField(l, 'unit_price_eur', 0, 1_000_000, false, at),
         leadDays: numField(l, 'lead_days', 0, 3650, true, at),
         sourceUrl: strField(l, 'source_url', 2000, false, at),
-        status: 'pending', supplierOrderId: '', detail: '',
+        status: 'pending', supplierOrderId: '', detail: '', category: '', origin: '',
       };
     });
+    const owner = runId ? ctx.db.run.runId.find(runId)?.ownerId ?? '' : '';
     ctx.db.purchaseOrder.insert({
       id, runId, board: clip(board, 200), mode, status: 'placed', totalCents, currency: 'EUR', checkoutId: '', detail: '',
       placedAt: ctx.timestamp, updatedAt: ctx.timestamp, cartKey: undefined, cartTotalCents: undefined, extraCents: 0n,
+      ownerId: owner, destination: '', source: '', checkoutUrl: '', chargedCents: 0n, paidCents: 0n, promoCode: '',
+      discountPct: 0, supplierOrderId: '',
     });
     for (const l of lines) ctx.db.purchaseOrderLine.insert(l);
+    grant(ctx, id);
+    addEvent(ctx, id, 'placed', `${lines.length} lines`, isWriter(ctx) ? 'worker' : 'system');
   }
 );
 
@@ -1436,18 +1492,9 @@ export const place_order = spacetimedb.reducer(
 export const set_order_status = spacetimedb.reducer(
   { id: t.string(), status: t.string(), checkoutId: t.string(), detail: t.string() },
   (ctx, { id, status, checkoutId, detail }) => {
-    requireUser(ctx);
-    if (!ORDER_STATUSES.includes(status)) throw new SenderError(`status must be one of ${ORDER_STATUSES.join(', ')}`);
+    requireStaff(ctx);
     if (checkoutId.length > 200) throw new SenderError('checkout_id is longer than 200 characters');
-    const o = mustOrder(ctx, id);
-    const move = orderMove(o.status, status);
-    if (!move) throw new SenderError(`order ${clip(id, 80)} is ${o.status}, cannot become ${status}`);
-    // The same status again changes no status but may add a checkout id or a newer detail.
-    if (move === 'same' && !checkoutId && !detail) return;
-    ctx.db.purchaseOrder.id.update({
-      ...o, status, checkoutId: checkoutId || o.checkoutId, detail: detail ? clip(detail, 1000) : o.detail,
-      updatedAt: ctx.timestamp,
-    });
+    asSender(() => setStatus(ctx, id, { status, checkoutId, detail, actor: isWriter(ctx) ? 'worker' : 'system' }));
   }
 );
 
@@ -1456,7 +1503,7 @@ export const set_order_status = spacetimedb.reducer(
 export const set_order_lines_status = spacetimedb.reducer(
   { keys: t.array(t.string()), status: t.string(), supplierOrderId: t.string(), detail: t.string() },
   (ctx, { keys, status, supplierOrderId, detail }) => {
-    requireUser(ctx);
+    requireStaff(ctx);
     if (!LINE_STATUSES.includes(status)) throw new SenderError(`status must be one of ${LINE_STATUSES.join(', ')}`);
     if (keys.length === 0 || keys.length > MAX_ORDER_LINES) throw new SenderError(`keys must hold 1..${MAX_ORDER_LINES} entries`);
     if (supplierOrderId.length > 200) throw new SenderError('supplier_order_id is longer than 200 characters');
@@ -1506,6 +1553,7 @@ export const set_order_priced = spacetimedb.reducer(
       ctx.db.purchaseOrderLine.key.update({ ...l, status: u.status, supplierPn: u.supplierPn || l.supplierPn, unitPriceEur: u.unitPriceEur });
     }
     ctx.db.purchaseOrder.id.update({ ...o, status: 'priced', cartKey, cartTotalCents, extraCents, updatedAt: ctx.timestamp });
+    addEvent(ctx, id, 'priced', 'priced in a supplier cart', 'worker');
   }
 );
 
@@ -1549,8 +1597,7 @@ export const creemWebhook = spacetimedb.httpHandler((ctx, req) => {
   return json(JSON.stringify({ ok: true, duplicate: !stored }));
 });
 
-// All orders with their lines, newest first (at most 200), or one with `?id=<orderId>`.
-const num = (v: any) => (v === undefined || v === null ? null : Number(v));
+// All orders with their lines, newest first (at most 200), or one with `?id=<orderId>`. Docker network only.
 export const getOrders = spacetimedb.httpHandler((ctx, req) => {
   const m = /[?&]id=([^&]+)/.exec(req.url || req.uri || '');
   const only = m ? decodeURIComponent(m[1]) : null;
@@ -1560,38 +1607,50 @@ export const getOrders = spacetimedb.httpHandler((ctx, req) => {
     const orders = picked
       .sort((x: any, y: any) => (x.placedAt.microsSinceUnixEpoch < y.placedAt.microsSinceUnixEpoch ? 1 : -1))
       .slice(0, 200)
-      .map((o: any) => ({
-        id: o.id, run_id: o.runId, board: o.board, mode: o.mode, status: o.status, total_cents: num(o.totalCents),
-        currency: o.currency, checkout_id: o.checkoutId, detail: o.detail, cart_key: o.cartKey ?? null,
-        cart_total_cents: num(o.cartTotalCents), extra_cents: num(o.extraCents),
-        placed_at: iso(o.placedAt), updated_at: iso(o.updatedAt),
-        lines: [...db.purchaseOrderLine.orderId.filter(o.id)]
-          .sort((a: any, b: any) => a.lineIndex - b.lineIndex)
-          .map((l: any) => ({
-            key: l.key, order_id: l.orderId, line_index: l.lineIndex, part: l.part, mpn: l.mpn, qty: l.qty,
-            supplier: l.supplier, supplier_pn: l.supplierPn, unit_price_eur: l.unitPriceEur, lead_days: l.leadDays,
-            source_url: l.sourceUrl, status: l.status, supplier_order_id: l.supplierOrderId, detail: l.detail,
-          })),
-      }));
+      .map((o: any) => orderJson(tx, o, false));
     return JSON.stringify({ orders });
   });
   return json(body);
 });
 
 // ---------------------------------------------------------------- ordering MCP for agents (agent.ts)
-const agent = makeAgentHandlers({
-  queueRun,
-  loadDoc: (db, runId) => {
-    const rows = collectRun(db, runId);
-    return rows ? assembleRunDoc(rows) : null;
-  },
-});
+const loadDoc = (db: any, runId: string) => {
+  const rows = collectRun(db, runId);
+  return rows ? assembleRunDoc(rows) : null;
+};
+const agent = makeAgentHandlers({ queueRun, loadDoc });
 export const mcp = spacetimedb.httpHandler(agent.mcp);
 export const mcpProtectedResource = spacetimedb.httpHandler(agent.protectedResource);
 export const agentKeysCreate = spacetimedb.httpHandler(agent.createKey);
 export const agentKeysList = spacetimedb.httpHandler(agent.listKeys);
 export const agentKeysRevoke = spacetimedb.httpHandler(agent.revokeKey);
 export const agentOrdersList = spacetimedb.httpHandler(agent.listOrders);
+
+// ---------------------------------------------------------------- web app routes (web_routes.ts)
+const web = makeWebHandlers({ loadDoc, deleteRun, opsJson, saveSettings, rescueLines });
+export const webRuns = spacetimedb.httpHandler(web.runs);
+export const webRun = spacetimedb.httpHandler(web.run);
+export const webOrders = spacetimedb.httpHandler(web.orders);
+export const webOrder = spacetimedb.httpHandler(web.order);
+export const webOrderCreate = spacetimedb.httpHandler(web.createOrder);
+export const webOrderCheckout = spacetimedb.httpHandler(web.checkout);
+export const webOrderStatus = spacetimedb.httpHandler(web.status);
+export const webOps = spacetimedb.httpHandler(web.ops);
+export const webSettings = spacetimedb.httpHandler(web.settings);
+export const webRescue = spacetimedb.httpHandler(web.rescue);
+export const webProfile = spacetimedb.httpHandler(web.profile);
+export const webExport = spacetimedb.httpHandler(web.exportData);
+export const webDeleteAccount = spacetimedb.httpHandler(web.deleteAccount);
+
+// Runs waiting or running, without ids or owners: each customer sees how many are ahead of theirs.
+export const run_queue = spacetimedb.anonymousView(
+  { name: 'run_queue', public: true },
+  t.array(t.object('RunQueueRow', { createdAt: t.timestamp(), status: t.string() })),
+  (ctx) =>
+    [...ctx.db.run.iter()]
+      .filter((r: any) => r.status === 'queued' || r.status === 'running')
+      .map((r: any) => ({ createdAt: r.createdAt, status: r.status }))
+);
 
 export const routes = spacetimedb.httpRouter(
   new Router()
@@ -1607,4 +1666,17 @@ export const routes = spacetimedb.httpRouter(
     .get('/agent/keys', agentKeysList)
     .post('/agent/keys/revoke', agentKeysRevoke)
     .get('/agent/orders', agentOrdersList)
+    .get('/web/runs', webRuns)
+    .get('/web/run', webRun)
+    .get('/web/orders', webOrders)
+    .get('/web/order', webOrder)
+    .post('/web/orders', webOrderCreate)
+    .post('/web/order/checkout', webOrderCheckout)
+    .post('/web/order/status', webOrderStatus)
+    .get('/web/ops', webOps)
+    .post('/web/settings', webSettings)
+    .post('/web/rescue', webRescue)
+    .post('/web/profile', webProfile)
+    .get('/web/export', webExport)
+    .post('/web/account/delete', webDeleteAccount)
 );

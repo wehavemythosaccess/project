@@ -11,11 +11,11 @@ Runs the sourcer service at `https://sourcer.strau.org` on a Verda VM (`CPU.4V.1
 | `GET /v1/database/sourcer/subscribe` (WebSocket) | live table subscriptions |
 | `POST /v1/identity`, `POST /v1/identity/websocket-token` | new identity (refused by the module once `AUTH_ISSUERS` is set, unless listed in `SERVICE_IDENTITIES`); WebSocket token of a signed-in user |
 | `POST /v1/database/sourcer/call/upload_bom_csv` | queue a run |
-| `POST /v1/database/sourcer/call/set_settings`, `rescue_lines`, `unrescue_line`, `request_risk_analysis`, `set_finding_status` | dashboard actions |
+| `POST /v1/database/sourcer/call/request_risk_analysis`, `set_finding_status` | dashboard actions |
 | `POST /v1/database/sourcer/call/cancel_run` | stop a sourcing run |
-| `POST /v1/database/sourcer/call/place_order`, `set_order_status`, `set_order_lines_status` | orders |
 | `POST /v1/database/sourcer/route/creem-webhook` | Creem events |
 | `GET`, `POST /v1/database/sourcer/route/mcp`, `/route/agent/*` | ordering MCP server; the module checks the caller |
+| `GET`, `POST /v1/database/sourcer/route/web/*` | the web server's reads and writes of runs, orders, settings and rescues (shared `SOURCER_MCP_SECRET`) |
 | `GET /v1/database/sourcer/route/oauth-protected-resource` | where agents sign in |
 | `GET /v1/ping` | health |
 
@@ -37,6 +37,7 @@ Who may connect and call is decided by the module: `../README.md`, "Callers". Th
 - A deploy never deletes data: the module is published without `--delete-data`. See "Schema changes" below for what a deploy can and cannot change.
 - The risk worker (`python -m sourcer risk`, dashboard findings) starts only when the repo secret `VERDA_INFERENCE_API_KEY` is set: an inference API key of a Verda project with at least one model enabled under Inference > Models. Repo variable `VERDA_INFERENCE_MODEL` picks the model; unset, the worker takes the first enabled one of `deepseek-4-1-flash-1017`, `glm-5-4`, `kimi-k3-1-pro`.
 - The worker starts only when `KEENABLE_API_KEYS` and `SOURCER_ANCHOR_RESULT_SET` are set; otherwise the database runs and runs stay queued.
+- The recorded demo dataset (`demo/`, `worker/sourcer/demo.py`) is not loaded unless `SOURCER_DEMO=1` is set: `entrypoint.sh` defaults it to `0` in this deploy.
 - By hand on the VM: `docker compose -f sourcer-backend/deploy/compose.yml up -d --build --wait` from a checkout, and `docker compose -p sourcer logs -f` for logs.
 
 ## Schema changes

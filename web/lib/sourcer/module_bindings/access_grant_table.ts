@@ -10,7 +10,8 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
-export default {
-  runId: __t.string(),
-  note: __t.string(),
-};
+export default __t.row({
+  id: __t.string().primaryKey(),
+  subject: __t.string(),
+  who: __t.identity(),
+});
