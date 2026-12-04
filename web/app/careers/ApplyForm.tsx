@@ -2,6 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 
+// After a saved application the applicant gets rickrolled.
+const RICKROLL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+
 type State = { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "error"; message: string };
 
 export default function ApplyForm() {
@@ -16,6 +19,7 @@ export default function ApplyForm() {
       const body = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? `Could not send it (${response.status}).`);
       setState({ kind: "sent" });
+      window.location.assign(RICKROLL);
     } catch (error) {
       setState({ kind: "error", message: error instanceof Error ? error.message : "Could not send it." });
     }
