@@ -59,7 +59,7 @@ function Icon({ name }: { name: IconName }) {
   );
 }
 
-const UNGATED = ["/dashboard/credits", "/dashboard/account", "/dashboard/orders", "/dashboard/agents/authorize"];
+const UNGATED = ["/dashboard/credits", "/dashboard/account", "/dashboard/orders", "/dashboard/runs", "/dashboard/agents/authorize"];
 
 /** The customer's run credits, read again on every page change and when a page says they changed. */
 function useCredits(initial: number | null): number | null {
@@ -111,10 +111,14 @@ export default function UserShell({ isAdmin, credits: initialCredits, children }
     credits < RUN_COST &&
     !UNGATED.some((p) => path === p || path.startsWith(`${p}/`)) &&
     !(path === "/dashboard/order" && query.get("run"));
-  // Sub-pages (/dashboard/orders/<id>, /dashboard/agents/authorize) belong to their parent item.
-  const matches = (href: string) => href === path || (href !== "/dashboard" && path.startsWith(`${href}/`));
+  // Sub-pages (/dashboard/orders/<id>, /dashboard/agents/authorize) belong to their parent item;
+  // a run's page (/dashboard/runs/<id>) is listed under Orders.
+  const matches = (href: string) =>
+    href === path ||
+    (href !== "/dashboard" && path.startsWith(`${href}/`)) ||
+    (href === "/dashboard/orders" && path.startsWith("/dashboard/runs/"));
   // The order flow needs the whole width for the board and the offer tables.
-  const wide = path === "/dashboard/order";
+  const wide = path === "/dashboard/order" || path.startsWith("/dashboard/runs/");
 
   return (
     <div className="app ws">

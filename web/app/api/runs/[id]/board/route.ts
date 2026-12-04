@@ -1,5 +1,6 @@
 import { getCustomer, unauthorized } from "@/lib/account";
 import { db, ensureSchema } from "@/lib/db";
+import { getRun } from "@/lib/sourcer/server";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -12,6 +13,8 @@ const unknown = () => Response.json({ error: "Unknown run." }, { status: 404 });
 
 // The board of a sourcing run: the order page stores it when the run starts, so the run opens
 // with its board on any device. Owner only. GET answers { session, hasFile }; the file is at ./file.
+// A run without a stored board (an agent's, or one from before) gets its lines from the backend's
+// run document: no placements, so no board drawing, but its offers and its order work.
 export async function GET(_: Request, { params }: Context) {
   const customer = await getCustomer();
   if (!customer) return unauthorized();
@@ -20,8 +23,21 @@ export async function GET(_: Request, { params }: Context) {
   await ensureSchema();
   const [row] = await db()`
     select session, file is not null as has_file from run_boards where run_id = ${id} and user_id = ${customer.id}`;
-  if (!row) return unknown();
-  return Response.json({ session: row.session, hasFile: row.has_file });
+  if (row) return Response.json({ session: row.session, hasFile: row.has_file });
+  const fromRun = await getRun(id).catch(() => null);
+  if (!fromRun?.doc || fromRun.run.owner_id !== customer.id) return unknown();
+  const session = {
+    id,
+    name: fromRun.run.bom_name || "Sourcing run",
+    createdAt: Date.parse(fromRun.run.created_at) || Date.now(),
+    bomFile: "",
+    // The backend's part term is the line's value: termOf(val, "", "") === val.
+    lines: fromRun.doc.lines.map((l) => ({ id: `run-${l.line_id}`, val: l.mpn, pkg: "", category: "", refs: [], qty: l.need_qty })),
+    mode: "best",
+    status: fromRun.run.status,
+    placements: [],
+  };
+  return Response.json({ session, hasFile: false });
 }
 
 // Multipart: `session` (the OrderSession as JSON) and an optional `file`. The first write wins.

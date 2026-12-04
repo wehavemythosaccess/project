@@ -59,7 +59,11 @@ const CHECKOUT_LABEL: Record<CheckoutStep, string> = {
 /** The 3D export answered with a reason to show instead of the model. */
 class ModelRefused extends Error {}
 
-export default function OrderFlow() {
+/**
+ * `runId` shows that one run on its own page (/dashboard/runs/<id>): no drop zone, and the
+ * address names the run in its path instead of `?run=`.
+ */
+export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
   const router = useRouter();
   const [state, dispatch] = useReducer(orderReducer, initialState);
   const { phase, name, placements, lines, bomFile, sourced, chosen, mode, progress, sessionId, orderId } = state;
@@ -90,6 +94,15 @@ export default function OrderFlow() {
   const [deliverTo, setDeliverTo] = useState("");
   const deliverRef = useRef("");
   deliverRef.current = deliverTo;
+
+  /** Names the shown run in the address: `?run=` here, the path on a run's page. */
+  const showRun = useCallback(
+    (id: string | null) => {
+      if (!runPage) return setRunParam(id);
+      if (id && id !== runPage) window.history.replaceState(window.history.state, "", `/dashboard/runs/${encodeURIComponent(id)}`);
+    },
+    [runPage],
+  );
 
   /** The account's delivery country, else the default. Asked once. */
   const accountCountry = () =>
@@ -148,7 +161,7 @@ export default function OrderFlow() {
       run.current = controller;
       const runId = opts.runId ?? crypto.randomUUID();
       sessionRef.current = runId;
-      setRunParam(runId);
+      showRun(runId);
       seen.current = {};
       setAltsOpen({});
       if (!opts.resume) {
@@ -190,7 +203,7 @@ export default function OrderFlow() {
       }
       if (!controller.signal.aborted) dispatch({ type: "ended" });
     },
-    [stop, eventsOf],
+    [stop, eventsOf, showRun],
   );
 
   /** A saved board is only shown: a sourcing run is paid, so it starts on a click. */
@@ -199,13 +212,13 @@ export default function OrderFlow() {
       stop(false);
       ++boardToken.current;
       sessionRef.current = "";
-      setRunParam(null);
+      showRun(null);
       blobRef.current = null;
       setKicad(null);
       dispatch({ type: "art", model: "" });
       dispatch({ type: "board", board: boardOf(parts, label), phase: "loaded", sessionId: "", at: Date.now() });
     },
-    [stop],
+    [stop, showRun],
   );
 
   /** Reads an uploaded file and shows its board; the 3D model follows from /api/pcb-glb. */
@@ -269,9 +282,9 @@ export default function OrderFlow() {
   // A run not stored in this browser comes from the server when it has its board.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.has("board")) return;
+    if (!runPage && params.has("board")) return;
     let stale = false;
-    const runParam = params.get("run");
+    const runParam = runPage ?? params.get("run");
     listSessions()
       .then(async (all) => pickSession(all, runParam) ?? (runParam ? await fetchRunBoard(runParam) : undefined))
       .then((s) => {
@@ -360,6 +373,7 @@ export default function OrderFlow() {
     await stop(false);
     if (sessionRef.current) deleteSession(sessionRef.current);
     ++boardToken.current;
+    if (runPage) return router.push("/dashboard/order");
     sessionRef.current = "";
     setRunParam(null);
     blobRef.current = null;
@@ -586,6 +600,7 @@ export default function OrderFlow() {
                 className="btn-s"
                 disabled={state.busy}
                 onClick={() => {
+                  if (runPage) return router.push("/dashboard/order");
                   setRemoteRun(null);
                   setRunParam(null);
                 }}
@@ -637,6 +652,7 @@ export default function OrderFlow() {
             )
           }
           actions={
+            !runPage && (
             <>
               <label className="deliver-to" title="Delivery dates (transit and customs) of the next sourcing run are computed for this country">
                 <span className="label dim">Deliver to</span>
@@ -668,14 +684,25 @@ export default function OrderFlow() {
                 }}
               />
             </>
+            )
           }
           empty={
-            <div className="dropzone">
-              <p className="display-s">Drop a board</p>
-              <p className="label dim">KiCad board (.kicad_pcb), placement file (*-pos.csv), or a zip of the project or the Gerbers</p>
-            </div>
+            runPage ? (
+              <div className="dropzone">
+                <p className="label dim">
+                  {phase === "idle"
+                    ? "Loading the run…"
+                    : "No board drawing for this run: it was started by an agent or before boards were stored. Its lines and offers are on the right."}
+                </p>
+              </div>
+            ) : (
+              <div className="dropzone">
+                <p className="display-s">Drop a board</p>
+                <p className="label dim">KiCad board (.kicad_pcb), placement file (*-pos.csv), or a zip of the project or the Gerbers</p>
+              </div>
+            )
           }
-          onDrop={loadFile}
+          onDrop={runPage ? undefined : loadFile}
         />
 
         <div className="powered">
@@ -796,8 +823,8 @@ export default function OrderFlow() {
         ) : (
           <div className="demo-empty">
             <div>
-              <p>Load a board to see its parts, three ways to buy them and the total.</p>
-              {history.length > 0 && (
+              <p>{runPage ? "Loading the run…" : "Load a board to see its parts, three ways to buy them and the total."}</p>
+              {!runPage && history.length > 0 && (
                 <div className="recent-boards">
                   <p className="label dim">Recent boards</p>
                   <ul>

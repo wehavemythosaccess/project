@@ -9,7 +9,7 @@ import type { OrderJson, RunSummary } from "@/lib/sourcer/server";
 
 // The signed-in customer's orders, newest first. Each row opens the order with its timeline.
 // Above them, the sourcing runs not ordered yet: a run goes on in the backend after the order
-// page is left, and its row opens that page again on the run.
+// page is left, and its row opens the run's own page (/dashboard/runs/<id>).
 
 const RUN_ACTIVE = new Set(["queued", "pending", "running"]);
 const at = (iso: string | null) => (ms(iso) ? dateTime(ms(iso)) : "–");
@@ -19,7 +19,7 @@ export default function Orders() {
   const [orders] = useApi<{ orders: OrderJson[] }>("/api/orders");
   const [runs, reloadRuns] = useApi<{ runs: RunSummary[] }>("/api/runs");
   const href = (o: OrderJson) => `/dashboard/orders/${encodeURIComponent(o.id)}`;
-  const runHref = (r: RunSummary) => `/dashboard/order?run=${encodeURIComponent(r.run_id)}`;
+  const runHref = (r: RunSummary) => `/dashboard/runs/${encodeURIComponent(r.run_id)}`;
 
   const ordered = new Set(orders.state === "ok" ? orders.data.orders.map((o) => o.run_id) : []);
   const open = runs.state === "ok" && orders.state === "ok" ? runs.data.runs.filter((r) => !ordered.has(r.run_id)).slice(0, 10) : [];
