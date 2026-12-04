@@ -91,7 +91,7 @@ function ProfileForm({ initial }: { initial: Profile }) {
         your agents start. Sourcery delivers within the EU only.
       </p>
       <div className="ws-actions">
-        <button className="btn" disabled={state === "saving"}>
+        <button className="btn" disabled={state === "saving"} aria-busy={state === "saving"}>
           {state === "saving" ? "Saving…" : "Save address"}
         </button>
         {state === "saved" && <span className="muted small">Saved.</span>}
@@ -138,17 +138,17 @@ function PlanCard({ plan, reload }: { plan: Plan; reload: () => void }) {
         )}
         <div className="ws-actions">
           {!live && (
-            <button className="btn" onClick={() => act("subscribe")} disabled={busy !== ""}>
+            <button className="btn" onClick={() => act("subscribe")} disabled={busy !== ""} aria-busy={busy === "subscribe"}>
               {busy === "subscribe" ? "Opening Creem…" : plan.status === "none" ? "Start the free trial" : "Subscribe again"}
             </button>
           )}
           {plan.creemCustomerId && (
-            <button className="btn-s" onClick={() => act("portal")} disabled={busy !== ""}>
+            <button className="btn-s" onClick={() => act("portal")} disabled={busy !== ""} aria-busy={busy === "portal"}>
               {busy === "portal" ? "Opening…" : live ? "Manage plan and receipts" : "Receipts and payment methods"}
             </button>
           )}
           {live && plan.creemSubscriptionId && (
-            <button className="btn-s danger" onClick={() => act("cancel")} disabled={busy !== ""}>
+            <button className="btn-s danger" onClick={() => act("cancel")} disabled={busy !== ""} aria-busy={busy === "cancel"}>
               {busy === "cancel" ? "Cancelling…" : "Cancel plan"}
             </button>
           )}
@@ -187,7 +187,7 @@ function DeleteAccount({ email }: { email: string }) {
         </p>
         <label className="ws-inline">
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={email} aria-label="Type your email to confirm" autoComplete="off" />
-          <button className="btn-s danger" onClick={remove} disabled={!matches || busy}>
+          <button className="btn-s danger" onClick={remove} disabled={!matches || busy} aria-busy={busy}>
             {busy ? "Deleting…" : "Delete my account"}
           </button>
         </label>

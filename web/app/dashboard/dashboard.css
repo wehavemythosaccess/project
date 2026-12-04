@@ -811,6 +811,51 @@
   background: #f3f4f7;
 }
 
+/* Busy: the clicked button keeps its colour and spins, so it reads as working, not switched off */
+
+.app .btn[aria-busy="true"],
+.btn-s[aria-busy="true"] {
+  gap: 8px;
+  cursor: progress;
+}
+
+.app .btn[aria-busy="true"]:disabled {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.app .btn[aria-busy="true"]::before,
+.btn-s[aria-busy="true"]::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: btn-spin 0.7s linear infinite;
+}
+
+/* The other buttons in the row step back while one is busy */
+.ws-actions:has([aria-busy="true"]) .btn-s:disabled:not([aria-busy="true"]) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app .btn[aria-busy="true"]::before,
+  .btn-s[aria-busy="true"]::before {
+    animation-duration: 2s;
+  }
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
