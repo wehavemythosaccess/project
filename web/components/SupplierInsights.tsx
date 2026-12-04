@@ -2,15 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { eur0 as eur, pct } from "@/lib/format";
 import SupplierMap from "./SupplierMap";
 import { useInView } from "./useInView";
 import { useSampleData } from "./useSampleData";
 
-const pct = (v: number) => `${Math.round(v * 100)}%`;
-const eur = (v: number) => `€${Math.round(v).toLocaleString("en-GB")}`;
-
 /**
- * What a supplier gets from Sourcery, shown with the sample orders: where they stand
+ * What a supplier gets from Sourcery, shown with the example orders: where they stand
  * against peers, which lines slipped and what that cost, and what we advise them to change.
  */
 export default function SupplierInsights() {
@@ -29,7 +27,7 @@ export default function SupplierInsights() {
 
   return (
     <div className="sup" ref={ref} data-seen={seen && data !== null} data-live={inView}>
-      <div className="sup-pick" role="tablist" aria-label="Sample supplier">
+      <div className="sup-pick" role="tablist" aria-label="Example supplier">
         <span>View as</span>
         {stats.map((s) => (
           <button key={s.supplier} role="tab" aria-selected={s === you} className={s === you ? "on" : undefined} onClick={() => setPicked(s.supplier)}>
@@ -88,7 +86,7 @@ export default function SupplierInsights() {
 
         <article className="sup-card advice">
           <p className="sup-kicker">Our advice</p>
-          <h3>{tip?.headline ?? "Within target on every measure"}</h3>
+          <h3>{tip?.title ?? "Within target on every measure"}</h3>
           {you && fastest && (
             <ul className="sup-lead">
               <li>
@@ -107,15 +105,15 @@ export default function SupplierInsights() {
               </li>
             </ul>
           )}
-          <p className="sup-foot">{tip?.detail ?? "Nothing to fix. Keep the dates you quote and the index keeps routing orders to you."}</p>
+          <p className="sup-foot">{tip ? `${tip.evidence} ${tip.action}` : "Nothing to fix. Keep the dates you quote and the index keeps routing orders to you."}</p>
         </article>
       </div>
 
       <div className="sup-end">
-        <Link className="pro-btn" href="/dashboard/suppliers">
-          See the sample supplier report
+        <Link className="pro-btn" href={you ? `/example/suppliers#${encodeURIComponent(you.supplier)}` : "/example/suppliers"}>
+          See the example supplier report
         </Link>
-        <span>Sample data. Advice follows fixed rules you can read in the control center.</span>
+        <span>Example data with fictional customers. Advice follows fixed rules you can read in the example control center.</span>
       </div>
     </div>
   );

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { DashboardProvider, useDashboard } from "./store";
+import { dateTime } from "@/lib/format";
+import { DashboardProvider, useDashboard, type Source } from "./store";
 
 // Icon paths on a 16px grid, stroked.
 const ICON = {
@@ -15,42 +16,57 @@ const ICON = {
   insights: "M8 1.5a4.5 4.5 0 00-2.5 8.2V12h5V9.7A4.5 4.5 0 008 1.5zM6 14.5h4",
   system: "M8 10.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M13 3l-1.5 1.5M4.5 11.5L3 13",
   customers: "M6 7.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM1.5 14c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4M11 7.3a2.3 2.3 0 100-4.6M12 10.2c1.5.4 2.5 1.7 2.5 3.8",
-  agents: "M4 4.5h8a1.5 1.5 0 011.5 1.5v5A1.5 1.5 0 0112 12.5H4A1.5 1.5 0 012.5 11V6A1.5 1.5 0 014 4.5zM8 4.5V2M6 8.5h.01M10 8.5h.01M1 8v2M15 8v2",
-  plug: "M5.5 1.5v3M10.5 1.5v3M3.5 4.5h9v3a4.5 4.5 0 01-9 0zM8 12v2.5",
+  back: "M10 3L5 8l5 5",
   search: "M7 12A5 5 0 107 2a5 5 0 000 10zM11 11l3.5 3.5",
 } as const;
 
 type IconName = keyof typeof ICON;
 type Item = readonly [label: string, href: string, icon: IconName];
+type Group = { title: string; items: Item[] };
 
-const GROUPS: { title: string; items: Item[] }[] = [
+const ADMIN: Group[] = [
   {
-    title: "Workspace",
+    title: "Operations",
     items: [
-      ["Overview", "/dashboard", "overview"],
-      ["New order", "/dashboard/order", "orders"],
-      ["Orders", "/dashboard/orders", "orders"],
-      ["Tracking", "/dashboard/tracking", "tracking"],
-      ["Customers", "/dashboard/customers", "customers"],
+      ["Overview", "/admin", "overview"],
+      ["Orders", "/admin/orders", "orders"],
+      ["Tracking", "/admin/tracking", "tracking"],
+      ["Customers", "/admin/customers", "customers"],
     ],
   },
   {
     title: "Insights",
     items: [
-      ["Spending", "/dashboard/spending", "spending"],
-      ["Suppliers", "/dashboard/suppliers", "suppliers"],
-      ["Advice", "/dashboard/insights", "insights"],
+      ["Spending", "/admin/spending", "spending"],
+      ["Suppliers", "/admin/suppliers", "suppliers"],
+      ["Advice", "/admin/insights", "insights"],
+    ],
+  },
+  { title: "Admin", items: [["System", "/admin/system", "system"]] },
+  { title: "Account", items: [["Customer dashboard", "/dashboard", "back"]] },
+];
+
+const EXAMPLE: Group[] = [
+  {
+    title: "Example",
+    items: [
+      ["Overview", "/example", "overview"],
+      ["Orders", "/example/orders", "orders"],
+      ["Tracking", "/example/tracking", "tracking"],
     ],
   },
   {
-    title: "Admin",
+    title: "Insights",
     items: [
-      ["System", "/dashboard/system", "system"],
-      ["Agents", "/dashboard/agents", "agents"],
-      ["MCP setup", "/dashboard/mcp", "plug"],
+      ["Spending", "/example/spending", "spending"],
+      ["Suppliers", "/example/suppliers", "suppliers"],
+      ["Advice", "/example/insights", "insights"],
     ],
   },
 ];
+
+/** Shown on every example page. */
+export const EXAMPLE_TAG = "Example data · fictional customers";
 
 function Icon({ name }: { name: IconName }) {
   return (
@@ -64,15 +80,16 @@ function Frame({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const search = useRef<HTMLInputElement>(null);
-  const { now, orders, late, advice, query, setQuery } = useDashboard();
+  const { source, base, now, error, notice, counted, orders, late, advice, query, setQuery, reload } = useDashboard();
+  const groups = source === "admin" ? ADMIN : EXAMPLE;
   const badge: Record<string, number> = {
-    "/dashboard/orders": orders.length,
-    "/dashboard/tracking": late.length,
-    "/dashboard/insights": advice.length,
+    [`${base}/orders`]: orders.length,
+    [`${base}/tracking`]: late.length,
+    [`${base}/insights`]: advice.length,
   };
-  // Sub-pages (e.g. /dashboard/agents/authorize) belong to their parent item.
-  const matches = (href: string) => href === path || (href !== "/dashboard" && path.startsWith(`${href}/`));
-  const group = GROUPS.find((g) => g.items.some(([, href]) => matches(href))) ?? GROUPS[0];
+  // Sub-pages (e.g. /admin/orders/<id>) belong to their parent item.
+  const matches = (href: string) => href === path || (href !== base && path.startsWith(`${href}/`));
+  const group = groups.find((g) => g.items.some(([, href]) => matches(href))) ?? groups[0];
   const current = group.items.find(([, href]) => matches(href))?.[0] ?? "Overview";
 
   useEffect(() => {
@@ -93,7 +110,7 @@ function Frame({ children }: { children: React.ReactNode }) {
           <span className="mark" aria-hidden>
             S
           </span>
-          Sourcery
+          Sourcery{source === "admin" && <span className="muted"> · Admin</span>}
         </Link>
         <label className="search">
           <Icon name="search" />
@@ -105,19 +122,27 @@ function Frame({ children }: { children: React.ReactNode }) {
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              if (path !== "/dashboard/orders") router.push("/dashboard/orders");
+              if (path !== `${base}/orders`) router.push(`${base}/orders`);
             }}
           />
           <kbd>⌘K</kbd>
         </label>
-        <span className="tag off top-note">Includes sample data</span>
-        <Link className="btn" href="/dashboard/order">
-          New order
-        </Link>
+        {source === "example" ? (
+          <>
+            <span className="tag off example-tag">{EXAMPLE_TAG}</span>
+            <Link className="btn" href="/dashboard">
+              Start sourcing
+            </Link>
+          </>
+        ) : (
+          <Link className="btn" href="/dashboard">
+            Customer dashboard
+          </Link>
+        )}
       </header>
       <aside className="side">
         <nav aria-label="Control center">
-          {GROUPS.map((g) => (
+          {groups.map((g) => (
             <div key={g.title} className="side-group">
               <p className="side-title">{g.title}</p>
               {g.items.map(([label, href, icon]) => (
@@ -136,14 +161,30 @@ function Frame({ children }: { children: React.ReactNode }) {
           <span>
             {group.title} <span aria-hidden>/</span> {current}
           </span>
-          {now > 0 && (
+          {now > 0 && !error && (
             <span className="asof">
-              As of{" "}
-              {new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(now)}
+              {source === "admin" ? `${counted.length} of ${orders.length} orders paid or later · ` : ""}As of {dateTime(now)}
             </span>
           )}
         </p>
         {!now && <p className="muted">Loading…</p>}
+        {error && (
+          <section className="card notice" role="alert">
+            <div className="card-body">
+              <p>
+                <strong>The orders could not be loaded.</strong> {error} The pages below show no order data until they load.
+              </p>
+              <button className="btn-s" onClick={() => reload()}>
+                Try again
+              </button>
+            </div>
+          </section>
+        )}
+        {notice && (
+          <p className="notice-line" role="alert">
+            {notice}
+          </p>
+        )}
         {/* Always rendered so Next can validate and prefetch the page; hidden until data is loaded. */}
         <div className="page" hidden={!now}>
           {children}
@@ -153,9 +194,9 @@ function Frame({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function Shell({ children }: { children: React.ReactNode }) {
+export default function Shell({ source, children }: { source: Source; children: React.ReactNode }) {
   return (
-    <DashboardProvider>
+    <DashboardProvider source={source}>
       <Frame>{children}</Frame>
     </DashboardProvider>
   );

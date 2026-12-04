@@ -5,11 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { usePinnedSteps } from "./usePinnedSteps";
 
 const VIEWS = [
-  ["Overview", "/dashboard", "Open orders, late lines and margin at a glance."],
-  ["Tracking", "/dashboard/tracking", "Every late line, with a rescue order one click away."],
-  ["Spending", "/dashboard/spending", "Volume, margin and what rescues cost."],
-  ["Suppliers", "/dashboard/suppliers", "On-time share and lead times per supplier."],
-  ["Advice", "/dashboard/insights", "What we tell each supplier to change."],
+  ["Overview", "/example", "Open orders, late lines and margin at a glance."],
+  ["Tracking", "/example/tracking", "Every late line, with a rescue order one click away."],
+  ["Spending", "/example/spending", "Volume, margin and what rescues cost."],
+  ["Suppliers", "/example/suppliers", "On-time share and lead times per supplier."],
+  ["Advice", "/example/insights", "What we tell each supplier to change."],
 ] as const;
 
 const FADE_MS = 170;
@@ -21,7 +21,7 @@ const FADE_CSS = `
   .side a { transition: background-color 200ms ease, color 200ms ease; }
 `;
 
-/** Pinned while scrolling: walks through the real control center pages in a frame. */
+/** Pinned while scrolling: walks through the example control center (/example) in a frame. */
 export default function ControlPreview() {
   const { track, active, go } = usePinnedSteps(VIEWS.length);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -111,7 +111,7 @@ export default function ControlPreview() {
             <h2>Every order, in one view.</h2>
           </div>
           <Link className="pro-btn" href={href}>
-            Open the control center
+            Open the example
           </Link>
         </div>
         <div className="preview-tabs" role="tablist" aria-label="Control center pages">
@@ -123,8 +123,8 @@ export default function ControlPreview() {
           ))}
         </div>
         <div className="frame">
-          {near && <iframe ref={frame} src="/dashboard" title="Control center preview" tabIndex={-1} />}
-          <span className="frame-note">Live preview · sample data</span>
+          {near && <iframe ref={frame} src="/example" title="Example control center" tabIndex={-1} />}
+          <span className="frame-note">Example data · fictional customers</span>
         </div>
       </div>
     </div>

@@ -1,15 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { WEEKS } from "@/lib/orders";
 import { reportText, supplierReport } from "@/lib/report";
 import { useDashboard } from "./store";
 import { BarList, Card, Stat, Tag, bucketRows, day, eur, pct } from "./ui";
 
 /** The consulting report for one supplier: where they stand, what it costs them, what to change. */
 export default function SupplierReport({ supplier, onClose }: { supplier: string; onClose: () => void }) {
-  const { orders, stats, settings, now } = useDashboard();
-  const report = useMemo(() => supplierReport(orders, stats, settings, supplier, now), [orders, stats, settings, supplier, now]);
+  const { counted, stats, settings, now, basis } = useDashboard();
+  const report = useMemo(() => supplierReport(counted, stats, settings, supplier, now), [counted, stats, settings, supplier, now]);
   const [copied, setCopied] = useState(false);
 
   if (!report) {
@@ -26,7 +25,7 @@ export default function SupplierReport({ supplier, onClose }: { supplier: string
   const s = report.stats;
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(reportText(report));
+      await navigator.clipboard.writeText(reportText(report, basis));
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -43,7 +42,8 @@ export default function SupplierReport({ supplier, onClose }: { supplier: string
         <div>
           <h1>{s.supplier} · consulting report</h1>
           <p className="muted">
-            Ships from {s.origin} · {s.lines} order lines over the last {WEEKS} weeks · peers anonymous, customers by region
+            {s.origin ? `Ships from ${s.origin} · ` : ""}
+            {s.lines} order lines · peers anonymous, customers by region
           </p>
         </div>
         <div className="report-actions">
@@ -74,7 +74,7 @@ export default function SupplierReport({ supplier, onClose }: { supplier: string
           tone={s.lateLines ? "bad" : "good"}
           note={s.lateLines ? `${s.rescuedLines} reordered elsewhere by express` : "Every date was kept"}
         />
-        <Stat label="Order volume" value={eur(s.spend)} series={report.weekly} note={`Per week, last ${WEEKS} weeks`} />
+        <Stat label="Order volume" value={eur(s.spend)} series={report.weekly} note="Per week, last 8 weeks" />
         <Stat
           label="Value of our advice"
           value={eur(report.totalValue)}
@@ -175,7 +175,7 @@ export default function SupplierReport({ supplier, onClose }: { supplier: string
       </Card>
 
       <p className="muted small">
-        Sample data. Estimates cover the period of the data and follow fixed rules: a late line counts as lost when the
+        {basis} Estimates cover the period of the data and follow fixed rules: a late line counts as lost when the
         customer reordered it by express; a hub is suggested from a lead-time gap of five days; rescue orders are offered
         to suppliers at 95% on time or better.
       </p>

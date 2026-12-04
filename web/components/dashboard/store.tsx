@@ -1,38 +1,62 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { watchOrders } from "@/lib/sourcer/orderFeed";
 import {
   DEFAULT_SETTINGS,
+  WEEKS,
+  counts,
   economics,
-  getOrders,
+  fromOrderJson,
   lateLines,
-  loadSettings,
-  rescueLines,
-  resetLocalData,
-  saveSettings,
-  supplierAdvice,
   supplierStats,
-  type Advice,
   type Economics,
   type LateLine,
   type Order,
   type Settings,
   type SupplierStats,
 } from "@/lib/orders";
+import { supplierAdvice, type Recommendation } from "@/lib/report";
+import { sampleOrders } from "@/lib/sample";
+import type { OpsJson, OrderJson } from "@/lib/sourcer/server";
+
+// The data behind every control center page, from one of two sources:
+//   "admin"    real orders and rules from /api/admin/orders and /api/admin/ops; actions POST to /api/admin/ops,
+//   "example"  the fictional orders of lib/sample.ts with default rules; actions change memory only.
+// Nothing is kept in the browser.
+
+export type Source = "admin" | "example";
+
+export interface CustomerName {
+  name: string;
+  email: string;
+}
 
 interface Store {
+  source: Source;
+  /** Path the pages live under: "/admin" or "/example". */
+  base: string;
+  /** Which orders the stats cover, for page notes. */
+  basis: string;
   /** Epoch ms the data was loaded at; 0 while loading. */
   now: number;
+  /** Set when loading failed; the pages then show nothing rather than stale or made-up data. */
+  error: string;
+  /** The result of the last action that failed, shown above the page. */
+  notice: string;
+  /** Every order, newest first. */
   orders: Order[];
+  /** The orders the stats count: paid or later. */
+  counted: Order[];
+  /** Admin: names of the customers by account id. */
+  customers: Record<string, CustomerName>;
   settings: Settings;
   stats: SupplierStats[];
-  advice: Advice[];
+  advice: Recommendation[];
   late: LateLine[];
   money: Economics;
-  rescue: (keys: string[]) => void;
-  updateSettings: (settings: Settings) => void;
-  reset: () => void;
+  rescue: (keys: string[]) => Promise<void>;
+  updateSettings: (settings: Settings) => Promise<void>;
+  reload: () => Promise<void>;
   /** Text typed into the search box in the top bar. */
   query: string;
   setQuery: (query: string) => void;
@@ -40,73 +64,136 @@ interface Store {
 
 const Context = createContext<Store | null>(null);
 
-/** Loads orders and settings once for every dashboard page and exposes the actions. */
-export function DashboardProvider({ children }: { children: React.ReactNode }) {
+async function api<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error ?? `The server answered ${res.status}.`);
+  return data as T;
+}
+
+const settingsOf = (ops: OpsJson): Settings => ({
+  marginPct: ops.settings.margin_pct,
+  onTimeTarget: ops.settings.on_time_target,
+  minLines: ops.settings.min_lines,
+  autoRescueDays: ops.settings.auto_rescue_days,
+});
+const rescuesOf = (ops: OpsJson) => new Set(ops.rescues.map((r) => `${r.order_id}:${r.line_index}`));
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+interface AdminData {
+  orders: OrderJson[];
+  customers: Record<string, CustomerName>;
+  rescued: Set<string>;
+}
+
+/** Loads the orders and rules once for every control center page and exposes the actions. */
+export function DashboardProvider({ source, children }: { source: Source; children: React.ReactNode }) {
   const [now, setNow] = useState(0);
-  const [localOrders, setOrders] = useState<Order[]>([]);
-  const [liveOrders, setLiveOrders] = useState<Order[]>([]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [admin, setAdmin] = useState<AdminData>({ orders: [], customers: {}, rescued: new Set() });
+  const [exampleRescues, setExampleRescues] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
 
-  const load = useCallback(async () => {
-    const at = Date.now();
-    setSettings(loadSettings());
-    setOrders(await getOrders(at));
-    setNow(at);
-  }, []);
+  const reload = useCallback(async () => {
+    if (source === "example") {
+      setNow(Date.now());
+      return;
+    }
+    try {
+      const [list, ops] = await Promise.all([
+        api<{ orders: OrderJson[]; customers: Record<string, CustomerName> }>("/api/admin/orders"),
+        api<OpsJson>("/api/admin/ops"),
+      ]);
+      setAdmin({ orders: list.orders, customers: list.customers, rescued: rescuesOf(ops) });
+      setSettings(settingsOf(ops));
+      setError("");
+      setNow(Date.now());
+    } catch (e) {
+      setError(message(e));
+      setNow((at) => at || Date.now());
+    }
+  }, [source]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    reload();
+    if (source !== "admin") return;
+    const timer = setInterval(reload, 60_000);
+    return () => clearInterval(timer);
+  }, [reload, source]);
 
-  useEffect(() => watchOrders(setLiveOrders), []);
-
-  const orders = useMemo(() => {
-    if (!liveOrders.length) return localOrders;
-    const local = new Map(localOrders.map((o) => [o.id, o]));
-    const merged = liveOrders.map((o) => {
-      const mine = local.get(o.id);
-      if (!mine || mine.lines.length !== o.lines.length) return o;
-      return {
+  const orders = useMemo<Order[]>(() => {
+    if (!now) return [];
+    if (source === "example") {
+      return sampleOrders(now).map((o) => ({
         ...o,
-        lines: o.lines.map((l, i) => ({
-          ...l,
-          category: mine.lines[i].category,
-          origin: mine.lines[i].origin,
-          carrier: mine.lines[i].carrier,
-        })),
-      };
-    });
-    const ids = new Set(liveOrders.map((o) => o.id));
-    return [...merged, ...localOrders.filter((o) => !ids.has(o.id))].sort((a, b) => b.placedAt - a.placedAt);
-  }, [localOrders, liveOrders]);
+        lines: o.lines.map((l) => ({ ...l, rescued: l.rescued || (l.delayDays > 0 && exampleRescues.has(`${o.id}:${l.index}`)) })),
+      }));
+    }
+    const nameOf = (id: string) => (id ? (admin.customers[id]?.name ?? "Unknown customer") : "Deleted account");
+    return admin.orders
+      .map((o) => fromOrderJson(o, nameOf(o.owner_id), admin.rescued, now))
+      .sort((a, b) => b.placedAt - a.placedAt);
+  }, [source, now, admin, exampleRescues]);
+
+  const run = useCallback(async (action: () => Promise<void>) => {
+    try {
+      await action();
+      setNotice("");
+    } catch (e) {
+      setNotice(message(e));
+    }
+  }, []);
 
   const store = useMemo<Store>(() => {
-    const stats = supplierStats(orders);
+    const counted = orders.filter(counts);
+    const stats = supplierStats(counted);
     return {
+      source,
+      base: source === "admin" ? "/admin" : "/example",
+      basis:
+        source === "admin"
+          ? "Stats count paid, ordering and ordered orders only; placed, failed and cancelled orders are left out."
+          : `Example data with fictional customers, last ${WEEKS} weeks.`,
       now,
+      error,
+      notice,
       orders,
+      counted,
+      customers: admin.customers,
       settings,
       stats,
-      advice: supplierAdvice(stats, settings),
-      late: lateLines(orders, now),
-      money: economics(orders, settings),
-      rescue: (keys) => {
-        rescueLines(keys);
-        load();
-      },
-      updateSettings: (next) => {
-        saveSettings(next);
-        setSettings(next);
-      },
-      reset: () => {
-        resetLocalData();
-        load();
-      },
+      advice: supplierAdvice(counted, stats, settings),
+      late: lateLines(counted, now),
+      money: economics(counted, settings),
+      rescue: (keys) =>
+        run(async () => {
+          if (source === "example") {
+            setExampleRescues((prev) => new Set([...prev, ...keys]));
+            return;
+          }
+          const ops = await api<OpsJson>("/api/admin/ops", { rescue: keys });
+          setAdmin((prev) => ({ ...prev, rescued: rescuesOf(ops) }));
+        }),
+      updateSettings: (next) =>
+        run(async () => {
+          if (source === "example") {
+            setSettings(next);
+            return;
+          }
+          setSettings(settingsOf(await api<OpsJson>("/api/admin/ops", { settings: next })));
+        }),
+      reload,
       query,
       setQuery,
     };
-  }, [now, orders, settings, query, load]);
+  }, [source, now, error, notice, orders, admin.customers, settings, query, reload, run]);
 
   return <Context.Provider value={store}>{children}</Context.Provider>;
 }

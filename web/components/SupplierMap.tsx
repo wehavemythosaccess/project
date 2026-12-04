@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { EUROPE, GRID } from "@/lib/europe-dots";
+import { eur0 as eur } from "@/lib/format";
 import type { Order, SupplierStats } from "@/lib/orders";
 import { ORIGINS, centerPlan, regionViews, type RegionView } from "@/lib/regions";
 
@@ -28,7 +29,6 @@ const LAYERS: [Layer, string][] = [
   ["center", "Supply center"],
 ];
 
-const eur = (v: number) => `€${Math.round(v).toLocaleString("en-GB")}`;
 const days = (v: number) => `${v.toFixed(1)} d`;
 const more = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(Math.round(v * 100))}%`;
 const city = (name: string) => name.split(",")[0];
