@@ -45,6 +45,8 @@ import { withoutPick, withPick } from "./picks";
 import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, useClock } from "../order/RunStrip";
 import { PartsTable, type RowDetail } from "../order/shared";
 import "../kicad/kicad.css";
+import { demoFixtures, demoUploadState } from "../demo/DemoMode";
+import { DEMO, DEMO_UPLOAD, STEPS, demoStep, onDemoStep } from "@/lib/demo";
 
 // The schematic tool (/dashboard/schematic): upload a KiCad project, see its schematic and its
 // BOM lines, and source the lines that name a part. Lines without a part number ("open") stay out
@@ -372,11 +374,33 @@ export default function SchematicFlow({
   // ?upload= opens that upload; without it the page starts at the drop card.
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("upload");
-    if (id) openUpload(id);
+    if (id && !DEMO) openUpload(id);
     accountCountry().then((c) => setDeliverTo((picked) => picked || c));
     // Once, on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The demo deployment (lib/demo.ts): each step of the script shows the upload in that step's state.
+  useEffect(() => {
+    if (!DEMO) return;
+    let demoFiles: ProjectFile[] | null = null;
+    const apply = async () => {
+      const step = STEPS[demoStep()]?.schematic;
+      if (!step) return;
+      const f = await demoFixtures();
+      demoFiles ??= filesOfZip(new Uint8Array(await (await fetch(`/api/uploads/${DEMO_UPLOAD}/file`)).arrayBuffer()));
+      const { state: s, runId } = demoUploadState(f, step);
+      show({ ...f.upload, runId }, demoFiles, s);
+      const part = step.select ? partsOf(projectOf(demoFiles, s.picks)).find((p) => p.ref === f.r4.ref) : undefined;
+      if (part) {
+        setPath(part.sheet.path);
+        setSelected({ path: part.sheet.path, uuid: part.symbol.uuid });
+      }
+      if (step.run) setTimeout(() => document.querySelector(".sch-list-head")?.scrollIntoView({ behavior: "smooth", block: "start" }), 800);
+    };
+    apply();
+    return onDemoStep(apply);
+  }, [show]);
 
   // Leaving the page only ends the stream and sends what is queued.
   useEffect(

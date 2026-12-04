@@ -6,7 +6,8 @@ export const SOURCER_URL = process.env.NEXT_PUBLIC_SOURCER_URL?.replace(/\/$/, "
 export const SOURCER_DB = process.env.NEXT_PUBLIC_SOURCER_DB || "sourcer";
 /** The module's HTTP routes, e.g. https://sourcer.strau.org/v1/database/sourcer/route. */
 export const SOURCER_ROUTES = SOURCER_URL ? `${SOURCER_URL}/v1/database/${SOURCER_DB}/route` : undefined;
-export const sourcerConfigured = Boolean(SOURCER_URL);
+/** The demo deployment (lib/demo.ts) plays recorded runs instead, so it counts as configured. */
+export const sourcerConfigured = Boolean(SOURCER_URL) || process.env.NEXT_PUBLIC_DEMO === "1";
 
 /** Secret shared with the module's /route/agent/* and /route/web/* routes. Server only. */
 export const sourcerSecret = () => process.env.SOURCER_MCP_SECRET ?? "";
