@@ -13,6 +13,8 @@ import {
   getSessionFile,
   listSessions,
   pickSession,
+  fetchRunBoard,
+  storeRunBoard,
   saveSession,
   sessionStateLabel,
   setRunParam,
@@ -152,20 +154,20 @@ export default function OrderFlow() {
       if (!opts.resume) {
         const blob = opts.blob ?? null;
         blobRef.current = blob;
-        saveSession(
-          {
-            id: runId,
-            name: board.name,
-            createdAt: Date.now(),
-            bomFile: board.bomFile,
-            lines: board.lines,
-            mode: opts.mode ?? "best", // follows the page, see the effect below
-            status: "connecting",
-            placements: blob ? undefined : board.placements,
-            fileName: blob instanceof File ? blob.name : undefined,
-          },
-          blob ?? undefined,
-        );
+        const session: OrderSession = {
+          id: runId,
+          name: board.name,
+          createdAt: Date.now(),
+          bomFile: board.bomFile,
+          lines: board.lines,
+          mode: opts.mode ?? "best", // follows the page, see the effect below
+          status: "connecting",
+          placements: blob ? undefined : board.placements,
+          fileName: blob instanceof File ? blob.name : undefined,
+        };
+        saveSession(session, blob ?? undefined);
+        // The server keeps the placements too, for a file too large to store there.
+        storeRunBoard({ ...session, placements: board.placements }, blob);
       }
       dispatch({ type: "board", board, phase: "sourcing", sessionId: runId, at: Date.now(), timing: opts.timing, mode: opts.mode, orderId: opts.orderId, unpriced: opts.unpriced });
       let charged = Boolean(opts.resume);
@@ -264,16 +266,19 @@ export default function OrderFlow() {
   );
 
   // A reload restores the session in ?run=, else the latest unfinished one. ?board= opens a saved board.
+  // A run not stored in this browser comes from the server when it has its board.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.has("board")) return;
     let stale = false;
-    listSessions().then((all) => {
-      if (stale) return;
-      const s = pickSession(all, params.get("run"));
-      if (s) restore(s).catch((e) => dispatch({ type: "error", error: errorText(e, "Could not restore that board.") }));
-      else if (params.get("run")) setRemoteRun(params.get("run"));
-    });
+    const runParam = params.get("run");
+    listSessions()
+      .then(async (all) => pickSession(all, runParam) ?? (runParam ? await fetchRunBoard(runParam) : undefined))
+      .then((s) => {
+        if (stale) return;
+        if (s) restore(s).catch((e) => dispatch({ type: "error", error: errorText(e, "Could not restore that board.") }));
+        else if (runParam) setRemoteRun(runParam);
+      });
     return () => {
       stale = true;
     };
