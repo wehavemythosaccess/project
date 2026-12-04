@@ -23,7 +23,7 @@ const STEPS: Step[] = [
   {
     title: "Upload",
     who: "You",
-    text: "Drop a board export: a placement file or a zip from your CAD tool. Any KiCad project works.",
+    text: "Drop a board export: a placement file or a zip from your PCB design tool. Any KiCad project works.",
     partner: {
       name: "Verda",
       does: "runs the servers that build the 3D model of your board and do the sourcing.",
