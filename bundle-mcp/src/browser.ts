@@ -11,7 +11,6 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { siteOf } from "./crawl.ts";
 import type { HarEntry } from "./har.ts";
 
 export const DEFAULT_CDP = "http://127.0.0.1:9222";
@@ -219,9 +218,10 @@ export async function browserFetch(
   origin: string,
   req: { method: string; url: string; headers: Record<string, string>; body?: string },
 ): Promise<Reply> {
-  const site = siteOf(new URL(origin).hostname);
+  // Exact origin, not just the same site: fetch() from another origin (other
+  // subdomain or port) would be a CORS request the API may refuse.
   const targets = await http<Target[]>(cdp, "/json/list");
-  let tab = targets.find((t) => t.type === "page" && /^https?:/.test(t.url) && siteOf(new URL(t.url).hostname) === site);
+  let tab = targets.find((t) => t.type === "page" && /^https?:/.test(t.url) && new URL(t.url).origin === origin);
   let fresh = false;
   if (!tab) {
     tab = await newTab(cdp, origin + "/");

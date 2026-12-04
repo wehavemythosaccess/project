@@ -235,5 +235,7 @@ test("--browser: scans through Chrome and serves calls from a tab", { skip: !chr
     assert.deepEqual(hit && { method: hit.method, body: hit.body }, { method: "POST", body: '{"title":"from chrome"}' });
   } finally {
     await client.close();
+    const tabs: { id: string; url: string }[] = await (await fetch(DEFAULT_CDP + "/json/list")).json();
+    for (const t of tabs) if (t.url.startsWith(origin)) await fetch(`${DEFAULT_CDP}/json/close/${t.id}`);
   }
 });
