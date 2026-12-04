@@ -17,6 +17,7 @@ import { withinLimit } from "@/lib/db";
 import { analyzePart, TOTAL_STEPS } from "@/lib/partRisk/agent";
 import { factsFromRequest, factsFromRun } from "@/lib/partRisk/facts";
 import { inferenceConfigured } from "@/lib/partRisk/inference";
+import { componentKey, getRisk, saveRisk } from "@/lib/riskStore";
 import type { LineFacts, PartRiskEvent, PartRiskRequest } from "@/lib/partRisk/types";
 import { docLineFor } from "@/lib/sourcer/doc";
 import { getRun } from "@/lib/sourcer/server";
@@ -67,7 +68,9 @@ export async function GET(request: Request) {
   try {
     const facts = await runFacts(customer.id, req);
     if (!facts) return Response.json({ error: "No such line in a run on this account." }, { status: 404 });
-    return Response.json({ facts });
+    // The customer's last analysis of this part, from any run (lib/riskStore.ts).
+    const stored = await getRisk(customer.id, componentKey(facts.orderableMpn, facts.part)).catch(() => null);
+    return Response.json({ facts, stored });
   } catch {
     return Response.json({ error: "The sourcing backend could not be read." }, { status: 502 });
   }
@@ -97,6 +100,7 @@ export async function POST(request: Request) {
       };
       try {
         const result = await analyzePart(facts, (step, label) => send({ type: "step", step, of: TOTAL_STEPS, label }), signal);
+        await saveRisk(customer.id, componentKey(facts.orderableMpn, facts.part), result, req.runId).catch((e) => console.error("part-risk save", e));
         send({ type: "result", result });
       } catch (e) {
         if (!signal.aborted) {
