@@ -22,7 +22,37 @@ const csv = (rows: unknown[][]) => rows.map((r) => r.map(csvCell).join(",")).joi
 const list = (value: string | null, fallback: string[]) =>
   value ? value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : fallback;
 
-interface Part {
+export interface PurchaseList {
+  generatedAt: string;
+  orders: PurchaseOrder[];
+  parts: Part[];
+}
+
+export interface PurchaseOrder {
+  id: string;
+  status: string;
+  board: string;
+  placed_at: string;
+  paid_cents: number;
+  currency: string;
+  destination: string;
+  customer: { id: string; name: string; email: string };
+  ship_to: Profile | null;
+  lines: {
+    key: string;
+    status: string;
+    supplier: string;
+    supplier_pn: string;
+    mpn: string;
+    part: string;
+    qty: number;
+    unit_price_eur: number;
+    source_url: string;
+    detail: string;
+  }[];
+}
+
+export interface Part {
   supplier: string;
   supplier_pn: string;
   mpn: string;
@@ -83,7 +113,7 @@ export async function GET(request: Request) {
   }
   const partList = [...parts.values()].sort((a, b) => a.supplier.localeCompare(b.supplier) || a.supplier_pn.localeCompare(b.supplier_pn));
 
-  const orderList = orders.map((o) => {
+  const orderList: PurchaseOrder[] = orders.map((o) => {
     const user = users.get(o.owner_id);
     return {
       id: o.id,
@@ -130,7 +160,7 @@ export async function GET(request: Request) {
   }
 
   return Response.json(
-    { generatedAt: new Date().toISOString(), orders: orderList, parts: partList },
+    { generatedAt: new Date().toISOString(), orders: orderList, parts: partList } satisfies PurchaseList,
     { headers: { "Cache-Control": "no-store" } },
   );
 }
