@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import FindAlternatives from "@/components/FindAlternatives";
 import PartDetail from "@/components/order/PartDetail";
 import { Card, Empty, PageHead, Pending, Tag, ms, useApi } from "@/components/workspace/ui";
 import type { ComponentRow } from "@/lib/components";
+import { altEligibleIds, altSearching, requestAlternatives } from "@/lib/sourcer/alternatives";
 import { dateTime, eur } from "@/lib/format";
 import "../../landing.css";
 import "../order/order.css";
@@ -68,6 +70,23 @@ export default function Components() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded.state]);
 
+  // "Find alternatives for all parts": one request per run, for the run's lines shown here that have none.
+  const findAll = async () => {
+    const byRun = new Map<string, ComponentRow[]>();
+    for (const c of components) if (c.progress.altEligible) byRun.set(c.runId, [...(byRun.get(c.runId) ?? []), c]);
+    let error: string | null = null;
+    for (const [runId, rs] of byRun) error = (await requestAlternatives(runId, altEligibleIds(rs.map((c) => c.progress)))) ?? error;
+    reload();
+    return error;
+  };
+  // While alternatives are searched, the list is read again every 15 s.
+  const searching = components.some((c) => altSearching(c.progress));
+  useEffect(() => {
+    if (!searching) return;
+    const timer = setInterval(reload, 15_000);
+    return () => clearInterval(timer);
+  }, [searching, reload]);
+
   const rows = useMemo(() => {
     if (loaded.state !== "ok") return [];
     const q = query.trim().toLowerCase();
@@ -105,6 +124,7 @@ export default function Components() {
             </button>
           )}
         </form>
+        {components.length > 0 && <FindAlternatives className="btn-s" lines={components.map((c) => c.progress)} onFind={findAll} />}
       </PageHead>
       <Card
         note={
@@ -148,6 +168,7 @@ export default function Components() {
                       <td>
                         <strong className="ws-mono">{c.mpn}</strong>
                         <span className="sub">{[c.progress.manufacturer, c.progress.function ?? c.description].filter(Boolean).join(" · ") || c.part}</span>
+                        {altSearching(c.progress) && <span className="sub">Searching alternatives…</span>}
                       </td>
                       <td>{c.progress.lifecycle ? <span className="cap">{c.progress.lifecycle.replace(/_/g, " ").toLowerCase()}</span> : "–"}</td>
                       <td className="ws-num">

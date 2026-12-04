@@ -74,6 +74,10 @@ export interface LineProgress {
   nAlternatives: number;
   /** What the run found as replacements, best fit first. Absent before there are any. */
   alternatives?: Alternative[];
+  /** Alternatives asked for after the run: status of the newest request that covers the line. */
+  altSearch?: "queued" | "running" | "done" | "failed";
+  /** Alternatives can still be asked for: a part number (not a generic passive), none found, not searched yet. */
+  altEligible?: boolean;
 }
 
 /** A replacement the run suggests for a part, mostly one that is obsolete. */

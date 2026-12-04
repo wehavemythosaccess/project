@@ -37,6 +37,9 @@ export interface RunLine extends PricedLine {
   /** Stage -> status of its rows for this line ("paging", "done", "stale"). */
   progress?: Record<string, string> | null;
   alternatives?: RunAlternative[] | null;
+  kind?: string | null;
+  /** Status of the newest alternatives request for the line (request_alternatives), null when none. */
+  alt_search?: string | null;
 }
 
 export interface RunAlternative {
@@ -51,6 +54,12 @@ export interface RunAlternative {
 }
 
 export const isFinished = (doc: RunDoc) => TERMINAL_RUN.includes(doc.run.status);
+
+const ALT_SEARCH = new Set(["queued", "running", "done", "failed"]);
+/** An alternatives request still waits or runs for this line. */
+export const altPending = (s?: string | null) => s === "queued" || s === "running";
+/** Some line of the run waits for alternatives asked for after the run. */
+export const altsPending = (doc: RunDoc) => doc.lines.some((l) => altPending(l.alt_search));
 
 /** The part term sent for a line: the value for real part numbers, "<value> <package>" for passives. */
 export const partTerm = (line: BomLine) => termOf(line.val, line.pkg, line.category);
@@ -134,6 +143,10 @@ export function lineProgress(
           offer: altOffer(a, found.need_qty, today, rates),
         }))
       : undefined,
+    altSearch: found?.alt_search && ALT_SEARCH.has(found.alt_search) ? (found.alt_search as LineProgress["altSearch"]) : undefined,
+    altEligible: found
+      ? found.kind !== "generic" && nAlternatives === 0 && !altPending(found.alt_search) && found.alt_search !== "done"
+      : false,
   };
 }
 
