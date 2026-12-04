@@ -85,6 +85,7 @@ export const GRANTED_TABLES: [string, string][] = [
   ['offer_check', 'run_id'],
   ['verdict', 'run_id'],
   ['alternative', 'run_id'],
+  ['alt_request', 'run_id'],
   ['run_doc', 'run_id'],
   ['line_cache', 'run_id'],
   ['cached_line', 'run_id'],
