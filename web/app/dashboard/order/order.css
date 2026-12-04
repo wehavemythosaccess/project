@@ -1048,3 +1048,32 @@
     animation: none;
   }
 }
+
+/* Delivery country of the next run, beside Upload file */
+.deliver-to {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0 0.8rem;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.deliver-to select {
+  max-width: 14rem;
+  padding: 0.6rem 0;
+  background: transparent;
+  color: var(--fg);
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.deliver-to select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.deliver-to option {
+  background: var(--bg);
+}
