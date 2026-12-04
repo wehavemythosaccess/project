@@ -725,7 +725,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
             {state.error && <p className="remote-run-error">{state.error}</p>}
           </div>
           <div className="remote-run-foot">
-            <PromoField value={promo} onChange={setPromo} disabled={state.busy} />
+            {ORDERING_ENABLED && <PromoField value={promo} onChange={setPromo} disabled={state.busy} />}
             <div className="remote-run-actions">
               <button
                 className="btn-s"
@@ -958,7 +958,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                 </div>
               )}
             </div>
-            {phase === "ready" && !ordered && current.priced > 0 && <PromoField value={promo} onChange={setPromo} disabled={state.busy} />}
+            {ORDERING_ENABLED && phase === "ready" && !ordered && current.priced > 0 && <PromoField value={promo} onChange={setPromo} disabled={state.busy} />}
             <p className="notice label dim">{note}</p>
           </>
         ) : (
