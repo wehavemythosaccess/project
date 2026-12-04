@@ -11,7 +11,7 @@ import { sameAs } from "./picks";
 import type { OpenPartContext } from "./SchematicFlow";
 
 // The part chat of the schematic page (from #101, Severin's KiCad window), mounted in SchematicFlow's
-// open-part slot. DeepSeek (POST /api/part-chat) asks the questions that decide the part and ends with
+// open-part slot. The model (POST /api/part-chat, answered by the sourcing backend) asks the questions that decide the part and ends with
 // a search spec; a one-line sourcing run (lib/kicad/search.ts) then finds up to 3 candidates, and the
 // customer picks one. The messages are stored in state.chats, the search run in state.searches (before
 // it starts, so a reload watches it again) and the pick, with its run id, in state.picks.
@@ -155,27 +155,18 @@ export default function PartChat({ ctx }: { ctx: OpenPartContext }) {
         setSignedOut(true);
         return;
       }
-      if (!res.ok || !res.body) {
-        const body = await res.json().catch(() => null);
-        throw new Error(body?.error ?? `Request failed (${res.status}).`);
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(
+          body?.error ??
+            (res.status === 409
+              ? "The assistant is still answering your last message. Wait a moment, then try again."
+              : res.status === 504
+                ? "The assistant did not answer in time. Try again."
+                : `Request failed (${res.status}).`),
+        );
       }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let nl: number;
-        while ((nl = buffer.indexOf("\n")) >= 0) {
-          const line = buffer.slice(0, nl).trim();
-          buffer = buffer.slice(nl + 1);
-          if (!line) continue;
-          const event = JSON.parse(line);
-          if (event.t === "content") content += event.d;
-          else if (event.t === "error") throw new Error(event.message);
-        }
-      }
+      if (body?.answer && typeof body.answer === "object") content = JSON.stringify(body.answer);
       if (!parseTurn(content)) throw new Error("The assistant's answer could not be read. Try again.");
       onMessages([...history, { role: "assistant", content }]);
     } catch (e) {

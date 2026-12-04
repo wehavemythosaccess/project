@@ -34,7 +34,7 @@ export async function route<T>(path: string, init?: { method?: "GET" | "POST"; b
     throw new BackendError("The sourcing backend could not be reached.", 502);
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new BackendError(data?.error ?? `The sourcing backend answered ${res.status}.`, res.status === 404 ? 404 : res.status === 400 ? 400 : 502);
+  if (!res.ok) throw new BackendError(data?.error ?? `The sourcing backend answered ${res.status}.`, [400, 404, 409].includes(res.status) ? res.status : 502);
   return data as T;
 }
 
@@ -213,3 +213,19 @@ export const getCredits = (userId: string) => route<Credits>(`web/credits?user=$
 /** Adds credits once per `eventId` (a Creem checkout id); `booked` is false for a repeat. */
 export const addCredits = (userId: string, credits: number, eventId: string, reason: string) =>
   route<Credits & { booked: boolean }>("web/credits", { method: "POST", body: { userId, credits, eventId, reason } });
+
+// ---- part chat (sourcer-backend CONTRACT.md, "Part chat") ------------------------------------
+// The backend's chat worker answers each turn with the model; the web app holds no inference key.
+
+export interface PartChatTurn {
+  status: "queued" | "running" | "done" | "failed";
+  /** The model's turn as one JSON object ({say, questions, spec, pick?}), when done. */
+  answer?: unknown;
+  error?: string;
+}
+
+/** Queues one turn for a customer; BackendError 409 while their previous turn is still open. */
+export const askPartChat = (ownerId: string, context: unknown, messages: { role: "user" | "assistant"; content: string }[]) =>
+  route<{ id: string }>("web/part-chat", { method: "POST", body: { owner_id: ownerId, context, messages } });
+
+export const partChatTurn = (id: string, ownerId: string) => route<PartChatTurn>(`web/part-chat?id=${q(id)}&owner_id=${q(ownerId)}`);
