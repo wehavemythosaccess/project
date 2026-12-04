@@ -6,6 +6,10 @@
 //   get_quote    offers per line and the EUR total per plan (cheapest, best, fastest)
 //   place_order  price the quote here, create the Creem checkout through the web app, record the order
 //   list_orders, get_order
+//   get_credits  the account's credit balance and what sourcing costs
+//
+// Sourcing costs credits (credits.ts): queueRun charges LINE_COST per line in the transaction of
+// source_bom, and the line cache gives part of it back. The agent sees the charge on the quote.
 //
 // The web app (Clerk-authenticated customers) manages keys and lists a customer's agent orders through
 // the /agent/* routes, authenticated with the shared secret SOURCER_MCP_SECRET in `x-sourcery-secret`.
@@ -19,6 +23,7 @@ import { CATEGORY, MODES, isGeneric, parseEcbRates, plansFor, isFinal, TERMINAL_
 import { json, queryParam, fromWeb, forbidden, ms, isoOf as iso, ecbRates } from './http_util';
 import { destinationOf } from './access';
 import { createOrder, newOrderId, orderError, orderJson, recordCheckout } from './orders';
+import { creditsOf, rescaleCredits, LINE_COST, CACHED_LINE_COST, type Credits } from './credits';
 
 type Any = any;
 
@@ -37,7 +42,10 @@ const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const INSTRUCTIONS =
   'Sourcery sources a PCB bill of materials across distributors and orders it. Flow: source_bom -> ' +
   'get_quote (repeat about once a minute until status is "ready") -> confirm plan and total with the user -> ' +
-  'place_order -> give the user the checkoutUrl to pay. Prices are in EUR.';
+  'place_order -> give the user the checkoutUrl to pay. Prices are in EUR. Sourcing costs credits (one credit ' +
+  `is one cent): ${LINE_COST} per merged BOM line, taken when source_bom starts; a line answered from the cache ` +
+  `costs ${CACHED_LINE_COST} and the rest comes back. get_credits shows the balance; the customer buys credits in ` +
+  'the Sourcery workspace (Credits page).';
 const MAX_LINES = 40; // a live line costs about a dozen paid Keenable queries
 const MAX_QUOTES_PER_HOUR = 6;
 const MAX_KEYS_PER_USER = 20;
@@ -59,6 +67,33 @@ function int(v: unknown, name: string, min: number, max: number, fallback?: numb
   if (v === undefined && fallback !== undefined) return fallback;
   if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw new ToolError(`${name} must be an integer in ${min}..${max}`);
   return v;
+}
+
+/** The web app's base URL (MCP_WEB_URL), or '' when it is not set. */
+function webBase(ctx: Any): string {
+  const url = String(ctx.env.MCP_WEB_URL ?? '').replace(/\/$/, '');
+  return /^https?:\/\//.test(url) ? url : '';
+}
+
+// ---------------------------------------------------------------- credits
+/** What a run has cost so far: its charge less the cache refunds and a cancel refund. Call inside withTx. */
+function runCharge(tx: Any, runId: string): number {
+  const charge = tx.db.creditEvent.id.find(`run:${runId}`);
+  if (!charge) return 0;
+  let net = -charge.delta;
+  for (const c of tx.db.cachedLine.runId.filter(runId)) net -= tx.db.creditEvent.id.find(`cache:${runId}:${c.lineId}`)?.delta ?? 0;
+  net -= tx.db.creditEvent.id.find(`refund:${runId}`)?.delta ?? 0;
+  return Math.max(0, net);
+}
+
+function showCredits(ctx: Any, c: Credits) {
+  const web = webBase(ctx);
+  return {
+    balance: c.balance, purchased: c.purchased, spent: c.spent,
+    lineCost: LINE_COST, cachedLineCost: CACHED_LINE_COST,
+    linesAffordable: Math.floor(c.balance / LINE_COST),
+    ...(web ? { buyUrl: `${web}/dashboard/credits` } : {}),
+  };
 }
 
 // ---------------------------------------------------------------- BOM lines
@@ -135,16 +170,18 @@ interface Quote {
   createdAt: string | null;
   lines: QuoteLine[];
   totalsEur: Record<Mode, number>;
+  /** Credits this quote's run has cost so far (falls while cached lines are refunded). */
+  creditsCharged: number;
 }
 
 function readQuote(ctx: Any, deps: AgentDeps, userId: string, quoteId: string): Quote {
   const found = ctx.withTx((tx: Any) => {
     const q = tx.db.agentQuote.quoteId.find(quoteId);
     if (!q || q.userId !== userId) return null;
-    return { q, doc: deps.loadDoc(tx.db, q.runId) };
+    return { q, doc: deps.loadDoc(tx.db, q.runId), charged: runCharge(tx, q.runId) };
   });
   if (!found) throw new ToolError(`No quote ${quoteId} for this account.`);
-  const { q, doc } = found;
+  const { q, doc, charged } = found;
   const now = ms(ctx.timestamp);
   const lines: AgentLine[] = JSON.parse(q.linesJson);
   const runStatus: string = doc?.run?.status ?? 'unknown';
@@ -175,6 +212,7 @@ function readQuote(ctx: Any, deps: AgentDeps, userId: string, quoteId: string): 
     createdAt: iso(q.createdAt),
     lines: quoted,
     totalsEur,
+    creditsCharged: charged,
   };
 }
 
@@ -213,7 +251,10 @@ const TOOLS = [
     description:
       `Starts sourcing a bill of materials (up to ${MAX_LINES} lines) and returns a quoteId at once. Live sourcing ` +
       'takes a few minutes: call get_quote about once a minute until status is "ready", then place_order. ' +
-      'Lines with the same part (and package, for passives) are merged; quantities are total pieces.',
+      'Lines with the same part (and package, for passives) are merged; quantities are total pieces. ' +
+      `Costs ${LINE_COST} credits per merged line, taken at once (lines answered from the cache cost ` +
+      `${CACHED_LINE_COST}; the rest comes back). Without enough credits nothing starts: check get_credits first ` +
+      'for a large BOM.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -244,7 +285,8 @@ const TOOLS = [
       'Offers per BOM line for each plan (cheapest, best, fastest) and the EUR total per plan. While status is ' +
       '"sourcing", some lines are pending; call again in about a minute. Lines nobody sells in stock are "unavailable" ' +
       'and are left out of the totals and the order. Each offer buys buyQuantity pieces (at least the quantity, raised ' +
-      'to the seller\'s minimum order, order multiple or a cheaper price break) for totalEur; totals add those up.',
+      'to the seller\'s minimum order, order multiple or a cheaper price break) for totalEur; totals add those up. ' +
+      'creditsCharged is what sourcing this quote has cost in credits so far.',
     inputSchema: { type: 'object', properties: { quoteId: { type: 'string' } }, required: ['quoteId'] },
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
@@ -280,6 +322,16 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { orderId: { type: 'string' } }, required: ['orderId'] },
     annotations: { readOnlyHint: true },
   },
+  {
+    name: 'get_credits',
+    title: 'Read credits',
+    description:
+      `The account's credits (one credit is one cent): balance, purchased, spent, what a BOM line costs ` +
+      `(lineCost ${LINE_COST}, cachedLineCost ${CACHED_LINE_COST}), how many lines the balance pays for, and ` +
+      'buyUrl, where the customer buys more. Agents cannot buy credits.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true },
+  },
 ];
 
 const PAID = new Set(['paid', 'ordering', 'ordered']);
@@ -311,17 +363,27 @@ function sourceBom(ctx: Any, deps: AgentDeps, caller: Caller, args: Any) {
   const now = ms(ctx.timestamp);
   const quoteId = ctx.newUuidV4().toString();
   const runId = `mcp-${quoteId}`;
-  ctx.withTx((tx: Any) => {
+  const balance = ctx.withTx((tx: Any) => {
     const recent = [...tx.db.agentQuote.userId.filter(caller.userId)].filter((q: Any) => now - ms(q.createdAt) < 3_600_000);
     if (recent.length >= MAX_QUOTES_PER_HOUR) throw new ToolError(`At most ${MAX_QUOTES_PER_HOUR} BOMs per hour. Reuse a quote with get_quote.`);
-    deps.queueRun(
-      tx, runId, board,
-      lines.map((l) => ({ lineId: l.lineId, mpn: l.term, qtyPerBoard: l.quantity, description: l.category, kind: isGeneric(l.category) ? 'generic' : 'mpn' })),
-      1, destinationOf(tx, caller.userId), 'mcp', 0, caller.userId
-    );
+    try {
+      deps.queueRun(
+        tx, runId, board,
+        lines.map((l) => ({ lineId: l.lineId, mpn: l.term, qtyPerBoard: l.quantity, description: l.category, kind: isGeneric(l.category) ? 'generic' : 'mpn' })),
+        1, destinationOf(tx, caller.userId), 'mcp', 0, caller.userId
+      );
+    } catch (e) {
+      // Not enough credits (credits.ts): say where to get them.
+      const msg = (e as Error)?.message ?? '';
+      if (!msg.startsWith('No credits left')) throw e;
+      const web = webBase(ctx);
+      throw new ToolError(`${msg}${web ? ` Buy link for the customer: ${web}/dashboard/credits.` : ''}`);
+    }
     tx.db.agentQuote.insert({ quoteId, userId: caller.userId, board, runId, linesJson: JSON.stringify(lines), createdAt: tx.timestamp });
+    return creditsOf(tx, caller.userId).balance;
   });
-  return showQuote(readQuote(ctx, deps, caller.userId, quoteId));
+  const quote = showQuote(readQuote(ctx, deps, caller.userId, quoteId));
+  return { ...quote, credits: { charged: quote.creditsCharged, balance } };
 }
 
 // The order is priced here with the shared rules (orders.ts) and stored first; the web app then
@@ -333,8 +395,8 @@ function placeOrder(ctx: Any, deps: AgentDeps, caller: Caller, args: Any) {
   const mode = args.mode as Mode;
   if (!MODES.includes(mode)) throw new ToolError(`mode must be one of ${MODES.join(', ')}`);
   const promoCode = str(args.promoCode, 'promoCode', 40, true);
-  const webUrl = String(ctx.env.MCP_WEB_URL ?? '').replace(/\/$/, '');
-  if (!/^https?:\/\//.test(webUrl)) throw new ToolError('Ordering is not configured on this server yet (MCP_WEB_URL).');
+  const webUrl = webBase(ctx);
+  if (!webUrl) throw new ToolError('Ordering is not configured on this server yet (MCP_WEB_URL).');
 
   const quote = readQuote(ctx, deps, caller.userId, quoteId);
   if (quote.status !== 'ready') throw new ToolError('The quote is still sourcing. Call get_quote again in a minute.');
@@ -407,6 +469,11 @@ function callTool(ctx: Any, deps: AgentDeps, caller: Caller, name: string, args:
           .map((a: Any) => orderView(tx, a, false))
       );
     }
+    case 'get_credits':
+      return showCredits(ctx, ctx.withTx((tx: Any) => {
+        rescaleCredits(tx); // once: balances from before a credit was one cent
+        return creditsOf(tx, caller.userId);
+      }));
     case 'get_order': {
       const orderId = str(args.orderId, 'orderId', 80)!;
       const view = ctx.withTx((tx: Any) => {

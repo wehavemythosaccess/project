@@ -36,3 +36,16 @@
   gap: 8px;
   align-items: center;
 }
+
+/* Part names and descriptions can be long; cap the column so the table fits the viewport. */
+.app .cmp-table .cmp-part {
+  width: 260px;
+  min-width: 160px;
+  max-width: 260px;
+  overflow-wrap: anywhere;
+}
+
+.app .cmp-table td.cmp-part > * {
+  display: block;
+  max-width: 260px;
+}

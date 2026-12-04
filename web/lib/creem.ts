@@ -9,11 +9,14 @@ import { PLAN } from "./plan";
 // refunds and the monitoring subscription.
 //
 // Env: CREEM_API_KEY, CREEM_PRODUCT_ID (fallback product charged with a custom
-// price), optional CREEM_API_BASE (defaults to the test API),
+// price), optional CREEM_API_BASE (defaults to the host the key belongs to: a creem_test_
+// key talks to the test API, any other key to the live API),
 // CREEM_PLAN_PRODUCT_ID (skips the lookup of the monitoring plan), CREEM_CREDITS_100_PRODUCT_ID (skips
 // the lookup of the credits product) and SOURCERY_PROMO_CODES (lib/config.ts).
 
-const API_BASE = process.env.CREEM_API_BASE ?? "https://test-api.creem.io";
+const API_BASE =
+  process.env.CREEM_API_BASE ||
+  (process.env.CREEM_API_KEY?.startsWith("creem_test_") ? "https://test-api.creem.io" : "https://api.creem.io");
 
 export const MIN_CENTS = 100;
 export const MAX_CENTS = 99_999_999;
@@ -253,14 +256,33 @@ const creditProductId = () =>
  */
 export async function createCreditsCheckout(credits: number, successUrl: string, userId: string, email: string, customerId?: string) {
   if (!buyable(credits)) throw new CreemError(400, `Buy between ${CREDIT_UNIT} and ${MAX_CREDITS} credits, in steps of ${CREDIT_UNIT}.`);
-  const checkout = await creem<{ checkout_url?: string }>("POST", "/v1/checkouts", {
-    product_id: await creditProductId(),
-    request_id: `credits-${crypto.randomUUID()}`,
-    units: credits / CREDIT_UNIT,
-    ...(customerId ? { customer: { id: customerId } } : email ? { customer: { email } } : {}),
-    success_url: successUrl,
-    metadata: { kind: "credits", credits, userId },
-  });
+  return checkoutUrl(
+    {
+      product_id: await creditProductId(),
+      request_id: `credits-${crypto.randomUUID()}`,
+      units: credits / CREDIT_UNIT,
+      success_url: successUrl,
+      metadata: { kind: "credits", credits, userId },
+    },
+    email,
+    customerId,
+  );
+}
+
+/**
+ * POST /v1/checkouts for a known customer. A stored customer id Creem no longer knows (one saved in
+ * test mode, before the live key) answers 404 "Customer not found": the checkout then goes by email,
+ * and the live id is stored again once the payment is booked.
+ */
+async function checkoutUrl(body: Record<string, unknown>, email: string, customerId?: string) {
+  const byEmail = email ? { customer: { email } } : {};
+  const create = (customer: object) => creem<{ checkout_url?: string }>("POST", "/v1/checkouts", { ...body, ...customer });
+  const checkout = customerId
+    ? await create({ customer: { id: customerId } }).catch((error) => {
+        if (error instanceof CreemError && error.status === 404) return create(byEmail);
+        throw error;
+      })
+    : await create(byEmail);
   if (!checkout.checkout_url) throw new CreemError(502, "Creem returned no checkout URL.");
   return checkout.checkout_url;
 }
@@ -271,14 +293,15 @@ export const getCheckout = (checkoutId: string) =>
 
 /** Checkout for the monitoring subscription, with a free trial. `userId` ties it to the account (webhook). */
 export async function createPlanCheckout(successUrl: string, userId: string, email: string, customerId?: string) {
-  const checkout = await creem<{ checkout_url?: string }>("POST", "/v1/checkouts", {
-    product_id: await planProductId(),
-    request_id: `plan-${crypto.randomUUID()}`,
-    trial_period_days: PLAN.trialDays,
-    ...(customerId ? { customer: { id: customerId } } : email ? { customer: { email } } : {}),
-    success_url: successUrl,
-    metadata: { plan: "monitor", userId },
-  });
-  if (!checkout.checkout_url) throw new CreemError(502, "Creem returned no checkout URL.");
-  return checkout.checkout_url;
+  return checkoutUrl(
+    {
+      product_id: await planProductId(),
+      request_id: `plan-${crypto.randomUUID()}`,
+      trial_period_days: PLAN.trialDays,
+      success_url: successUrl,
+      metadata: { plan: "monitor", userId },
+    },
+    email,
+    customerId,
+  );
 }

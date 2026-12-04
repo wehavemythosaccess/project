@@ -14,6 +14,7 @@ import glob, json, os, re, subprocess, sys, threading, time, urllib.error, urlli
 T0 = time.time()
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 SHEET_BUDGET = 28000      # characters of one datasheet handed to the model
+SHEET_SECONDS = 45        # after this long no further datasheet link is tried; the model needs the rest
 MAX_PADS = 160            # pads listed for the model; a larger part is cut off, and the result says so
 KEYWORDS = ("pin configuration", "pin description", "pin function", "pinout", "pin assignment", "pin name",
             "terminal function", "terminal configuration", "pin no", "package", "ordering information",
@@ -165,20 +166,23 @@ def run_drc(path, out):
 
 def fetch(url, limit=30_000_000):
     # Some makers' sites refuse a request now and then; a second try a moment later mostly passes.
-    for attempt in (0, 1, 2):
+    for attempt in (0, 1):
+        if time.time() - T0 > SHEET_SECONDS:
+            raise TimeoutError("out of time for datasheets")
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9"})
         try:
-            with urllib.request.urlopen(req, timeout=25) as r:
+            with urllib.request.urlopen(req, timeout=15) as r:
                 return r.read(limit), r.geturl()
         except urllib.error.HTTPError as e:
-            if attempt == 2 or e.code not in (403, 429, 503):
+            if attempt == 1 or e.code not in (403, 429, 503):
                 raise
-            time.sleep(1.5 + 2 * attempt)
+            time.sleep(1.5)
 
 
 def pdf_pages(data):
-    open("sheet.pdf", "wb").write(data)
-    out = subprocess.run(["pdftotext", "-layout", "sheet.pdf", "-"], capture_output=True, timeout=60).stdout
+    name = "sheet-%d.pdf" % threading.get_ident()   # both parts' sheets are read at the same time
+    open(name, "wb").write(data)
+    out = subprocess.run(["pdftotext", "-layout", name, "-"], capture_output=True, timeout=60).stdout
     return [p for p in out.decode("utf-8", "replace").split("\f") if p.strip()]
 
 
@@ -223,9 +227,9 @@ def excerpt(pages):
 def datasheet(part):
     """Returns (text, url) of the first page of the part that yields a datasheet; a web page only as a last resort."""
     weak = None
-    for url in (part.get("urls") or [])[:5]:
-        if not re.match(r"https?://", url or ""):
-            continue
+    urls = [u for u in (part.get("urls") or [])[:8] if re.match(r"https?://", u or "")]
+    # PDFs first: a datasheet itself beats a page that may link to one.
+    for url in sorted(urls, key=lambda u: 0 if re.search(r"(?i)\.pdf($|[?#])", u) else 1):
         try:
             data, final = fetch(url)
             if data[:5] == b"%PDF-":

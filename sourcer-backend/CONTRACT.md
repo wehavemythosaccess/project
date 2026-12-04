@@ -81,7 +81,7 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | `S0` | `s0_seed.sql` | `{{anchor}}` (any existing result set, for the one-row cross join) + `{{param:values}}` | no | `bom_line` |
 | `XR` | no Keenable query: the resolve step (Verda), one record per shard, cost 0 | the BOM lines | no | – (resolution in the query notes, see "Resolve step") |
 | `S1A` | `s1a_prelim_pages.sql` | `{{seed}}`, `{{terms}}` (inline table: `line_id`, `term`, `excl`; the BOM string of each line plus the resolved spellings, and the excluded variants) | search | – |
-| `S1` | `s1_prelim.sql` | `{{s1a}}` | no | `prelim` |
+| `S1` | `s1_prelim.sql` | `{{s1a}}`, `{{commodity}}` (inline table: `line_id` of the commodity passive lines, see Resolve step) | no | `prelim` |
 | `S2` | `s2_candidates.sql` | `{{seed}}`, `{{prelim}}` | no | – |
 | `XG` | inline subquery (no query of its own) | `{{seed}}` | no | – (`{{generic}}`: `line_id`, `spec` = the resolved canonical spec, else part number cell plus description, `qty_per_board`, `ctype` = resolved component type or `''`, for the generic lines of the batch) |
 | `S1G` | `s1g_generic_raw.sql` | `{{generic}}` | search + fetch + LLM | – |
@@ -113,9 +113,10 @@ Generic lines (`kind` = `generic`) go per batch through `XG`, `S1G` and `S2G` in
 
 Before the shards start (`pipeline.run`), the lines of the shards (not the cached ones) are sent to Verda inference in one JSON-mode chat completion per 40 lines, all chunks at once, `temperature` 0, at most `SOURCER_RESOLVE_TIMEOUT_S` (20 s) in all. Input per line: the part number cell and the description. The answer per line is checked in Python and kept only when the model says `confidence: high`:
 
-- `kind` `mpn`: `terms`, the part number as distributors list it plus other spellings (at most 2, each sharing a run of 5 characters with a digit with the BOM string; one that is part of the BOM string would only widen the page filter and is dropped), and `exclude`, near variants that must not be matched (at most 4, as dotless upper-case keys; one that is part of the BOM string or a term, or only a packaging form of it, a `T` inserted or `R`/`T` swapped at the end, is dropped). `S1A` searches every term with the 4 phrases (the key of each row is the key of its term, so a page is kept when it names any of them) and drops pages whose url or title contains an excluded key; `S1` drops pages whose extracted part number is an excluded key.
+- `kind` `mpn`: `terms`, the part number as distributors list it plus other spellings (at most 2, each sharing a run of 5 characters with a digit with the BOM string; one that is part of the BOM string would only widen the page filter and is dropped), and `exclude`, near variants that must not be matched (at most 4, as dotless upper-case keys; one that is part of the BOM string or a term, or only a packaging form of it, a `T` inserted or `R`/`T` swapped at the end, is dropped). `S1A` searches every term with the 4 phrases (the key of each row is the key of its term, so a page is kept when it names any of them) and drops pages whose url or title contains an excluded key; `S1` drops pages whose extracted part number is an excluded key. `commodity: true` when the part is a standard generic passive (fixed resistor, MLCC, ferrite bead, chip inductor, indicator LED) that any maker's part of the same value, package and rating replaces.
 - `kind` `generic`: a canonical spec built from the type, the value in base units, the package and dielectric, voltage, tolerance and power, in the form the `S1G` regexes read: `4.3kohm 0603 resistor`, `180mohm 0805 resistor`, `100pF 0603 capacitor`, `100nF 0402 X7R 16V capacitor`, `red 0603 LED`. It replaces the part number cell plus description in `{{generic}}`, and `ctype` (the type) replaces S1G's guess of the kind, which defaults to resistor.
 - The line is routed by the resolved kind (`mpn` lines through `S1A`/`S1`/`S2`, `generic` lines through `XG`/`S1G`/`S2G`). `bom_line.mpn` and `bom_line.kind` stay as uploaded, as does everything in the run document, so the line cache key (`kind|mpn|need|destination`) is the same as before and a cached line is replayed without a model call.
+- Commodity passives: an `mpn` line is commodity when the model says so (`commodity: true`, kept even when it brings no terms) or when `commodity_rule` matches: the part number is in a known resistor, MLCC, ferrite bead or chip inductor series (Yageo RC/CC, Vishay CRCW/TNPW, Panasonic ERJ/ERA/ECJ, Stackpole RMCF/RNCP, KOA RK73, Bourns CR, TE CRG, UniOhm, Samsung CL/RC, Murata GRM/GCM/BLM/LQG, KEMET C..C, TDK C/CGA/MPZ, Taiyo Yuden, AVX, Wurth), or the description is a distributor-style one such as `RES 10K OHM 1% 1/10W 0603` or `CAP CER 100NF 50V X7R 0603`; a line that names an array, network, potentiometer, trimmer, thermistor, varistor, fuse, electrolytic, tantalum or polymer part is never commodity. It is still searched by its part number, but `S1` writes `lifecycle` null for it (`{{commodity}}`), so a maker's obsolete or NRND notice neither flags the line, nor starts the alternatives branch for it (`S5S`), nor reaches the risk analysis. The rule is a pure function of the line, so a resumed run renders the same `S1` SQL.
 
 Each shard gets one `query` row with stage `XR`, batch 0, cost 0, `n_queries` 0 (no Keenable query; the web app does not show `X` stages as steps). Its notes are `sourcer resolve: <summary>` (model, lines resolved, time, the reason when it fell back) and one `sourcer resolve: {"line_id":…,"bom":…,"kind":…,"terms"|"spec":…}` per resolved line. A resumed run takes the resolution from these notes instead of asking again, so its queries keep their SQL and are reused. Without `VERDA_INFERENCE_API_KEY`, with `SOURCER_RESOLVE=0`, on a Verda error, a timeout or unparseable output, the lines concerned are searched exactly as uploaded; the step never fails a run.
 
@@ -409,6 +410,13 @@ hashes the key (SHA-256) and looks it up in `api_key`. Tools:
   records it. The web app's Creem webhook moves it on (`paid`, `ordering`, `ordered`) through
   `/route/web/order/status`, as for every order.
 - `list_orders`, `get_order`: the caller's orders, read from `purchase_order` and its lines.
+- `get_credits`: the caller's `{balance, purchased, spent}` with `lineCost` (`LINE_COST`),
+  `cachedLineCost` (`CACHED_LINE_COST`), `linesAffordable` and `buyUrl` (`MCP_WEB_URL/dashboard/credits`).
+
+Credits: `source_bom` is charged by `queueRun` like any run (see "Credits"). Its reply adds
+`credits: {charged, balance}`; `get_quote` adds `creditsCharged`, the `run:` charge less the
+`cache:` and `refund:` events of that run. A refusal for want of credits is a tool error with the
+module's `No credits left: ...` text and the buy link; no quote or run is created.
 
 Sign-in (OAuth 2.1): agents that speak MCP OAuth (Codex, Claude Code) need no key. A request
 without a valid key (any method) gets 401 with `WWW-Authenticate: Bearer ...,
