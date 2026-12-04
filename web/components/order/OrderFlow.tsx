@@ -49,6 +49,7 @@ import { ORDERING_ENABLED, ORDERING_PAUSED } from "@/lib/ordering";
 const boardOf = (placements: Placement[], name: string, lines?: BomLine[], bomFile = ""): Board =>
   lines?.length ? { name, placements, lines, bomFile } : { name, placements, lines: toBom(placements), bomFile: "" };
 
+const DEMO_ZIP = "/demo/3486_ci_main_pcb_v2.zip";
 const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 type CheckoutStep = "stopping" | "placing" | "checkout" | "redirect" | "order";
@@ -373,6 +374,17 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
       await source(boardOf(upload.placements, file.name, upload.lines, upload.bomFile), { blob: file });
     } catch (e) {
       dispatch({ type: "error", error: errorText(e, "Could not read that file.") });
+    }
+  };
+
+  /** The sample board (KiCad board, Gerbers, 3D models), run like an uploaded zip. */
+  const loadDemo = async () => {
+    try {
+      const res = await fetch(DEMO_ZIP);
+      if (!res.ok) throw new Error(`Could not load the demo board (${res.status}).`);
+      await loadFile(new File([await res.blob()], DEMO_ZIP.split("/").pop()!, { type: "application/zip" }));
+    } catch (e) {
+      dispatch({ type: "error", error: errorText(e, "Could not load the demo board.") });
     }
   };
 
@@ -764,6 +776,9 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                 </select>
               </label>
               <UploadFormat />
+              <button className="btn" onClick={loadDemo} title="Run the 3486 CI main board (KiCad, Gerbers, 3D) as if it was uploaded">
+                Demo PCB
+              </button>
               <button className="btn" onClick={() => fileRef.current?.click()}>
                 Upload file
               </button>
