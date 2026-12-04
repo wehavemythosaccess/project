@@ -293,6 +293,7 @@ class _Shard:
             mpn_seed = f"(SELECT * FROM {seed_all} WHERE line_id IN ({', '.join(map(str, mpn_ids))}))"
             ids["seed"] = mpn_seed
             ids["terms"] = terms_sql([x for x in chunk if x["line_id"] in mpn_ids])
+            ids["commodity"] = commodity_sql([x for x in chunk if x["line_id"] in mpn_ids])
             mkw = {"batch": b, "line_ids": mpn_ids}
             s1 = self.soft("S1A", "s1a", **mkw) and self.soft("S1", "prelim", **mkw)
             if s1 and s1.total_rows != 0:
@@ -852,6 +853,18 @@ def terms_sql(lines: list[dict]) -> str:
         for term in [x["mpn"], *(r.get("terms") or [])]:
             rows.append(f"({int(x['line_id'])}, {_q(term)}, {_q(excl)})")
     return "(SELECT * FROM (VALUES " + ", ".join(rows) + ") AS rt(line_id, term, excl))"
+
+
+NO_COMMODITY = "(SELECT CAST(NULL AS BIGINT) AS line_id WHERE false)"
+
+
+def commodity_sql(lines: list[dict]) -> str:
+    """{{commodity}} of S1: the ids of the mpn lines that are commodity passives (resolve.py), whose lifecycle S1
+    leaves null; an empty table when none."""
+    rows = [f"({int(x['line_id'])})" for x in lines if x.get("commodity")]
+    if not rows:
+        return NO_COMMODITY
+    return "(SELECT CAST(line_id AS BIGINT) AS line_id FROM (VALUES " + ", ".join(rows) + ") AS rc(line_id))"
 
 # Prelim rows (S1 shape) of the generic lines of a batch: the best S2G candidate of each line (S2G's own ranking).
 GEN_PRELIM_SQL = """SELECT

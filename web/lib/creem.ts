@@ -9,11 +9,14 @@ import { PLAN } from "./plan";
 // refunds and the monitoring subscription.
 //
 // Env: CREEM_API_KEY, CREEM_PRODUCT_ID (fallback product charged with a custom
-// price), optional CREEM_API_BASE (defaults to the test API),
+// price), optional CREEM_API_BASE (defaults to the host the key belongs to: a creem_test_
+// key talks to the test API, any other key to the live API),
 // CREEM_PLAN_PRODUCT_ID (skips the lookup of the monitoring plan), CREEM_CREDITS_100_PRODUCT_ID (skips
 // the lookup of the credits product) and SOURCERY_PROMO_CODES (lib/config.ts).
 
-const API_BASE = process.env.CREEM_API_BASE ?? "https://test-api.creem.io";
+const API_BASE =
+  process.env.CREEM_API_BASE ||
+  (process.env.CREEM_API_KEY?.startsWith("creem_test_") ? "https://test-api.creem.io" : "https://api.creem.io");
 
 export const MIN_CENTS = 100;
 export const MAX_CENTS = 99_999_999;
