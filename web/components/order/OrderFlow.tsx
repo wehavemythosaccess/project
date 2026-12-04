@@ -36,6 +36,7 @@ import { initialState, orderReducer, type Board, type FeedEvent } from "./orderR
 import PartDetail from "./PartDetail";
 import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, runLabel, useClock, type Timing } from "./RunStrip";
 import { ModeTabs, outlineOf, PartsTable, summarize, Viewer, type RowDetail } from "./shared";
+import { ORDERING_ENABLED, ORDERING_PAUSED } from "@/lib/ordering";
 
 // The real order flow (/dashboard/order): upload a board, watch its sourcing run, order it.
 // Prices come from the run only; a line without one is shown as needing a quote and stays off
@@ -658,7 +659,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
               >
                 Upload a board instead
               </button>
-              <button className="btn" disabled={state.busy} aria-busy={busyOn("remote")} onClick={() => placeOrder(false, remoteRun)}>
+              <button className="btn" disabled={!ORDERING_ENABLED || state.busy} title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED} aria-busy={busyOn("remote")} onClick={() => placeOrder(false, remoteRun)}>
                 {busyOn("remote") ? CHECKOUT_LABEL[checkout!.step] : "Order this run"}
               </button>
             </div>
@@ -857,13 +858,14 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
               ) : (
                 <div className="order-actions">
                   {runActive && current.priced > 0 && (
-                    <button className="btn ghost" disabled={state.busy} aria-busy={busyOn("found")} onClick={() => placeOrder(true)}>
+                    <button className="btn ghost" disabled={!ORDERING_ENABLED || state.busy} title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED} aria-busy={busyOn("found")} onClick={() => placeOrder(true)}>
                       {busyOn("found") ? CHECKOUT_LABEL[checkout!.step] : "Order what is found so far"}
                     </button>
                   )}
                   <button
                     className="btn big"
-                    disabled={phase !== "ready" || state.busy || current.priced === 0}
+                    disabled={!ORDERING_ENABLED || phase !== "ready" || state.busy || current.priced === 0}
+                    title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED}
                     aria-busy={busyOn("all")}
                     onClick={() => placeOrder(false)}
                   >
