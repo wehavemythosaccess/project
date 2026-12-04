@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { promoCodes } from "./config";
+import type { CreemCheckout } from "./creditPurchase";
 import { CREDIT, MAX_CREDITS } from "./credits";
 import { PLAN } from "./plan";
 
@@ -244,8 +245,8 @@ const creditProductId = () =>
   }));
 
 /**
- * Checkout for `credits` run credits at CREDIT.priceCents each. The webhook adds them to `userId`
- * once Creem reports the payment (metadata.kind = "credits").
+ * Checkout for `credits` run credits at CREDIT.priceCents each. The webhook, or the return to the
+ * credits page, adds them to `userId` once Creem reports the payment (lib/creditPurchase.ts).
  */
 export async function createCreditsCheckout(credits: number, successUrl: string, userId: string, email: string, customerId?: string) {
   if (!Number.isInteger(credits) || credits < 1 || credits > MAX_CREDITS) throw new CreemError(400, `Buy between 1 and ${MAX_CREDITS} credits.`);
@@ -260,6 +261,10 @@ export async function createCreditsCheckout(credits: number, successUrl: string,
   if (!checkout.checkout_url) throw new CreemError(502, "Creem returned no checkout URL.");
   return checkout.checkout_url;
 }
+
+/** A checkout as Creem has it now (status, order with amount and payment status, metadata). */
+export const getCheckout = (checkoutId: string) =>
+  creem<CreemCheckout>("GET", `/v1/checkouts?checkout_id=${encodeURIComponent(checkoutId)}`);
 
 /** Checkout for the monitoring subscription, with a free trial. `userId` ties it to the account (webhook). */
 export async function createPlanCheckout(successUrl: string, userId: string, email: string, customerId?: string) {
