@@ -20,7 +20,7 @@ import {
   type ProjectFile,
   type SchematicLine,
 } from "@/lib/kicad/project";
-import { childInstance, isChosen, sheetInstances, type PlacedSymbol, type Project, type SheetBox, type SheetInstance } from "@/lib/kicad/schematic";
+import { childInstance, sheetInstances, type PlacedSymbol, type Project, type SheetBox, type SheetInstance } from "@/lib/kicad/schematic";
 import { pickKey, type PartChatMessage, type PartSearch, type SchematicPick, type SchematicState } from "@/lib/kicad/uploadState";
 import { boardCount, MAX_BOARDS } from "@/lib/sourcer/client";
 import { cancelRun } from "@/lib/sourcer/orders";
@@ -41,6 +41,7 @@ import {
 import SchematicView from "../kicad/SchematicView";
 import { initialState, orderReducer } from "../order/orderReducer";
 import PartDetail from "../order/PartDetail";
+import { withoutPick, withPick } from "./picks";
 import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, useClock } from "../order/RunStrip";
 import { PartsTable, type RowDetail } from "../order/shared";
 import "../kicad/kicad.css";
@@ -417,15 +418,7 @@ export default function SchematicFlow({
   const applyPick = useCallback(
     (file: string, symbol: PlacedSymbol, pick: SchematicPick) => {
       if (!project) return;
-      const next = { ...picks, [pickKey(file, symbol.uuid)]: pick };
-      for (const sh of project.sheets.values()) {
-        for (const s of sh.symbols) {
-          if (isChosen(s) && !picks[pickKey(sh.file, s.uuid)]) continue;
-          if (s.libId === symbol.libId && s.props.value === symbol.props.value && s.props.footprint === symbol.props.footprint) {
-            next[pickKey(sh.file, s.uuid)] = pick;
-          }
-        }
-      }
+      const next = withPick(project, picks, file, symbol, pick);
       setPicks(next);
       patcher.current?.patch({ picks: next, summary: summaryOf(linesOf(partsOf(projectOf(files ?? [], next)))) });
     },
@@ -439,18 +432,8 @@ export default function SchematicFlow({
    */
   const undoPick = useCallback(
     (file: string, symbol: PlacedSymbol) => {
-      const own = picks[pickKey(file, symbol.uuid)];
-      if (!project || !own) return;
-      const next = { ...picks };
-      delete next[pickKey(file, symbol.uuid)];
-      for (const sh of project.sheets.values()) {
-        for (const s of sh.symbols) {
-          const key = pickKey(sh.file, s.uuid);
-          const p = picks[key];
-          if (!p || p.mpn !== own.mpn || p.seller !== own.seller) continue;
-          if (s.libId === symbol.libId && s.props.value === symbol.props.value && s.props.footprint === symbol.props.footprint) delete next[key];
-        }
-      }
+      if (!project || !picks[pickKey(file, symbol.uuid)]) return;
+      const next = withoutPick(project, picks, file, symbol);
       setPicks(next);
       patcher.current?.patch({ picks: next, summary: summaryOf(linesOf(partsOf(projectOf(files ?? [], next)))) });
     },
