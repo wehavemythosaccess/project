@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
-// The demo deployment (NEXT_PUBLIC_DEMO=1, lib/demo.ts) runs without Clerk: its imports resolve to stand-ins.
-const demo = process.env.NEXT_PUBLIC_DEMO === "1";
+// The demo deployment (on unless NEXT_PUBLIC_DEMO=0, lib/demo.ts) runs without Clerk: its imports resolve to stand-ins.
+const demo = process.env.NEXT_PUBLIC_DEMO !== "0";
 
 const nextConfig: NextConfig = {
   /* config options here */

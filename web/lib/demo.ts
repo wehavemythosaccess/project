@@ -1,9 +1,10 @@
-// The demo deployment: the web app with NEXT_PUBLIC_DEMO=1 answers every API call from the fixtures
+// The demo deployment: the web app (on unless NEXT_PUBLIC_DEMO=0) answers every API call from the fixtures
 // in public/demo/ (scripts/demo-fixtures.ts), needs no Clerk, database or sourcing backend, and steps
 // through the demo script with the arrow keys (components/demo/DemoMode.tsx). One step per beat of
 // the script; steps on the same page change only the state the page shows.
 
-export const DEMO = process.env.NEXT_PUBLIC_DEMO === "1";
+/** Always on in this branch: its Vercel preview is the demo. NEXT_PUBLIC_DEMO=0 turns it off. */
+export const DEMO = process.env.NEXT_PUBLIC_DEMO !== "0";
 
 /** The uDriver schematic upload, its sourcing run (from production) and the R4 part chat's search run. */
 export const DEMO_UPLOAD = "demo-omodri";
