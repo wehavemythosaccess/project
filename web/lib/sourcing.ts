@@ -46,6 +46,9 @@ export async function* sourceBom(
       destination: options.destination,
       runId: options.runId,
       resume: options.resume,
+      // Back to "connecting" until the replayed rows arrive; the next document clears it.
+      onReconnecting: () =>
+        report(last ? { ...last, status: "connecting" } : runProgressOf(null, live, { runId: options.runId, startedAt, status: "connecting" })),
     });
     for await (const { runId, doc, queueAhead, createdAt, queries } of watch) {
       if (options.resume) startedAt = createdAt;
