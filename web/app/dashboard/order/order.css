@@ -199,7 +199,7 @@
   box-shadow: inset 0 -1px 0 var(--line);
 }
 
-/* "Order what is found so far": a secondary button on the light order bar */
+/* "Download parts as JSON": a secondary button on the light order bar */
 .app .order-demo .demo .order-actions .btn.ghost {
   color: var(--blue);
   box-shadow: inset 0 0 0 1px var(--blue);

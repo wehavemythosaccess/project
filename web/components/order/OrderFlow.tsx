@@ -535,6 +535,27 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
     (line: BomLine, m: Mode = mode): Offer | undefined => chosen[line.id]?.offer ?? sourced[line.id]?.offers[m],
     [chosen, sourced, mode],
   );
+  /** Saves the parts list with the offer picked for each line (and all three plans' offers) as a JSON file. */
+  const downloadParts = () => {
+    const data = {
+      board: name,
+      mode,
+      boards: runBoards,
+      runId: sessionId || undefined,
+      exportedAt: new Date().toISOString(),
+      lines: lines.map((line) => ({
+        ...line,
+        offer: offerFor(line) ?? null,
+        offers: sourced[line.id]?.offers ?? null,
+      })),
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(name || "parts").replace(/[^\w.-]+/g, "_")}-parts.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   /** Lines with the same part go into one run line: bought (and paid) once, on the first of them. */
   const pooledInto = useCallback(
     (line: BomLine) => (chosen[line.id] ? undefined : sourced[line.id]?.runLineId),
@@ -905,24 +926,21 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                 </button>
               ) : (
                 <div className="order-actions">
-                  {runActive && current.priced > 0 && (
-                    <button className="btn ghost" disabled={!ORDERING_ENABLED || state.busy} title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED} aria-busy={busyOn("found")} onClick={() => placeOrder(true)}>
-                      {busyOn("found") ? CHECKOUT_LABEL[checkout!.step] : "Order what is found so far"}
+                  <button className="btn ghost" onClick={downloadParts}>
+                    Download parts as JSON
+                  </button>
+                  {ORDERING_ENABLED && !runActive && (
+                    <button
+                      className="btn big"
+                      disabled={phase !== "ready" || state.busy || current.priced === 0}
+                      aria-busy={busyOn("all")}
+                      onClick={() => placeOrder(false)}
+                    >
+                      {busyOn("all")
+                        ? CHECKOUT_LABEL[checkout!.step]
+                        : `Order ${current.priced} priced ${current.priced === 1 ? "line" : "lines"} · Creem`}
                     </button>
                   )}
-                  <button
-                    className="btn big"
-                    disabled={!ORDERING_ENABLED || phase !== "ready" || state.busy || current.priced === 0}
-                    title={ORDERING_ENABLED ? undefined : ORDERING_PAUSED}
-                    aria-busy={busyOn("all")}
-                    onClick={() => placeOrder(false)}
-                  >
-                    {busyOn("all")
-                      ? CHECKOUT_LABEL[checkout!.step]
-                      : runActive
-                        ? "Sourcing via Keenable…"
-                        : `Order ${current.priced} priced ${current.priced === 1 ? "line" : "lines"} · Creem`}
-                  </button>
                 </div>
               )}
             </div>
