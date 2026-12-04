@@ -250,7 +250,6 @@ function ModelBoard({
   states,
   hover,
   order,
-  materials,
   boxes,
   drop,
 }: {
@@ -259,7 +258,6 @@ function ModelBoard({
   states: Record<string, PartState>;
   hover: string | null;
   order: Map<string, number>;
-  materials: Materials;
   /** Draws placements the GLB has no model for, as boxes. */
   boxes: (placements: Placement[]) => React.ReactNode;
   /** Height parts fall from, in mm; 0 fades them in place. */
@@ -530,7 +528,6 @@ export default function BoardView({
             states={states}
             hover={hover}
             order={layout.order}
-            materials={materials}
             boxes={boxes}
             drop={drop}
           />

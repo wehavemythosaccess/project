@@ -2,9 +2,10 @@ import Link from "next/link";
 import Chrome from "@/components/Chrome";
 import Compare from "@/components/Compare";
 import ControlPreview from "@/components/ControlPreview";
-import Demo from "@/components/Demo";
+import LandingDemo from "@/components/LandingDemo";
 import HowItWorks from "@/components/HowItWorks";
 import ShaderBackground from "@/components/ShaderBackground";
+import SiteFooter from "@/components/SiteFooter";
 import SiteHeader from "@/components/SiteHeader";
 import SponsorBand from "@/components/SponsorBand";
 import SupplierInsights from "@/components/SupplierInsights";
@@ -80,13 +81,14 @@ export default function Page() {
           </section>
 
           <section className="pro-section demo-section">
-            <p className="eyebrow">Demo</p>
-            <h2>Order a real board.</h2>
+            <p className="eyebrow">Example · simulated prices</p>
+            <h2>See a real board sourced.</h2>
             <p className="body">
-              The sample is an open-source motor driver. Prices, suppliers and delays are simulated.
+              The sample is an open-source motor driver. Its parts are real; suppliers, prices and
+              dates in this example are simulated. Sign in to source and order your own board.
             </p>
             <div id="demo">
-              <Demo />
+              <LandingDemo />
             </div>
           </section>
 
@@ -160,28 +162,17 @@ export default function Page() {
           <section id="contact" className="band closing">
             <div className="pro-section">
               <h2>Send us your next board.</h2>
-              <p className="band-note">Upload it in the demo and see the whole order in a minute.</p>
+              <p className="band-note">Upload it on the order page and watch every part get a price.</p>
               <div className="closing-actions">
-                <a className="pro-btn" href="#demo">
-                  Try the demo
-                </a>
-                <Link className="pro-btn ghost" href="/dashboard/suppliers">
+                <Link className="pro-btn" href="/dashboard/order">
+                  Upload a board
+                </Link>
+                <Link className="pro-btn ghost" href="/example/suppliers">
                   I supply parts: see a report
                 </Link>
               </div>
             </div>
-            <footer className="pro-footer">
-              <span>© Sourcery 2026</span>
-              <span>Sample board: ODRI uDriver v3, BSD-3-Clause</span>
-              <a className="built-at" href="https://iterate.inc/arctic-express-hackathon" target="_blank" rel="noreferrer">
-                Built at
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/arctic-express.png" alt="Arctic Express Hackathon" width={80} height={27} />
-              </a>
-              <a href="/about">About us</a>
-              <a href="https://github.com/wehavemythosaccess/project">GitHub</a>
-              <a href="#intro">Back to top</a>
-            </footer>
+            <SiteFooter top="intro" home />
           </section>
         </div>
       </main>

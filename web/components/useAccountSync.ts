@@ -2,34 +2,26 @@
 
 import { useAuth } from "@clerk/nextjs";
 import { useEffect, useRef } from "react";
-import type { BomLine, Mode, Placement, SourcedItem } from "@/lib/types";
+import type { Placement } from "@/lib/types";
 
-interface DemoState {
+interface Board {
   name: string;
   placements: Placement[];
-  lines: BomLine[];
-  sourced: Record<string, SourcedItem>;
-  phase: string;
-  mode: Mode;
-  today: number;
-  paid: boolean;
-  /** Starts the demo on a saved board. */
+  lines: number;
+  /** True once the board has been sourced: only then is it kept. */
+  sourced: boolean;
+  /** Shows a saved board. */
   open: (placements: Placement[], name: string) => void;
 }
 
-const post = (url: string, body: unknown) =>
-  fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(
-    () => undefined, // saving to the account never blocks the demo
-  );
-
 /**
- * For signed-in customers: keeps every board they load and every order they place in their
- * account, and opens a saved board when the page is reached with `?board=<id>`.
+ * For signed-in customers: keeps every board they source in their account, and opens a saved
+ * board when the page is reached with `?board=<id>`. Orders are stored on the server when they
+ * are placed (POST /api/orders), not here.
  */
-export function useAccountSync({ name, placements, lines, sourced, phase, mode, today, paid, open }: DemoState) {
+export function useAccountSync({ name, placements, lines, sourced, open }: Board) {
   const { isSignedIn } = useAuth();
-  const savedBoard = useRef("");
-  const savedOrder = useRef("");
+  const saved = useRef("");
   const opened = useRef(false);
 
   useEffect(() => {
@@ -41,39 +33,21 @@ export function useAccountSync({ name, placements, lines, sourced, phase, mode, 
       .then((r) => (r.ok ? r.json() : null))
       .then((board) => {
         if (!board) return;
-        savedBoard.current = `${board.name}|${board.placements.length}`; // already in the account
+        saved.current = `${board.name}|${board.placements.length}`; // already in the account
         open(board.placements, board.name);
-        document.getElementById("demo")?.scrollIntoView();
       })
       .catch(() => undefined);
   }, [isSignedIn, open]);
 
-  // A board counts once it has been sourced.
   useEffect(() => {
-    if (!isSignedIn || phase !== "ready" || placements.length === 0) return;
+    if (!isSignedIn || !sourced || placements.length === 0) return;
     const key = `${name}|${placements.length}`;
-    if (savedBoard.current === key) return;
-    savedBoard.current = key;
-    post("/api/account/boards", { name, placements, lines: lines.length });
-  }, [isSignedIn, phase, name, placements, lines]);
-
-  useEffect(() => {
-    if (!isSignedIn || phase !== "ordered" || !today) return;
-    const key = `${today}|${paid}`;
-    if (savedOrder.current === key) return;
-    savedOrder.current = key;
-    const items = lines.flatMap((line) => {
-      const offer = sourced[line.id]?.offers[mode];
-      if (!offer) return [];
-      return { part: line.val, qty: line.qty, supplier: offer.supplier, unitPrice: offer.unitPrice, leadDays: offer.leadDays };
-    });
-    post("/api/account/orders", {
-      id: `SO-${String(today).slice(-8)}`,
-      boardName: name,
-      mode,
-      paid,
-      totalCents: Math.round(items.reduce((sum, l) => sum + l.unitPrice * l.qty, 0) * 100),
-      lines: items,
-    });
-  }, [isSignedIn, phase, today, paid, name, mode, lines, sourced]);
+    if (saved.current === key) return;
+    saved.current = key;
+    fetch("/api/account/boards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, placements, lines }),
+    }).catch(() => undefined); // saving to the account never blocks the order
+  }, [isSignedIn, sourced, name, placements, lines]);
 }

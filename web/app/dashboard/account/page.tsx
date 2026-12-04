@@ -1,0 +1,250 @@
+"use client";
+
+import { useClerk } from "@clerk/nextjs";
+import { useEffect, useState } from "react";
+import { Card, PageHead, Pending, Tag, send, useApi, type TagKind } from "@/components/workspace/ui";
+import type { Plan, Profile } from "@/lib/account";
+import { COUNTRIES, DEFAULT_COUNTRY } from "@/lib/countries";
+import { cents, day } from "@/lib/format";
+import { PLAN } from "@/lib/plan";
+
+// Account & billing: company and delivery address, the monitoring plan (Creem subscription), data
+// export and deleting the account.
+
+interface Account {
+  customer: { name: string; email: string };
+  profile: Profile;
+  plan: Plan;
+}
+
+const FIELDS: [keyof Profile, string, string?][] = [
+  ["company", "Company"],
+  ["vatId", "VAT id", "For invoices to a company"],
+  ["contact", "Contact person"],
+  ["phone", "Phone", "For the carrier"],
+  ["address1", "Address"],
+  ["address2", "Address line 2"],
+  ["postalCode", "Postal code"],
+  ["city", "City"],
+];
+
+const PLAN_STATUS: Record<string, [TagKind, string]> = {
+  none: ["off", "Not subscribed"],
+  trialing: ["on_track", "Free trial"],
+  active: ["on", "Active"],
+  past_due: ["fix", "Payment due"],
+  cancelled: ["off", "Cancelled"],
+  canceled: ["off", "Cancelled"],
+  expired: ["off", "Expired"],
+};
+const LIVE = ["trialing", "active", "past_due"];
+
+function ProfileForm({ initial }: { initial: Profile }) {
+  const [profile, setProfile] = useState<Profile>({ ...initial, country: initial.country || DEFAULT_COUNTRY });
+  const [state, setState] = useState<"" | "saving" | "saved">("");
+  const [error, setError] = useState("");
+  const set = (key: keyof Profile) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    setProfile((p) => ({ ...p, [key]: e.target.value }));
+    setState("");
+  };
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setState("saving");
+    setError("");
+    const r = await send<{ profile: Profile }>("/api/account", "PATCH", { profile });
+    if (r.ok && r.body?.profile) {
+      setProfile(r.body.profile);
+      setState("saved");
+    } else {
+      setError(r.body?.error ?? "The address could not be saved.");
+      setState("");
+    }
+  };
+
+  return (
+    <form className="ws-form" onSubmit={save}>
+      <div className="fields">
+        {FIELDS.map(([key, label, hint]) => (
+          <label key={key}>
+            {label}
+            {hint && <span>{hint}</span>}
+            <input value={profile[key]} onChange={set(key)} autoComplete="off" />
+          </label>
+        ))}
+        <label>
+          Country
+          <span>Where your orders ship, EU only</span>
+          <select value={profile.country} onChange={set("country")}>
+            {Object.entries(COUNTRIES)
+              .sort((a, b) => a[1].localeCompare(b[1]))
+              .map(([code, name]) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
+          </select>
+        </label>
+      </div>
+      <p className="muted small">
+        The country is where your orders ship, and the destination every sourcing run prices delivery to, including runs
+        your agents start. Sourcery delivers within the EU only.
+      </p>
+      <div className="ws-actions">
+        <button className="btn" disabled={state === "saving"}>
+          {state === "saving" ? "Saving…" : "Save address"}
+        </button>
+        {state === "saved" && <span className="muted small">Saved.</span>}
+        {error && <span className="ws-error small">{error}</span>}
+      </div>
+    </form>
+  );
+}
+
+function PlanCard({ plan, reload }: { plan: Plan; reload: () => void }) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [kind, label] = PLAN_STATUS[plan.status] ?? ["off", plan.status];
+  const live = LIVE.includes(plan.status);
+
+  const act = async (action: "subscribe" | "portal" | "cancel") => {
+    if (action === "cancel" && !window.confirm(`Cancel ${PLAN.name}? It stays on until the end of the current period.`)) return;
+    setBusy(action);
+    setError("");
+    const r = await send<{ url?: string; status?: string }>("/api/account/plan", "POST", { action });
+    if (r.ok && r.body?.url) {
+      window.location.assign(r.body.url);
+      return;
+    }
+    if (r.ok) reload();
+    else if (r.status === 503) setError("Payments are not configured on this deployment.");
+    else if (r.status === 404) setError(action === "portal" ? "Creem has no receipts for this account yet." : "This account has no subscription.");
+    else setError(r.body?.error ?? "Creem could not be reached.");
+    setBusy("");
+  };
+
+  return (
+    <Card title={PLAN.name} action={<Tag kind={kind}>{label}</Tag>}>
+      <div className="ws-form">
+        <p>{PLAN.description}</p>
+        <p>
+          <span className="ws-price">{cents(PLAN.priceCents)}</span> <span className="muted">per month</span>
+          {!live && PLAN.trialDays > 0 && <span className="muted"> · first {PLAN.trialDays} days free</span>}
+        </p>
+        {plan.currentPeriodEnd && (
+          <p className="muted small">
+            {plan.status === "cancelled" || plan.status === "canceled" ? "Ends" : "Renews"} on {day(Date.parse(plan.currentPeriodEnd))}
+          </p>
+        )}
+        <div className="ws-actions">
+          {!live && (
+            <button className="btn" onClick={() => act("subscribe")} disabled={busy !== ""}>
+              {busy === "subscribe" ? "Opening Creem…" : plan.status === "none" ? "Start the free trial" : "Subscribe again"}
+            </button>
+          )}
+          {plan.creemCustomerId && (
+            <button className="btn-s" onClick={() => act("portal")} disabled={busy !== ""}>
+              {busy === "portal" ? "Opening…" : live ? "Manage plan and receipts" : "Receipts and payment methods"}
+            </button>
+          )}
+          {live && plan.creemSubscriptionId && (
+            <button className="btn-s danger" onClick={() => act("cancel")} disabled={busy !== ""}>
+              {busy === "cancel" ? "Cancelling…" : "Cancel plan"}
+            </button>
+          )}
+        </div>
+        {error && <p className="ws-error small">{error}</p>}
+      </div>
+    </Card>
+  );
+}
+
+function DeleteAccount({ email }: { email: string }) {
+  const { signOut } = useClerk();
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const matches = email !== "" && typed.trim().toLowerCase() === email.toLowerCase();
+
+  const remove = async () => {
+    setBusy(true);
+    setError("");
+    const r = await send("/api/account", "DELETE", { confirm: typed.trim() });
+    if (r.ok) {
+      await signOut({ redirectUrl: "/" }).catch(() => window.location.assign("/"));
+      return;
+    }
+    setError(r.body?.error ?? "The account could not be deleted.");
+    setBusy(false);
+  };
+
+  return (
+    <Card title="Delete the account">
+      <div className="ws-form">
+        <p className="muted">
+          Deletes your saved boards, address, plan, sourcing runs and API keys, and signs you out. Orders stay in our books
+          without your name. A running plan is cancelled. This cannot be undone.
+        </p>
+        <label className="ws-inline">
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={email} aria-label="Type your email to confirm" autoComplete="off" />
+          <button className="btn-s danger" onClick={remove} disabled={!matches || busy}>
+            {busy ? "Deleting…" : "Delete my account"}
+          </button>
+        </label>
+        <p className="muted small">Type {email} to confirm.</p>
+        {error && <p className="ws-error small">{error}</p>}
+      </div>
+    </Card>
+  );
+}
+
+export default function AccountPage() {
+  const [account, reload] = useApi<Account>("/api/account");
+  const [planStarted, setPlanStarted] = useState(false);
+
+  // Back from the plan checkout (?plan=started): Creem confirms the subscription by webhook.
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get("plan") === "started") {
+      setPlanStarted(true);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
+
+  return (
+    <>
+      <PageHead
+        title="Account & billing"
+        note={account.state === "ok" ? `${account.data.customer.name} · ${account.data.customer.email}` : undefined}
+      />
+      {planStarted && (
+        <div className="ws-notice">
+          Thanks. Your plan starts as soon as Creem confirms the subscription.
+          <button className="btn-s ws-notice-action" onClick={reload}>
+            Check again
+          </button>
+        </div>
+      )}
+      <Pending loaded={account} />
+      {account.state === "ok" && (
+        <>
+          <Card title="Company and delivery address" note="Used for shipping and on your invoices">
+            <ProfileForm initial={account.data.profile} />
+          </Card>
+          <PlanCard plan={account.data.plan} reload={reload} />
+          <Card title="Your data">
+            <div className="ws-form">
+              <p className="muted">Download everything Sourcery stores for your account as one JSON file.</p>
+              <div className="ws-actions">
+                <a className="btn-s" href="/api/account/export" download>
+                  Download my data
+                </a>
+              </div>
+            </div>
+          </Card>
+          <DeleteAccount email={account.data.customer.email} />
+        </>
+      )}
+    </>
+  );
+}

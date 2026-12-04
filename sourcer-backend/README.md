@@ -42,12 +42,12 @@ cp .env.example .env                 # fill in KEENABLE_API_KEYS at least
 scripts/dev-db.sh                    # 1. local SpacetimeDB on port 3000 (leave it running)
 scripts/worker-identity.sh           # 2. create the worker identity (new terminal)
 scripts/publish.sh                   # 3. publish the module, allow that identity to write
-scripts/generate-bindings.sh           # 4. optional: regenerate the TypeScript bindings in module_bindings/
+scripts/generate-bindings.sh           # 4. after a module change: refresh the web app's bindings and copies
 scripts/worker.sh                    # 5. start the worker (leave it running, new terminal)
 scripts/upload-bom.sh sample-bom.csv # 6. queue a run without a frontend; prints the run id
 ```
 
-The TypeScript client bindings are committed in `module_bindings/` (the web app copies them). Regenerate them after every module change with `SPACETIME_BIN=... scripts/generate-bindings.sh` (output directory: `module_bindings/`, or the first argument) and commit the result.
+The TypeScript client bindings live only in the web app, `web/lib/sourcer/module_bindings/`, next to copies of `module/src/assemble.ts` and `module/src/pricing.ts`. Refresh all three after every module change with `SPACETIME_BIN=... scripts/generate-bindings.sh` and commit the result; `scripts/generate-bindings.sh --check` reports stale copies.
 
 `upload-bom.sh` calls the same `upload_bom_csv` reducer the frontend calls, with the worker token (`STDB_TOKEN` or the stored one). With the locally installed CLI set `SPACETIME_BIN` to a wrapper that passes `--root-dir`; `dev-db.sh` takes `STDB_PORT` and `STDB_DATA_DIR`, and `SOURCER_STATE_DIR` moves the identity files.
 
@@ -86,7 +86,7 @@ Tables to subscribe to, all filtered by `run_id`: `run`, `shard`, `query`, `line
 The one snippet needed (after `spacetime generate`). There is no frontend in this folder; the web app in `web/` owns it:
 
 ```js
-import { DbConnection, tables } from './module_bindings/index.ts';
+import { DbConnection, tables } from '../web/lib/sourcer/module_bindings/index.ts';
 
 const conn = DbConnection.builder()
   .withUri('ws://127.0.0.1:3000')

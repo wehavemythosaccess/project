@@ -313,13 +313,13 @@ hashes the key (SHA-256) and looks it up in `api_key`. Tools:
   (at most 40 lines, 6 BOMs per hour per customer). Lines are merged by part and package; passives
   are sent as `"<value> <package>"` with kind `generic`.
 - `get_quote`: reads the run document and prices each line per plan in EUR with the ECB rates
-  (same rules as `web/lib/sourcer/doc.ts`). Lines without an in-stock offer are `unavailable`;
+  (the shared rules in `module/src/pricing.ts`, which the web app uses as a copy). Lines without an in-stock offer are `unavailable`;
   pending lines turn unavailable 20 minutes after the quote.
-- `place_order`: prices the quote, calls the web app's `POST /api/checkout` with the order id
-  (`mcp-` and 12 hex digits), then writes the order like the `place_order` reducer: `purchase_order`
-  (status `placed`, `run_id` = the quote's run) and `purchase_order_line`, plus the owner in
-  `agent_order`. The web app's Creem webhook moves it on (`paid`, `ordering`, `ordered`) with
-  `set_order_status`, as for every order.
+- `place_order`: creates the order from the quote's run with `module/src/orders.ts` (priced on the
+  server, owner = the key's customer, id `SO-` and 12 hex digits), then asks the web app's
+  `POST /api/checkout` (header `x-sourcery-secret`) for a Creem checkout of that stored order and
+  records it. The web app's Creem webhook moves it on (`paid`, `ordering`, `ordered`) through
+  `/route/web/order/status`, as for every order.
 - `list_orders`, `get_order`: the caller's orders, read from `purchase_order` and its lines.
 
 Sign-in (OAuth 2.1): agents that speak MCP OAuth (Codex, Claude Code) need no key. A request
@@ -341,6 +341,31 @@ it the `/agent/*` routes answer 403, so no keys can be made) and `MCP_WEB_URL` (
 base URL; without it `place_order` reports that ordering is not configured; module HTTP calls to
 loopback addresses fail). The deploy writes them from the repo secret `SOURCER_MCP_SECRET` and the repo variable
 `MCP_WEB_URL`.
+
+## Owners and access (`module/src/access.ts`)
+
+`run.owner_id` and `purchase_order.owner_id` hold the Clerk user id (JWT subject) of the customer;
+`upload_bom_csv` and `request_run` set it from the caller's token, MCP runs from the API key. The
+run and order tables stay public, but row-level security limits every caller to the rows of the
+runs and orders it holds a grant for in `access_grant`: the customer's session identity, plus the
+worker and `SERVICE_IDENTITIES` for everything. Runs and orders from before grants existed get the
+staff grants on the first writer call after the deploy (`migration_mark` `grants_v1`). The view
+`run_queue` (`created_at`, `status` of every queued or running run, no ids) lets a customer see how
+many runs are ahead of theirs. `cancel_run` takes only the caller's own run.
+
+## Web app routes (`module/src/web_routes.ts`)
+
+`/v1/database/sourcer/route/web/*`, header `x-sourcery-secret: <SOURCER_MCP_SECRET>`, called by the
+web server for its signed-in customers (it passes their Clerk user id) and admins (`user=*`, checked
+by the web server against `ADMIN_EMAILS`): `GET /web/runs?user=`, `GET /web/run?id=` (run and live
+document), `GET /web/orders?user=`, `GET /web/order?id=` (lines and `events`),
+`POST /web/orders {userId, runId, mode, picks, board, destination}` (the order is priced here from
+the run with `pricing.ts`; lines without a price are left out and listed in `unpriced`),
+`POST /web/order/checkout {id, record}`, `POST /web/order/status {id, status, detail, actor, paidCents?,
+paymentId?, supplierOrderId?, lines?, force?}` (`force` only with `actor: "admin"`), `GET /web/ops`,
+`POST /web/settings`, `POST /web/rescue {keys}` or `{unrescue}`, `POST /web/profile {userId, destination}`,
+`GET /web/export?user=`, `POST /web/account/delete {userId}` (deletes the customer's runs, keys and
+quotes; their orders stay for the books without an owner).
 
 ## Run document (what `assemble.ts` returns and `run_doc.json` stores)
 
@@ -423,10 +448,14 @@ scope and subject finishes, its findings replace the earlier ones of that scope 
 finding that was dismissed stays dismissed if the same `ref` and `category` come back.
 `integration_status` rows are only as fresh as `checked_at` (the worker writes them every minute).
 
-Reducers any user may call (`README.md`, "Callers"):
+Reducers of the staff (worker and `SERVICE_IDENTITIES`); admins reach them through the web app's
+`/route/web/settings` and `/route/web/rescue`:
 
 - `set_settings(margin_pct f64, on_time_target f64, min_lines u32, auto_rescue_days u32)`, clamped to 0..50, 50..100, 1..100, 1..14.
 - `rescue_lines(keys string[])`, 1..200 keys of the form `<orderId>:<lineIndex>`; `unrescue_line(key)`. A rescue records the decision only; no order is placed.
+
+Reducers any user may call (`README.md`, "Callers"):
+
 - `request_risk_analysis(id, scope, subject, input_json)`. `id` is chosen by the caller (`[A-Za-z0-9_.:-]`, up to 160), a repeated id is ignored. At most 20 analyses wait at a time.
   - `run`: `subject` is a run id, `input_json` is `""`. The worker also queues this by itself for every run that ends `complete` or `partial`, with id `run:<run id>`.
   - `orders`: `subject` `""`, `input_json` `{"today": "2026-12-03", "lines": [{"ref": "SO-1042:3", "part": "", "qty": 0, "supplier": "", "customer": "", "line_value_eur": 0, "promised": "2026-12-01", "delay_days": 0, "rescue_cost_eur": 0}], "suppliers": [...]}`. Only `ref` is required; every other field is passed to the model as it is. `suppliers` is optional context.
@@ -482,13 +511,14 @@ any status that is not final (ordered, failed, cancelled) -> failed | cancelled
 Skipping ahead is allowed (`placed -> paid` directly), repeating the current status keeps it and only stores a non-empty `checkout_id` or `detail`,
 any other move is refused with an error. A line starts `pending`.
 
-Reducers any user may call (`README.md`, "Callers"; orders have no owner, so every user who knows
-an order id can move it forward or cancel it). HTTP body keys are snake_case,
-`POST /v1/database/sourcer/call/<reducer>` with a JSON object, like `upload_bom_csv`:
+Every order has an owner (`owner_id`, the Clerk user id; `""` for orders from before owners were
+stored). Customers create, pay and read orders only through the web app, which calls the routes in
+"Web app routes" below; every status change is recorded in `order_event` (private). Reducers of
+the staff (worker and `SERVICE_IDENTITIES`), for the worker and server-side tools. HTTP body keys are
+snake_case, `POST /v1/database/sourcer/call/<reducer>` with a JSON object:
 
 - `place_order {"id", "run_id", "board", "mode", "total_cents", "lines_json"}`. `id` is 1..80
-  characters of `[A-Za-z0-9_.:-]`; a second call with an existing `id` does nothing, whatever its
-  arguments. `lines_json` is a JSON array (1..2000 entries, at most 1 000 000 characters) of
+  characters of `[A-Za-z0-9_.:-]`; an existing `id` is refused. `lines_json` is a JSON array (1..2000 entries, at most 1 000 000 characters) of
   `{"part", "mpn"?, "qty", "supplier", "supplier_pn"?, "unit_price_eur", "lead_days", "source_url"?}`;
   the array index is the line index. `part` and `supplier` are required, `qty` is an integer
   1..10 000 000, `unit_price_eur` 0..1 000 000, `lead_days` an integer 0..3650; strings are bounded

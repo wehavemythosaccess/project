@@ -1,8 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useState } from "react";
+import { day, eurAmount } from "@/lib/format";
 import {
   DAY,
+  completeBy,
+  isOpen,
   lineStatus,
   lineTotal,
   orderTotal,
@@ -11,15 +15,9 @@ import {
   type Order,
 } from "@/lib/orders";
 
-export const eur = (value: number) =>
-  new Intl.NumberFormat("en-IE", {
-    style: "currency",
-    currency: "EUR",
-    maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2,
-  }).format(value);
-export const pct = (value: number) => `${Math.round(value * 100)}%`;
-export const day = (ms: number) =>
-  new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short" }).format(new Date(ms));
+// Building blocks of the control center pages. Amounts use the report style of lib/format.ts.
+export const eur = eurAmount;
+export { day, pct } from "@/lib/format";
 
 export function PageHead({ title, note, children }: { title: string; note?: string; children?: React.ReactNode }) {
   return (
@@ -76,12 +74,19 @@ const STATUS_LABEL: Record<LineStatus, string> = {
   on_track: "On track",
   late: "Late",
   rescued: "Rescued",
+  pending: "Awaiting payment",
+  dropped: "Not ordered",
 };
 
 /** Status as marker shape plus label, so it never depends on colour alone. */
 export function Tag({ kind, children }: { kind: LineStatus | "fix" | "opportunity" | "off" | "on"; children?: React.ReactNode }) {
-  return <span className={`tag ${kind}`}>{children ?? STATUS_LABEL[kind as LineStatus]}</span>;
+  const look = kind === "pending" || kind === "dropped" ? "off" : kind;
+  return <span className={`tag ${look}`}>{children ?? STATUS_LABEL[kind as LineStatus]}</span>;
 }
+
+/** Tag kind for a backend order status. */
+export const orderStatusKind = (status: string): "on_track" | "delivered" | "late" | "off" =>
+  status === "ordered" ? "delivered" : status === "paid" || status === "ordering" ? "on_track" : status === "failed" ? "late" : "off";
 
 export function Card({ title, note, action, children }: { title?: string; note?: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -155,7 +160,11 @@ export function ColumnChart({ columns }: { columns: { label: string; value: numb
   );
 }
 
-export function OrdersTable({ orders, now }: { orders: Order[]; now: number }) {
+/**
+ * Orders with their lines on click. `detail` links each order to its own page (admin); live orders
+ * show their backend status under the delivery state.
+ */
+export function OrdersTable({ orders, now, detail }: { orders: Order[]; now: number; detail?: (order: Order) => string }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <div className="table-scroll">
@@ -178,42 +187,52 @@ export function OrdersTable({ orders, now }: { orders: Order[]; now: number }) {
             const statuses = order.lines.map((l) => lineStatus(l, order, now));
             const delivered = statuses.filter((s) => s === "delivered").length;
             const late = statuses.filter((s) => s === "late").length;
-            const eta = Math.max(...order.lines.map((l) => order.placedAt + (l.leadDays + l.delayDays) * DAY));
+            const inTransit = statuses.some(isOpen);
+            const eta = completeBy(order);
+            const unpaid = order.source === "live" && statuses.length > 0 && statuses.every((s) => s === "pending" || s === "dropped");
             return (
               <Fragment key={order.id}>
                 <tr className="clickable" aria-expanded={open === order.id} onClick={() => setOpen(open === order.id ? null : order.id)}>
                   <td>
-                    <strong>{order.id}</strong>
-                    {order.source === "demo" && <span className="sub">From the demo</span>}
+                    {detail ? (
+                      <Link className="link" href={detail(order)} onClick={(e) => e.stopPropagation()}>
+                        <strong>{order.id}</strong>
+                      </Link>
+                    ) : (
+                      <strong>{order.id}</strong>
+                    )}
                   </td>
                   <td>
                     {order.customer}
-                    <span className="sub">{order.destination}</span>
+                    {order.destination && <span className="sub">{order.destination}</span>}
                   </td>
-                  <td>{order.board}</td>
-                  <td>{day(order.placedAt)}</td>
+                  <td>{order.board || "–"}</td>
+                  <td>{order.placedAt ? day(order.placedAt) : "–"}</td>
                   <td className="cap">{order.mode}</td>
                   <td className="num">{eur(orderTotal(order))}</td>
                   <td>
                     <span className="meter" aria-hidden>
-                      <span style={{ width: `${(delivered / order.lines.length) * 100}%` }} />
+                      <span style={{ width: `${order.lines.length ? (delivered / order.lines.length) * 100 : 0}%` }} />
                     </span>
                     {delivered} / {order.lines.length}
                   </td>
-                  <td>{day(eta)}</td>
+                  <td>{eta && !unpaid ? day(eta) : "–"}</td>
                   <td>
-                    {delivered === order.lines.length ? (
-                      <Tag kind="delivered" />
+                    {order.status && (unpaid || !inTransit) && order.source === "live" ? (
+                      <Tag kind={orderStatusKind(order.status)}>{order.status}</Tag>
                     ) : late ? (
                       <Tag kind="late">{late} late</Tag>
-                    ) : (
+                    ) : inTransit ? (
                       <Tag kind="on_track" />
+                    ) : (
+                      <Tag kind="delivered" />
                     )}
+                    {order.status && order.source === "live" && inTransit && <span className="sub">{order.status}</span>}
                   </td>
                 </tr>
                 {open === order.id &&
                   order.lines.map((line, i) => (
-                    <tr key={i} className="subrow">
+                    <tr key={line.index} className="subrow">
                       <td />
                       <td colSpan={2}>
                         {line.part}
@@ -223,12 +242,12 @@ export function OrdersTable({ orders, now }: { orders: Order[]; now: number }) {
                       </td>
                       <td colSpan={2}>
                         {line.supplier}
-                        <span className="sub">
-                          {line.origin} · {line.carrier}
-                        </span>
+                        {(line.origin || line.carrier) && (
+                          <span className="sub">{[line.origin, line.carrier].filter(Boolean).join(" · ")}</span>
+                        )}
                       </td>
                       <td className="num">{eur(lineTotal(line))}</td>
-                      <td>{line.delayDays > 0 ? `+${line.delayDays} d` : "On time"}</td>
+                      <td>{line.delayDays > 0 ? `+${line.delayDays} d` : isOpen(statuses[i]) || statuses[i] === "delivered" ? "On time" : "–"}</td>
                       <td>{day(order.placedAt + (line.leadDays + line.delayDays) * DAY)}</td>
                       <td>
                         <Tag kind={statuses[i]} />

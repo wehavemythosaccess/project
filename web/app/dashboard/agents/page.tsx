@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Card, PageHead, Tag, eur } from "@/components/dashboard/ui";
+import { Card, PageHead, Tag } from "@/components/workspace/ui";
+import { eur } from "@/lib/format";
 import type { AgentKey, AgentOrder } from "@/app/api/agents/route";
 
 // Setup for the Sourcery MCP server, which runs inside the SpacetimeDB sourcing backend.

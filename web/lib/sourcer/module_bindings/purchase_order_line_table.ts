@@ -25,4 +25,6 @@ export default __t.row({
   status: __t.string(),
   supplierOrderId: __t.string().name("supplier_order_id"),
   detail: __t.string(),
+  category: __t.string(),
+  origin: __t.string(),
 });

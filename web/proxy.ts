@@ -1,7 +1,8 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-// Pages that need a signed-in customer. API routes check the session themselves and answer 401.
-const needsLogin = createRouteMatcher(["/account(.*)"]);
+// Pages that need a signed-in customer. API routes check the session themselves and answer 401;
+// /admin pages also check ADMIN_EMAILS on the server.
+const needsLogin = createRouteMatcher(["/dashboard(.*)", "/admin(.*)", "/account(.*)"]);
 
 export default clerkMiddleware(
   async (auth, request) => {

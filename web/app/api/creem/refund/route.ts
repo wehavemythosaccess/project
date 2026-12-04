@@ -1,28 +1,26 @@
-import { CreemError, isConfigured, isTestMode, refundOrder, verifyRedirect } from "@/lib/creem";
+import { requireAdmin } from "@/lib/account";
+import { backendFailure } from "@/lib/api";
+import { CreemError, isConfigured, refundOrder } from "@/lib/creem";
+import { getOrder, setOrderStatus } from "@/lib/sourcer/server";
 
-// Money-back guarantee: refunds an order in full through Creem. The caller proves
-// it paid for the order by sending back the signed query string Creem appended to
-// the success redirect. Enabled against Creem's test API only, until the server
-// tracks which orders really ran late.
-
+// Admin: refunds a paid order in full through Creem and cancels it. { orderId }.
 export async function POST(request: Request) {
+  const admin = await requireAdmin();
+  if (admin instanceof Response) return admin;
   if (!isConfigured()) return Response.json({ error: "Creem is not configured." }, { status: 503 });
-  if (!isTestMode()) {
-    return Response.json({ error: "Refunds from the demo are test-mode only." }, { status: 403 });
-  }
-
-  const body = await request.json().catch(() => null);
-  const params = new URLSearchParams(String(body?.receipt ?? ""));
-  const orderId = params.get("order_id");
-  if (!orderId || !verifyRedirect(params)) {
-    return Response.json({ error: "This order could not be verified." }, { status: 400 });
-  }
-
+  const orderId = (await request.json().catch(() => null))?.orderId;
+  if (typeof orderId !== "string") return Response.json({ error: "orderId is required." }, { status: 400 });
   try {
-    return Response.json(await refundOrder(orderId));
+    const order = await getOrder(orderId);
+    if (!order) return Response.json({ error: "Unknown order." }, { status: 404 });
+    if (!order.payment_id) return Response.json({ error: "This order has no recorded Creem payment." }, { status: 409 });
+    const refund = await refundOrder(order.payment_id);
+    const updated = await setOrderStatus(order.id, {
+      status: "cancelled", actor: "admin", force: true, detail: `Refunded in full via Creem (${refund.status}) by ${admin.email}.`,
+    });
+    return Response.json({ refund, order: updated });
   } catch (error) {
-    const status = error instanceof CreemError && error.status === 404 ? 404 : 502;
-    const message = error instanceof CreemError ? error.message : "Creem did not refund the order.";
-    return Response.json({ error: message }, { status });
+    if (error instanceof CreemError) return Response.json({ error: error.message }, { status: error.status === 404 ? 404 : 502 });
+    return backendFailure(error);
   }
 }

@@ -68,6 +68,9 @@ else
 fi
 
 # 4. Worker. Without Keenable keys or an anchor result set the database still runs, but runs stay queued.
+# The recorded demo dataset (worker/sourcer/demo.py) is not loaded into this database unless
+# SOURCER_DEMO=1 is set on purpose: its stock and prices are partly invented.
+export SOURCER_DEMO=${SOURCER_DEMO:-0}
 if [ "$published" = 0 ]; then
   :
 elif [ -n "${KEENABLE_API_KEYS:-}${KEENABLE_KEYS_FILE:-}" ] && [ -n "${SOURCER_ANCHOR_RESULT_SET:-}" ]; then

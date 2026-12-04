@@ -1,39 +1,27 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  getOrders,
-  loadSettings,
-  supplierAdvice,
-  supplierStats,
-  type Advice,
-  type Order,
-  type SupplierStats,
-} from "@/lib/orders";
+import { DEFAULT_SETTINGS, supplierStats, type Order, type SupplierStats } from "@/lib/orders";
+import { supplierAdvice, type Recommendation } from "@/lib/report";
+import { sampleOrders } from "@/lib/sample";
 
 export interface SampleData {
   orders: Order[];
   stats: SupplierStats[];
-  advice: Advice[];
+  advice: Recommendation[];
 }
 
 /**
- * The orders the control center shows, with the same supplier analysis,
- * so the landing page and the dashboard never disagree. Null until loaded.
+ * The example orders of /example with the same supplier analysis, so the landing page and the
+ * example control center never disagree. Null until mounted (the dates depend on the clock).
  */
 export function useSampleData(): SampleData | null {
   const [data, setData] = useState<SampleData | null>(null);
 
   useEffect(() => {
-    let live = true;
-    getOrders(Date.now()).then((orders) => {
-      if (!live) return;
-      const stats = supplierStats(orders);
-      setData({ orders, stats, advice: supplierAdvice(stats, loadSettings()) });
-    });
-    return () => {
-      live = false;
-    };
+    const orders = sampleOrders(Date.now());
+    const stats = supplierStats(orders);
+    setData({ orders, stats, advice: supplierAdvice(orders, stats, DEFAULT_SETTINGS) });
   }, []);
 
   return data;

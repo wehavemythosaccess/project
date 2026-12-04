@@ -1,30 +1,27 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { SOURCER_ROUTES, sourcerSecret } from "../config";
 
 // Server-only link to the ordering MCP server, which lives in the SpacetimeDB module
 // (sourcer-backend/module/src/agent.ts). Agents talk to the module directly; the web app only
 // manages API keys and reads the customer's agent orders through the module's /route/agent/*
 // endpoints (shared secret SOURCER_MCP_SECRET). Agent orders are ordinary purchase_order rows:
-// the module sends their id to POST /api/checkout, and the Creem webhook reports their status
-// like any other order (lib/sourcer/orders.ts).
-
-const BASE = process.env.NEXT_PUBLIC_SOURCER_URL?.replace(/\/$/, "");
-const DB = process.env.NEXT_PUBLIC_SOURCER_DB || "sourcer";
-const SECRET = process.env.SOURCER_MCP_SECRET ?? "";
+// the module asks POST /api/checkout for their Creem checkout, and the Creem webhook reports their
+// status like any other order (lib/sourcer/server.ts).
 
 /** True when the web app can reach the MCP server's management routes. */
-export const agentConfigured = Boolean(BASE && SECRET.length >= 24);
+export const agentConfigured = Boolean(SOURCER_ROUTES && sourcerSecret().length >= 24);
 
 /** The URL agents connect to, or null without a sourcing backend. */
-export const mcpUrl = BASE ? `${BASE}/v1/database/${DB}/route/mcp` : null;
+export const mcpUrl = SOURCER_ROUTES ? `${SOURCER_ROUTES}/mcp` : null;
 
 export class AgentBackendError extends Error {}
 
 /** Calls a /route/agent/* endpoint of the module and returns its JSON. */
 export async function agentRoute<T>(path: string, init?: { method?: "GET" | "POST"; body?: unknown }): Promise<T> {
   if (!agentConfigured) throw new AgentBackendError("The MCP server is not configured (NEXT_PUBLIC_SOURCER_URL, SOURCER_MCP_SECRET).");
-  const res = await fetch(`${BASE}/v1/database/${DB}/route/agent/${path}`, {
+  const res = await fetch(`${SOURCER_ROUTES}/agent/${path}`, {
     method: init?.method ?? "GET",
-    headers: { "x-sourcery-secret": SECRET, "Content-Type": "application/json" },
+    headers: { "x-sourcery-secret": sourcerSecret(), "Content-Type": "application/json" },
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),
     cache: "no-store",
     signal: AbortSignal.timeout(10_000),

@@ -14,7 +14,7 @@ export default function SignInPage() {
       <p>Sign in to keep your boards and orders in one place.</p>
       {/* The form reads the URL, so it streams in after the static shell. */}
       <Suspense fallback={<p>Loading…</p>}>
-        <SignIn fallbackRedirectUrl="/account" signUpFallbackRedirectUrl="/account" />
+        <SignIn fallbackRedirectUrl="/dashboard" signUpFallbackRedirectUrl="/dashboard" />
       </Suspense>
     </main>
   );

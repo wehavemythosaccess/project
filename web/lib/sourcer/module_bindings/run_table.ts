@@ -28,4 +28,5 @@ export default __t.row({
   queriesOk: __t.u32().name("queries_ok"),
   docVersion: __t.u32().name("doc_version"),
   note: __t.string(),
+  ownerId: __t.string().name("owner_id"),
 });

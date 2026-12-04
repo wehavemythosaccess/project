@@ -1,28 +1,23 @@
 import { createHash } from "node:crypto";
+import { promoCodes } from "./config";
+import { PLAN } from "./plan";
 
 // Server-side Creem client. Everything Sourcery does with Creem goes through here:
 // per-order products, discounts, checkouts, the signed return, the customer portal,
 // refunds and the monitoring subscription.
 //
 // Env: CREEM_API_KEY, CREEM_PRODUCT_ID (fallback product charged with a custom
-// price), optional CREEM_API_BASE (defaults to the test API) and
-// CREEM_PLAN_PRODUCT_ID (skips the lookup of the monitoring plan).
+// price), optional CREEM_API_BASE (defaults to the test API),
+// CREEM_PLAN_PRODUCT_ID (skips the lookup of the monitoring plan) and
+// SOURCERY_PROMO_CODES (lib/config.ts).
 
 const API_BASE = process.env.CREEM_API_BASE ?? "https://test-api.creem.io";
 
 export const MIN_CENTS = 100;
 export const MAX_CENTS = 99_999_999;
 
-/** Promo codes the demo accepts, in percent off. Each use becomes a one-time Creem discount. */
-export const PROMOS: Record<string, number> = { HACKATHON10: 10, KEENABLE5: 5 };
-
-export const PLAN = {
-  name: "Sourcery Monitor",
-  description:
-    "Continuous supply-chain monitoring for your boards: delivery tracking, risk alerts and automatic rescue orders.",
-  priceCents: 4900,
-  trialDays: 14,
-};
+/** Percent off for a promo code (SOURCERY_PROMO_CODES), 0 for an unknown one. */
+export const promoPct = (code: string | undefined) => promoCodes()[code?.trim().toUpperCase() ?? ""] ?? 0;
 
 export class CreemError extends Error {
   constructor(
@@ -68,6 +63,8 @@ export interface OrderCheckoutInput {
 
 export interface OrderCheckout {
   url: string;
+  /** Creem's checkout id, '' if it sent none. */
+  checkoutId: string;
   requestId: string;
   /** "order" = a product created for this order; "fallback" = the shared product with a custom price. */
   product: "order" | "fallback";
@@ -112,7 +109,7 @@ export async function createOrderCheckout(input: OrderCheckoutInput): Promise<Or
   // A promo code becomes a single-use Creem discount bound to this product.
   let discountCode: string | undefined;
   let discountPct = 0;
-  const pct = PROMOS[input.promoCode?.trim().toUpperCase() ?? ""];
+  const pct = promoPct(input.promoCode);
   if (pct) {
     try {
       const discount = await creem<{ code: string }>("POST", "/v1/discounts", {
@@ -130,7 +127,7 @@ export async function createOrderCheckout(input: OrderCheckoutInput): Promise<Or
     }
   }
 
-  const checkout = await creem<{ checkout_url?: string }>("POST", "/v1/checkouts", {
+  const checkout = await creem<{ id?: string; checkout_url?: string }>("POST", "/v1/checkouts", {
     product_id: productId,
     request_id: requestId,
     units: 1,
@@ -151,6 +148,7 @@ export async function createOrderCheckout(input: OrderCheckoutInput): Promise<Or
   if (!checkout.checkout_url) throw new CreemError(502, "Creem returned no checkout URL.");
   return {
     url: checkout.checkout_url,
+    checkoutId: checkout.id ?? "",
     requestId,
     product: customPrice ? "fallback" : "order",
     discountPct,
@@ -182,7 +180,12 @@ export async function portalLink(customerId: string): Promise<string | null> {
   }
 }
 
-/** Refunds the payment of an order in full. */
+/** Cancels a subscription at the end of its period. */
+export async function cancelSubscription(subscriptionId: string): Promise<void> {
+  await creem("POST", `/v1/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {});
+}
+
+/** Refunds the payment of a Creem order (Creem's order id, not ours) in full. */
 export async function refundOrder(orderId: string): Promise<{ status: string }> {
   const found = await creem<{ items?: { id: string; type?: string }[] }>(
     "GET",
@@ -224,15 +227,15 @@ async function planProductId(): Promise<string> {
   return product.id;
 }
 
-/** Checkout for the monitoring subscription, with a free trial. */
-export async function createPlanCheckout(successUrl: string, customerId?: string) {
+/** Checkout for the monitoring subscription, with a free trial. `userId` ties it to the account (webhook). */
+export async function createPlanCheckout(successUrl: string, userId: string, email: string, customerId?: string) {
   const checkout = await creem<{ checkout_url?: string }>("POST", "/v1/checkouts", {
     product_id: await planProductId(),
     request_id: `plan-${crypto.randomUUID()}`,
     trial_period_days: PLAN.trialDays,
-    ...(customerId ? { customer: { id: customerId } } : {}),
+    ...(customerId ? { customer: { id: customerId } } : email ? { customer: { email } } : {}),
     success_url: successUrl,
-    metadata: { plan: "monitor" },
+    metadata: { plan: "monitor", userId },
   });
   if (!checkout.checkout_url) throw new CreemError(502, "Creem returned no checkout URL.");
   return checkout.checkout_url;

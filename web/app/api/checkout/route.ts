@@ -1,163 +1,67 @@
-import {
-  CreemError,
-  MAX_CENTS,
-  MIN_CENTS,
-  createOrderCheckout,
-  isConfigured,
-  verifyRedirect,
-} from "@/lib/creem";
-import { createCart, findByMpns, mpnKey, MouserError, searchableMpn, type CartItem } from "@/lib/mouser";
+import { timingSafeEqual } from "node:crypto";
+import { getCustomer, unauthorized } from "@/lib/account";
+import { CheckoutError, checkoutFor } from "@/lib/checkout";
+import { sourcerSecret } from "@/lib/config";
+import { CreemError, isConfigured, verifyRedirect } from "@/lib/creem";
+import { MouserError } from "@/lib/mouser";
+import { BackendError, getOrder, recordCheckout, type OrderJson } from "@/lib/sourcer/server";
 
-// Creem checkout for the whole BOM. Each order gets its own Creem product priced
-// at the order total; see lib/creem.ts. Without CREEM_API_KEY the route answers
-// 503 and the UI falls back to a demo order.
+// POST /api/checkout: the Creem checkout of a stored order. The amount comes from the order's
+// lines as the sourcing backend priced them (lib/checkout.ts), never from the request.
 //
-// Request bodies:
-//   { items: [...], extraCents?, board?, lines?, mode?, promoCode? }
-//       Each item is { mouserPartNumber, quantity, unitPrice? } or { mpn, quantity, unitPrice }.
-//       `mpn` items are looked up at Mouser (exact manufacturer part number, enough stock;
-//       needs MOUSER_SEARCH_API_KEY); found ones join the cart, the rest are charged at
-//       `unitPrice` and not ordered. Creates a Mouser cart from the parts (lib/mouser.ts) and
-//       charges its price (+ MNEMOS_MARGIN_PCT) plus `extraCents`, the demo price of lines
-//       with no Mouser part (not ordered). `cartKey` and `cartTotalCents` go into the Creem
-//       metadata, and POST /api/webhooks/creem orders that cart after payment. On
-//       `mouserPartNumber` items, `unitPrice` only prices mock carts (no MOUSER_ORDER_API_KEY).
-//   { amountCents, board?, lines?, mode?, promoCode? }
-//       Demo flow with mocked client-side prices. Nothing is ordered at a supplier.
-// Both shapes take an optional `orderId` (the order in the sourcing database, [A-Za-z0-9_-]{1,64});
-// it goes into the Creem metadata so the webhook can report the order's status.
-// Both shapes take an optional `returnPath`, where Creem's success redirect lands: "/" (the
-// default) or "/dashboard/order". Any other value is ignored and means "/".
+//   Signed-in customer:  { orderId, promoCode? }. Only the customer's own order, while it is
+//                        placed or priced. Answers { url, order }.
+//   The MCP server:      header x-sourcery-secret, { order, userId, promoCode? }. The module
+//                        sends the order it just stored and records the checkout itself (it waits
+//                        for this answer, so the web app must not call it back). Answers { url, record }.
+//
+// Without CREEM_API_KEY the route answers 503: nothing can be paid, and nothing is marked paid.
 
-const MAX_ITEMS = 200;
-/** Mouser order numbers look like "595-DRV8353SRTAT": a 2-4 digit prefix, a dash, no spaces. */
-const MOUSER_PN = /^\d{2,4}-\S{1,56}$/;
-/** Order id in the sourcing database, e.g. "SO-D123456". */
-const ORDER_ID = /^[A-Za-z0-9_-]{1,64}$/;
-/** Pages Creem may redirect to after payment. */
-const RETURN_PATHS = ["/", "/dashboard/order"];
-const MARGIN =Math.max(0, Number(process.env.MNEMOS_MARGIN_PCT) || 0) / 100;
+const ORDER_ID = /^[\w.:-]{1,80}$/;
 
-interface Lookup {
-  mpn: string;
-  quantity: number;
-  unitPrice: number;
+function fromModule(request: Request): boolean {
+  const secret = sourcerSecret();
+  const given = request.headers.get("x-sourcery-secret") ?? "";
+  return secret.length >= 24 && given.length === secret.length && timingSafeEqual(Buffer.from(given), Buffer.from(secret));
 }
 
-function parseItems(value: unknown): { cart: CartItem[]; lookups: Lookup[] } | null {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_ITEMS) return null;
-  const cart: CartItem[] = [];
-  const lookups: Lookup[] = [];
-  for (const v of value) {
-    const { mouserPartNumber, mpn, quantity, unitPrice } = (v ?? {}) as Record<string, unknown>;
-    const qty = Number(quantity);
-    const price = Number(unitPrice);
-    const hasPrice = Number.isFinite(price) && price >= 0;
-    if (!Number.isInteger(qty) || qty < 1 || qty > 1_000_000) return null;
-    if (typeof mouserPartNumber === "string") {
-      if (!MOUSER_PN.test(mouserPartNumber)) return null;
-      cart.push({ mouserPartNumber, quantity: qty, ...(hasPrice ? { unitPrice: price } : {}) });
-    } else if (typeof mpn === "string" && mpn.trim() && mpn.length <= 80 && hasPrice) {
-      lookups.push({ mpn: mpn.trim(), quantity: qty, unitPrice: price });
-    } else {
-      return null;
-    }
-  }
-  return { cart, lookups };
-}
-
-/** Several BOM lines can map to the same Mouser part: one cart line per part. */
-function mergeItems(items: CartItem[]): CartItem[] {
-  const merged = new Map<string, CartItem>();
-  for (const item of items) {
-    const same = merged.get(item.mouserPartNumber);
-    if (same) same.quantity += item.quantity;
-    else merged.set(item.mouserPartNumber, { ...item });
-  }
-  return [...merged.values()];
-}
+const fail = (error: unknown) => {
+  if (error instanceof CheckoutError || error instanceof BackendError) return Response.json({ error: error.message }, { status: error.status });
+  if (error instanceof MouserError) return Response.json({ error: error.message }, { status: 502 });
+  if (error instanceof CreemError) return Response.json({ error: error.message }, { status: 502 });
+  console.error("checkout failed", error);
+  return Response.json({ error: "The checkout could not be created." }, { status: 502 });
+};
 
 export async function POST(request: Request) {
-  if (!isConfigured()) {
-    return Response.json({ error: "Creem is not configured." }, { status: 503 });
-  }
-
+  if (!isConfigured()) return Response.json({ error: "Payments are not configured on this deployment." }, { status: 503 });
   const body = await request.json().catch(() => null);
-  let amountCents = Math.round(Number(body?.amountCents));
-  let metadata: Record<string, string | number> | undefined;
-  const orderId = body?.orderId;
-  if (orderId !== undefined && (typeof orderId !== "string" || !ORDER_ID.test(orderId))) {
-    return Response.json({ error: "orderId must be 1 to 64 characters of A-Z, a-z, 0-9, _ or -." }, { status: 400 });
-  }
+  const promoCode = typeof body?.promoCode === "string" ? body.promoCode.slice(0, 40) : undefined;
 
-  if (body?.items !== undefined) {
-    const parsed = parseItems(body.items);
-    if (!parsed) {
-      return Response.json(
-        {
-          error: `Send 1 to ${MAX_ITEMS} items as { mouserPartNumber: "595-...", quantity } or { mpn, quantity, unitPrice }.`,
-        },
-        { status: 400 },
-      );
+  if (fromModule(request)) {
+    const order = body?.order as OrderJson | undefined;
+    if (!order || typeof order.id !== "string" || !Array.isArray(order.lines) || order.owner_id !== body?.userId) {
+      return Response.json({ error: "order and userId are required" }, { status: 400 });
     }
     try {
-      // Look up the `mpn` items; what Mouser does not carry stays demo-priced.
-      const found = await findByMpns(parsed.lookups);
-      let lookupExtraCents = 0;
-      for (const l of parsed.lookups) {
-        const match = searchableMpn(l.mpn) ? found.get(mpnKey(l.mpn)) : undefined;
-        if (match) parsed.cart.push({ mouserPartNumber: match.mouserPartNumber, quantity: l.quantity, unitPrice: l.unitPrice });
-        else lookupExtraCents += Math.round(l.unitPrice * l.quantity * 100);
-      }
-      // Lines without a Mouser part are still demo-priced by the client and not ordered.
-      const extra = Math.round(Number(body.extraCents ?? 0));
-      const extraCents = Math.min((Number.isFinite(extra) && extra > 0 ? extra : 0) + lookupExtraCents, MAX_CENTS);
-      if (!parsed.cart.length) {
-        amountCents = extraCents; // nothing orderable at Mouser: a plain demo order
-      } else {
-        const cart = await createCart(mergeItems(parsed.cart));
-        const rejected = cart.lines.filter((l) => l.errors.length);
-        if (rejected.length) {
-          return Response.json(
-            {
-              error: "Mouser rejected some cart lines.",
-              lines: rejected.map((l) => ({ mouserPartNumber: l.mouserPartNumber, errors: l.errors })),
-            },
-            { status: 400 },
-          );
-        }
-        if (!cart.lines.length) return Response.json({ error: "The Mouser cart is empty." }, { status: 400 });
-        const cartTotalCents = Math.round(cart.merchandiseTotal * 100);
-        amountCents = Math.round(cartTotalCents * (1 + MARGIN)) + extraCents;
-        metadata = { cartKey: cart.cartKey, cartTotalCents, extraCents, supplier: "mouser" };
-      }
+      const { url, record } = await checkoutFor(order, promoCode, new URL(`/dashboard/orders/${order.id}`, request.url).toString());
+      return Response.json({ url, record });
     } catch (error) {
-      const message = error instanceof MouserError ? error.message : "Could not create the Mouser cart.";
-      return Response.json({ error: message }, { status: 502 });
+      return fail(error);
     }
   }
 
-  if (!Number.isFinite(amountCents) || amountCents < MIN_CENTS || amountCents > MAX_CENTS) {
-    return Response.json({ error: "Order total is outside what Creem accepts." }, { status: 400 });
-  }
-  // The order in the sourcing database; the webhook reports its payment and Mouser status.
-  if (orderId) metadata = { ...metadata, orderId };
-
+  const customer = await getCustomer();
+  if (!customer) return unauthorized();
+  const orderId = body?.orderId;
+  if (typeof orderId !== "string" || !ORDER_ID.test(orderId)) return Response.json({ error: "orderId is required." }, { status: 400 });
   try {
-    const checkout = await createOrderCheckout({
-      amountCents,
-      board: String(body?.board ?? ""),
-      lines: Number(body?.lines) || 0,
-      mode: String(body?.mode ?? ""),
-      promoCode: typeof body?.promoCode === "string" ? body.promoCode : undefined,
-      successUrl: new URL(RETURN_PATHS.includes(body?.returnPath) ? body.returnPath : "/", request.url).toString(),
-      metadata,
-    });
-    return Response.json({ ...checkout, amountCents, cartKey: metadata?.cartKey ?? null });
+    const order = await getOrder(orderId);
+    if (!order || order.owner_id !== customer.id) return Response.json({ error: "No such order on this account." }, { status: 404 });
+    const { url, record } = await checkoutFor(order, promoCode, new URL(`/dashboard/orders/${order.id}`, request.url).toString());
+    return Response.json({ url, order: await recordCheckout(order.id, record) });
   } catch (error) {
-    const message =
-      error instanceof CreemError ? error.message : "Creem did not create a checkout.";
-    return Response.json({ error: message }, { status: 502 });
+    return fail(error);
   }
 }
 

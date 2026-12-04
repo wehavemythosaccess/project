@@ -10,6 +10,13 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
+export const AccessGrant = __t.object("AccessGrant", {
+  id: __t.string(),
+  subject: __t.string(),
+  who: __t.identity(),
+});
+export type AccessGrant = __Infer<typeof AccessGrant>;
+
 export const AgentOrder = __t.object("AgentOrder", {
   orderId: __t.string(),
   userId: __t.string(),
@@ -212,6 +219,12 @@ export const LineStage = __t.object("LineStage", {
 });
 export type LineStage = __Infer<typeof LineStage>;
 
+export const MigrationMark = __t.object("MigrationMark", {
+  name: __t.string(),
+  at: __t.timestamp(),
+});
+export type MigrationMark = __Infer<typeof MigrationMark>;
+
 export const Offer = __t.object("Offer", {
   id: __t.string(),
   runId: __t.string(),
@@ -351,6 +364,16 @@ export const OpsSettings = __t.object("OpsSettings", {
 });
 export type OpsSettings = __Infer<typeof OpsSettings>;
 
+export const OrderEvent = __t.object("OrderEvent", {
+  id: __t.u64(),
+  orderId: __t.string(),
+  status: __t.string(),
+  detail: __t.string(),
+  actor: __t.string(),
+  at: __t.timestamp(),
+});
+export type OrderEvent = __Infer<typeof OrderEvent>;
+
 export const PageMeta = __t.object("PageMeta", {
   pageNo: __t.u32(),
   offset: __t.u32(),
@@ -433,6 +456,16 @@ export const PurchaseOrder = __t.object("PurchaseOrder", {
   cartKey: __t.option(__t.string()),
   cartTotalCents: __t.option(__t.u64()),
   extraCents: __t.u64(),
+  ownerId: __t.string(),
+  destination: __t.string(),
+  source: __t.string(),
+  checkoutUrl: __t.string(),
+  chargedCents: __t.u64(),
+  paidCents: __t.u64(),
+  promoCode: __t.string(),
+  discountPct: __t.f64(),
+  supplierOrderId: __t.string(),
+  paymentId: __t.string(),
 });
 export type PurchaseOrder = __Infer<typeof PurchaseOrder>;
 
@@ -451,6 +484,8 @@ export const PurchaseOrderLine = __t.object("PurchaseOrderLine", {
   status: __t.string(),
   supplierOrderId: __t.string(),
   detail: __t.string(),
+  category: __t.string(),
+  origin: __t.string(),
 });
 export type PurchaseOrderLine = __Infer<typeof PurchaseOrderLine>;
 
@@ -548,6 +583,7 @@ export const Run = __t.object("Run", {
   queriesOk: __t.u32(),
   docVersion: __t.u32(),
   note: __t.string(),
+  ownerId: __t.string(),
 });
 export type Run = __Infer<typeof Run>;
 
@@ -560,6 +596,15 @@ export const RunDoc = __t.object("RunDoc", {
   json: __t.string(),
 });
 export type RunDoc = __Infer<typeof RunDoc>;
+
+export const RunQueue = __t.object("RunQueue", {});
+export type RunQueue = __Infer<typeof RunQueue>;
+
+export const RunQueueRow = __t.object("RunQueueRow", {
+  createdAt: __t.timestamp(),
+  status: __t.string(),
+});
+export type RunQueueRow = __Infer<typeof RunQueueRow>;
 
 export const RunRequestLine = __t.object("RunRequestLine", {
   id: __t.string(),
@@ -607,6 +652,13 @@ export const ShardSpec = __t.object("ShardSpec", {
   lineIds: __t.array(__t.u32()),
 });
 export type ShardSpec = __Infer<typeof ShardSpec>;
+
+export const UserProfile = __t.object("UserProfile", {
+  userId: __t.string(),
+  destination: __t.string(),
+  updatedAt: __t.timestamp(),
+});
+export type UserProfile = __Infer<typeof UserProfile>;
 
 export const Verdict = __t.object("Verdict", {
   id: __t.string(),

@@ -1,32 +1,43 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { saveCreemCustomer } from "@/lib/account";
+import { expectedPaidCents } from "@/lib/checkout";
+import { db, dbConfigured, ensureSchema } from "@/lib/db";
 import { getCart, placeOrder } from "@/lib/mouser";
-import { setOrderStatus } from "@/lib/sourcer/orders";
+import { isMouserOrderCode } from "@/lib/sourcer/pricing";
+import { getOrder, setOrderStatus, type OrderJson } from "@/lib/sourcer/server";
 
 // POST /api/webhooks/creem
-// Register this URL in Creem (Developers > Webhooks) for the event `checkout.completed`.
+// Register this URL in Creem (Developers > Webhooks) for `checkout.completed`, `refund.created` and
+// the `subscription.*` events. Every delivery is checked against `creem-signature` (HMAC-SHA256 of
+// the raw body with CREEM_WEBHOOK_SECRET).
 //
-// On a paid checkout that carries a Mouser `cartKey` in its metadata:
-//   1. verify the `creem-signature` header (HMAC-SHA256 of the raw body, CREEM_WEBHOOK_SECRET),
-//   2. re-read the Mouser cart and check it costs at most what it cost at checkout
-//      (`cartTotalCents` in the metadata, plus PRICE_TOLERANCE),
-//   3. preview the Mouser order, or submit it when MOUSER_SUBMIT_ORDERS=true and the
-//      order total is at most MOUSER_MAX_ORDER_EUR (default 50).
+// checkout.completed of an order (metadata.orderId). The order is read from the sourcing backend:
+//   0. it must be `priced` with this checkout recorded (checkout id and charged amount); otherwise
+//      the route answers 409 and Creem retries,
+//   1. the paid amount must match what the checkout asked (charged_cents, less the promo code
+//      stored with the order, one percent tolerance for rounding); otherwise the order fails and
+//      nothing is bought,
+//   2. the order becomes `paid` (with the Creem order id, for refunds),
+//   3. its Mouser cart (stored with the order, never taken from the request) is re-read and must
+//      cost at most what it cost at checkout (PRICE_TOLERANCE),
+//   4. the Mouser order is submitted when MOUSER_SUBMIT_ORDERS=true and the total is at most
+//      MOUSER_MAX_ORDER_EUR (default 50). Only a submitted order counts as `ordered` (or `ordering`
+//      while lines outside the cart are still to be bought by the team); a preview leaves it `paid`
+//      with the reason, for the team to order by hand.
+// checkout.completed of the plan (metadata.plan) and subscription.*: the account's plan status.
 //
-// With `orderId` in the metadata, the order's status in the sourcing database follows along
-// (best-effort, lib/sourcer/orders.ts): paid, then ordering, then ordered or failed.
-//
-// Env: CREEM_WEBHOOK_SECRET, MOUSER_SUBMIT_ORDERS, MOUSER_MAX_ORDER_EUR,
-//      plus the Mouser keys read by lib/mouser.ts.
-//
-// Creem retries deliveries. Without a database this route dedupes per server instance
-// only; a submitted Mouser cart is emptied by Mouser, and an empty cart is never ordered.
+// Creem retries deliveries until it gets a 2xx. The order status is the deduplication: an order
+// that is already past `paid` is not bought again.
 
 const MAX_ORDER = Number(process.env.MOUSER_MAX_ORDER_EUR ?? 50);
 /** Mouser prices may move a little between checkout and payment. */
 const PRICE_TOLERANCE = 0.02;
-const handled = new Set<string>();
+const PAID_TOLERANCE = 0.01;
 
-interface CheckoutCompleted {
+/** The payment does not belong to a checkout stored with the order: answered 409, so Creem retries it. */
+class CheckoutMismatch extends Error {}
+
+interface CreemEvent {
   id: string;
   eventType: string;
   object?: {
@@ -34,6 +45,9 @@ interface CheckoutCompleted {
     status?: string;
     metadata?: Record<string, unknown> | null;
     order?: { id?: string; status?: string; amount?: number; currency?: string };
+    customer?: { id?: string } | string;
+    subscription?: { id?: string; status?: string } | string;
+    current_period_end_date?: string;
   };
 }
 
@@ -45,93 +59,149 @@ function signatureValid(rawBody: string, header: string | null, secret: string):
 }
 
 const log = (event: string, data: object) => console.log(JSON.stringify({ at: "webhooks/creem", event, ...data }));
+const idOf = (v: { id?: string } | string | undefined) => (typeof v === "string" ? v : (v?.id ?? ""));
+
+async function savePlan(userId: string, status: string, customerId: string, subscriptionId: string, periodEnd?: string) {
+  if (!dbConfigured() || !userId) return;
+  await ensureSchema();
+  await db()`
+    insert into subscriptions (user_id, status, creem_customer_id, creem_subscription_id, current_period_end)
+    values (${userId}, ${status}, ${customerId}, ${subscriptionId}, ${periodEnd ?? null})
+    on conflict (user_id) do update set status = excluded.status,
+      creem_customer_id = coalesce(nullif(excluded.creem_customer_id, ''), subscriptions.creem_customer_id),
+      creem_subscription_id = coalesce(nullif(excluded.creem_subscription_id, ''), subscriptions.creem_subscription_id),
+      current_period_end = coalesce(excluded.current_period_end, subscriptions.current_period_end), updated_at = now()`;
+}
+
+/** Subscription events carry our user id in the metadata of the plan checkout; older ones by subscription id. */
+async function planUser(subscriptionId: string, metadata: Record<string, unknown> | null | undefined): Promise<string> {
+  if (typeof metadata?.userId === "string") return metadata.userId;
+  if (!dbConfigured() || !subscriptionId) return "";
+  await ensureSchema();
+  const [row] = await db()`select user_id from subscriptions where creem_subscription_id = ${subscriptionId}`;
+  return (row?.user_id as string) ?? "";
+}
+
+async function handleOrder(event: CreemEvent, order: OrderJson) {
+  const checkout = event.object ?? {};
+  const paidCents = Math.round(Number(checkout.order?.amount));
+  const payment = { checkoutId: checkout.id ?? "", paymentId: checkout.order?.id ?? "" };
+  if (checkout.order?.status !== "paid") return { ignored: `payment ${checkout.order?.status}` };
+  if (!["placed", "priced"].includes(order.status)) return { ignored: `order is ${order.status} already` };
+  // Only a checkout this app recorded can pay an order: its amount is what the payment is checked against.
+  if (order.status !== "priced" || !(order.charged_cents > 0) || (order.checkout_id && checkout.id !== order.checkout_id)) {
+    log("checkout_unknown", { order: order.id, checkout: checkout.id, recorded: order.checkout_id });
+    throw new CheckoutMismatch(`order ${order.id} has no recorded checkout ${checkout.id ?? ""}`);
+  }
+
+  const expected = expectedPaidCents(order);
+  if (!Number.isFinite(paidCents) || paidCents < expected * (1 - PAID_TOLERANCE)) {
+    log("amount_mismatch", { order: order.id, paidCents, expected });
+    await setOrderStatus(order.id, {
+      status: "failed", actor: "payment", ...payment, paidCents: Number.isFinite(paidCents) ? paidCents : 0,
+      detail: `Paid ${Number.isFinite(paidCents) ? (paidCents / 100).toFixed(2) : "an unknown amount"} EUR, expected ${(expected / 100).toFixed(2)} EUR. Nothing was ordered; the team will refund or follow up.`,
+    });
+    return { ordered: false, reason: "amount mismatch" };
+  }
+  await setOrderStatus(order.id, { status: "paid", actor: "payment", ...payment, paidCents, detail: `Paid ${(paidCents / 100).toFixed(2)} EUR via Creem.` });
+  await saveCreemCustomer(order.owner_id, idOf(checkout.customer)).catch((e) => console.warn("Creem customer not stored", e));
+
+  // The checkout put these lines into the Mouser cart and gave them its order numbers.
+  const inCart = (l: OrderJson["lines"][number]) => Boolean(order.cart_key) && isMouserOrderCode(l.supplier, l.supplier_pn);
+  const manual = order.lines.filter((l) => l.status === "pending" && !inCart(l));
+  const leftForTeam = manual.length ? `; ${manual.length} ${manual.length === 1 ? "line is" : "lines are"} ordered by the Sourcery team` : "";
+  if (!order.cart_key) {
+    await setOrderStatus(order.id, { status: "paid", actor: "supplier", detail: `No supplier cart: the Sourcery team orders all ${manual.length} lines.` });
+    return { ordered: false, reason: "no supplier cart" };
+  }
+
+  // Mouser errors throw and Creem retries; the order stays `ordering` with the reason.
+  const country = order.destination || undefined;
+  const mouserFailed = async (error: unknown): Promise<never> => {
+    await setOrderStatus(order.id, { status: "ordering", actor: "supplier", detail: `Mouser error, will retry: ${error instanceof Error ? error.message : String(error)}` });
+    throw error;
+  };
+  const cart = await getCart(order.cart_key, country).catch(mouserFailed);
+  if (!cart.lines.length) return { ignored: "cart is empty (already ordered?)" };
+  const nowCents = Math.round(cart.merchandiseTotal * 100);
+  const quotedCents = order.cart_total_cents ?? 0;
+  if (nowCents > quotedCents * (1 + PRICE_TOLERANCE)) {
+    log("price_changed", { order: order.id, quotedCents, nowCents });
+    await setOrderStatus(order.id, { status: "paid", actor: "supplier", detail: `Mouser price changed from ${(quotedCents / 100).toFixed(2)} to ${(nowCents / 100).toFixed(2)} EUR: not ordered, the team decides${leftForTeam}.` });
+    return { ordered: false, reason: "price changed" };
+  }
+
+  const preview = await placeOrder(order.cart_key, false, country).catch(mouserFailed);
+  const allowed = process.env.MOUSER_SUBMIT_ORDERS === "true" && !preview.mock && preview.orderTotal <= MAX_ORDER;
+  if (!allowed) {
+    const reason = preview.mock
+      ? "no Mouser order key on this deployment (mock cart)"
+      : process.env.MOUSER_SUBMIT_ORDERS !== "true"
+        ? "automatic ordering is off (MOUSER_SUBMIT_ORDERS)"
+        : `the total is above the automatic limit of ${MAX_ORDER} EUR`;
+    log("mouser_order_previewed", { order: order.id, total: preview.orderTotal, reason });
+    await setOrderStatus(order.id, { status: "paid", actor: "supplier", detail: `Mouser order not submitted: ${reason}. The team places it by hand${leftForTeam}.` });
+    return { ordered: false, reason };
+  }
+  await setOrderStatus(order.id, { status: "ordering", actor: "supplier", detail: "Submitting the Mouser order." });
+  const result = await placeOrder(order.cart_key, true, country).catch(mouserFailed);
+  const mouserId = result.orderId ?? "";
+  log("mouser_order_submitted", { order: order.id, mouserOrder: mouserId, total: result.orderTotal });
+  const cartKeys = order.lines.filter((l) => l.status === "pending" && inCart(l)).map((l) => l.key);
+  await setOrderStatus(order.id, {
+    status: manual.length ? "ordering" : "ordered",
+    actor: "supplier",
+    supplierOrderId: mouserId,
+    lines: cartKeys.map((key) => ({ key, status: "ordered", supplierOrderId: mouserId })),
+    detail: `Mouser order ${mouserId || "(no number returned)"} placed${leftForTeam}.`,
+  });
+  return { ordered: true, mouserOrder: mouserId };
+}
 
 export async function POST(request: Request) {
   const secret = process.env.CREEM_WEBHOOK_SECRET;
   if (!secret) return Response.json({ error: "CREEM_WEBHOOK_SECRET is not set." }, { status: 503 });
-
   const rawBody = await request.text();
   if (!signatureValid(rawBody, request.headers.get("creem-signature"), secret)) {
     return Response.json({ error: "Invalid signature." }, { status: 401 });
   }
-
-  let event: CheckoutCompleted;
+  let event: CreemEvent;
   try {
     event = JSON.parse(rawBody);
   } catch {
     return Response.json({ error: "Invalid JSON." }, { status: 400 });
   }
+  const object = event.object ?? {};
+  const metadata = object.metadata ?? {};
+
+  if (event.eventType.startsWith("subscription.")) {
+    const userId = await planUser(object.id ?? "", metadata);
+    const status = event.eventType === "subscription.canceled" ? "cancelled" : event.eventType === "subscription.expired" ? "expired" : (object.status ?? "active");
+    await savePlan(userId, status, idOf(object.customer), object.id ?? "", object.current_period_end_date);
+    return Response.json({ plan: status, user: Boolean(userId) });
+  }
+  if (event.eventType === "checkout.completed" && metadata.plan === "monitor") {
+    await savePlan(String(metadata.userId ?? ""), "active", idOf(object.customer), idOf(object.subscription));
+    return Response.json({ plan: "active" });
+  }
+  if (event.eventType === "refund.created") {
+    const orderId = typeof metadata.orderId === "string" ? metadata.orderId : "";
+    if (orderId) await setOrderStatus(orderId, { status: "cancelled", actor: "payment", detail: "Refunded via Creem." }).catch(() => undefined);
+    return Response.json({ refunded: Boolean(orderId) });
+  }
   if (event.eventType !== "checkout.completed") return Response.json({ ignored: event.eventType });
 
-  const checkout = event.object ?? {};
-  const cartKey = typeof checkout.metadata?.cartKey === "string" ? checkout.metadata.cartKey : null;
-  const orderId = typeof checkout.metadata?.orderId === "string" ? checkout.metadata.orderId : null;
-  // Order status in the sourcing database. Awaited (the function may freeze after the response),
-  // but each call gives up after 3 s, never throws, and an unreachable backend is not asked again.
-  let sourcerDown = false;
-  const report = async (status: "paid" | "ordering" | "ordered" | "failed", detail = "") => {
-    if (!orderId || sourcerDown) return;
-    sourcerDown = (await setOrderStatus(orderId, status, checkout.id ?? "", detail)) === "unreachable";
-  };
-  if (checkout.order?.status === "paid") await report("paid");
-  if (!cartKey) return Response.json({ ignored: "no cartKey (demo order)" });
-  if (checkout.order?.status !== "paid") return Response.json({ ignored: `order ${checkout.order?.status}` });
-  if (handled.has(event.id)) return Response.json({ ignored: "duplicate delivery" });
-
-  // Mouser errors still throw and Creem retries, so the order stays `ordering` (a failed
-  // order is final and a later successful retry could not report it); the detail says why.
-  const mouserFailed = async (error: unknown): Promise<never> => {
-    await report("ordering", `Mouser error, will retry: ${error instanceof Error ? error.message : String(error)}`);
+  const orderId = typeof metadata.orderId === "string" ? metadata.orderId : null;
+  if (!orderId) return Response.json({ ignored: "no orderId in the metadata" });
+  const order = await getOrder(orderId);
+  if (!order) {
+    log("unknown_order", { orderId, checkout: object.id });
+    return Response.json({ ignored: "unknown order" });
+  }
+  try {
+    return Response.json(await handleOrder(event, order));
+  } catch (error) {
+    if (error instanceof CheckoutMismatch) return Response.json({ error: error.message }, { status: 409 });
     throw error;
-  };
-  await report("ordering");
-  const cart = await getCart(cartKey).catch(mouserFailed);
-  if (!cart.lines.length) {
-    log("skip_empty_cart", { checkout: checkout.id });
-    // Not reported as failed: a submitted cart is emptied by Mouser, so this is usually a
-    // redelivery of an order that is already `ordered`.
-    return Response.json({ ignored: "cart is empty (already ordered?)" });
   }
-
-  // The checkout route priced the order from this cart and wrote that price into the
-  // metadata (set server-side, customers cannot change it). The customer may have paid
-  // less because of a promo code (Sourcery absorbs it) or a different VAT split, so the
-  // paid amount is not compared. What must hold: the cart has not become more expensive.
-  const quotedCents = Number(checkout.metadata?.cartTotalCents);
-  const nowCents = Math.round(cart.merchandiseTotal * 100);
-  if (!Number.isFinite(quotedCents)) {
-    log("no_quoted_price", { checkout: checkout.id });
-    await report("failed", "no cartTotalCents in the checkout metadata");
-    return Response.json({ ordered: false, reason: "No cartTotalCents in the checkout metadata." });
-  }
-  if (nowCents > quotedCents * (1 + PRICE_TOLERANCE)) {
-    log("price_changed", { checkout: checkout.id, quotedCents, nowCents, creemAmount: checkout.order?.amount });
-    // 200 so Creem stops retrying; a human has to look at this order.
-    await report("failed", `price changed: quoted ${quotedCents} cents, now ${nowCents} cents`);
-    return Response.json({ ordered: false, reason: "The Mouser cart costs more than when it was paid." });
-  }
-
-  const preview = await placeOrder(cartKey, false).catch(mouserFailed);
-  const allowed = process.env.MOUSER_SUBMIT_ORDERS === "true" && !preview.mock && preview.orderTotal <= MAX_ORDER;
-  const result = allowed ? await placeOrder(cartKey, true).catch(mouserFailed) : preview;
-  handled.add(event.id);
-
-  const reason = result.submitted
-    ? undefined
-    : preview.mock
-      ? "mock cart"
-      : process.env.MOUSER_SUBMIT_ORDERS !== "true"
-        ? "MOUSER_SUBMIT_ORDERS is not true"
-        : `total above MOUSER_MAX_ORDER_EUR (${MAX_ORDER})`;
-  log(result.submitted ? "mouser_order_submitted" : "mouser_order_previewed", {
-    checkout: checkout.id,
-    creemOrder: checkout.order?.id,
-    mouserOrder: result.orderId,
-    total: result.orderTotal,
-    currency: result.currency,
-    mock: result.mock,
-    reason,
-  });
-  await report("ordered", result.submitted ? (result.orderId ?? "Mouser returned no order id") : `preview only: ${reason}`);
-  return Response.json({ ordered: result.submitted, order: result });
 }

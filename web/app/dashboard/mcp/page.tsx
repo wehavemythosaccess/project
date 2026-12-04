@@ -2,15 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Card, PageHead } from "@/components/dashboard/ui";
+import { Card, PageHead } from "@/components/workspace/ui";
+import { SOURCER_DB, SOURCER_ROUTES } from "@/lib/config";
 
 // MCP setup: a prompt to paste into an AI agent, which then connects itself to the Sourcery MCP
 // server (in the SpacetimeDB sourcing backend) and signs in through the dashboard (OAuth, Clerk).
 // Keys, revocation and agent orders are on /dashboard/agents.
 
-const BASE = process.env.NEXT_PUBLIC_SOURCER_URL?.replace(/\/$/, "");
-const DB = process.env.NEXT_PUBLIC_SOURCER_DB || "sourcer";
-const MCP_URL = BASE ? `${BASE}/v1/database/${DB}/route/mcp` : null;
+const MCP_URL = SOURCER_ROUTES ? `${SOURCER_ROUTES}/mcp` : null;
 
 type Agent = "codex" | "claude-code" | "cursor" | "other";
 const AGENTS: [Agent, string][] = [
@@ -96,7 +95,7 @@ export default function McpSetup() {
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
 
-  const url = MCP_URL ?? "https://<sourcer-host>/v1/database/sourcer/route/mcp";
+  const url = MCP_URL ?? `https://<sourcer-host>/v1/database/${SOURCER_DB}/route/mcp`;
   const text = prompt(agent, url, origin);
 
   return (
