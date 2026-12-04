@@ -280,7 +280,7 @@ export default function PartDetail({
               </button>
             )}
           </div>
-          {!analysis && (
+          {(!analysis || analysis.status === "running") && (
             <p className="pd-note">
               An agent checks availability across suppliers, the chance of a stock-out and the maker&apos;s track record. It
               searches the web and reads the datasheet; this takes about a minute.

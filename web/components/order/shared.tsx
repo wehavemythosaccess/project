@@ -217,6 +217,34 @@ export interface RowDetail {
   key?: string;
   /** A row after this one, e.g. the replacement suggestions. */
   after?: ReactNode;
+  /** Makes the row clickable and focusable (Enter/Space); links and buttons in it keep their own action. */
+  onOpen?: () => void;
+  /** Accessible name of the row's open action, e.g. "LM358: details". */
+  openLabel?: string;
+}
+
+/** Clicks on these, inside a clickable row, do their own thing and do not open the row. */
+const OWN_ACTION = "a, button, input, select, textarea, label, summary, [role='button'], [data-no-row-open]";
+
+/** Props that make a table row open something, or none when the row has no `onOpen`. */
+function openProps(d: RowDetail): React.HTMLAttributes<HTMLTableRowElement> {
+  const open = d.onOpen;
+  if (!open) return {};
+  return {
+    tabIndex: 0,
+    "aria-haspopup": "dialog",
+    "aria-label": d.openLabel,
+    onClick: (e) => {
+      if ((e.target as HTMLElement).closest(OWN_ACTION)) return;
+      if (window.getSelection()?.toString()) return; // selecting text is not a click
+      open();
+    },
+    onKeyDown: (e) => {
+      if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      open();
+    },
+  };
 }
 
 export function PartsTable({
@@ -265,11 +293,12 @@ export function PartsTable({
                 {d.part ?? <span className="sub">{line.category}</span>}
               </td>
             );
-            const hover = { onMouseEnter: () => onHover(line.id), onMouseLeave: () => onHover(null) };
+            const hover = { onMouseEnter: () => onHover(line.id), onMouseLeave: () => onHover(null), ...openProps(d) };
+            const openable = d.onOpen ? "openable" : "";
             return (
               <Fragment key={d.key ?? line.id}>
                 {offer ? (
-                  <tr className={d.className} {...hover}>
+                  <tr className={[d.className, openable].filter(Boolean).join(" ") || undefined} {...hover}>
                     <td>{line.qty}</td>
                     {part}
                     {refs}
@@ -297,7 +326,7 @@ export function PartsTable({
                     <td>{dateIn(today, offer.leadDays)}</td>
                   </tr>
                 ) : (
-                  <tr className={["pending", d.className].filter(Boolean).join(" ")} {...hover}>
+                  <tr className={["pending", d.className, openable].filter(Boolean).join(" ")} {...hover}>
                     <td>{line.qty}</td>
                     {part}
                     {refs}

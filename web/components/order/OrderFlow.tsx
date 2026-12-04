@@ -460,11 +460,10 @@ export default function OrderFlow() {
           {chosen[line.id] && <span className="sub swapped">Ordering {chosen[line.id].mpn} instead</span>}
           {waiting && !identity && <span className="skel" aria-hidden />}
           {lp && (prelim || !item || !FINAL_PHASES.has(lp.phase)) && !ordered && <span className="sub state">{lineStatus(lp, runActive)}</span>}
-          <button className="pd-open" onClick={() => setDetailOf(line.id)} aria-label={`Details and risk analysis for ${line.val}`}>
-            Detail
-          </button>
         </>
       ),
+      onOpen: () => setDetailOf(line.id),
+      openLabel: `${line.val}: details and risk analysis`,
       after: obsolete && (
         <AlternativesRow
           part={lp?.orderableMpn ?? line.val}
@@ -693,6 +692,7 @@ export default function OrderFlow() {
                 progress={progress?.lines[detailLine.id]}
                 runId={sessionId || undefined}
                 plans={sourced[detailLine.id]?.offers}
+                autoRun
                 onClose={() => setDetailOf(null)}
               />
             )}
