@@ -6,6 +6,7 @@ import Demo from "@/components/Demo";
 import HowItWorks from "@/components/HowItWorks";
 import ShaderBackground from "@/components/ShaderBackground";
 import SiteHeader from "@/components/SiteHeader";
+import SponsorBand from "@/components/SponsorBand";
 import SupplierInsights from "@/components/SupplierInsights";
 import "./landing.css";
 
@@ -61,6 +62,8 @@ export default function Page() {
               with advice on where to improve.
             </p>
           </section>
+
+          <SponsorBand />
 
           <section id="how" className="pro-section pinned">
             <HowItWorks />

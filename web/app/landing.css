@@ -2344,3 +2344,82 @@
     opacity: 0.4;
   }
 }
+
+/* Sponsor band: hackathon sponsor logos scrolling right to left without a stop */
+
+.sponsor-band {
+  padding: 8px 0 72px;
+  overflow: hidden;
+}
+
+.sponsor-band p {
+  margin: 0 auto 28px;
+  padding: 0 32px;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+
+.sponsor-band p a {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.sponsor-band p a:hover {
+  color: var(--blue);
+}
+
+.sponsor-track {
+  display: flex;
+  width: max-content;
+  animation: sponsor-scroll 45s linear infinite;
+}
+
+/* Logos fade in and out at the page edges; the wrapper stays still while the track moves */
+.sponsor-view {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+
+.sponsor-track ul {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 72px;
+  margin: 0;
+  padding: 0 36px;
+  list-style: none;
+}
+
+.sponsor-track img {
+  display: block;
+  width: auto;
+  max-width: none;
+  /* The source logos are a mix of black, white and colour: draw them all in ink */
+  filter: brightness(0);
+  opacity: 0.72;
+}
+
+@keyframes sponsor-scroll {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@media (max-width: 900px) {
+  .sponsor-band {
+    padding-bottom: 48px;
+  }
+
+  .sponsor-track ul {
+    gap: 48px;
+    padding: 0 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sponsor-track {
+    animation: none;
+  }
+}
