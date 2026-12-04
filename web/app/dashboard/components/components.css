@@ -29,3 +29,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.cmp-lookup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}

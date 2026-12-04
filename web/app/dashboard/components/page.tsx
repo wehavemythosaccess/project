@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import PartDetail from "@/components/order/PartDetail";
 import { Card, Empty, PageHead, Pending, Tag, ms, useApi } from "@/components/workspace/ui";
 import type { ComponentRow } from "@/lib/components";
@@ -12,7 +12,9 @@ import "./components.css";
 
 // Every component the customer has sourced, across their runs (GET /api/components). A row opens
 // the part's detail panel (the one of /dashboard/order) and starts a fresh risk analysis there; the
-// last stored analysis shows until the new one is in.
+// last stored analysis shows until the new one is in. The search box doubles as "Look up an MPN": a
+// part that is in no listed run opens the same panel without a run (GET /api/part-risk?val=), also
+// from the deep link /dashboard/components?mpn=<MPN>.
 
 const ago = (iso?: string) => {
   const t = ms(iso);
@@ -23,12 +25,48 @@ const ago = (iso?: string) => {
   return `${Math.round(h / 24)} days ago`;
 };
 
+/** An MPN as typed: trimmed, single spaces, at most 120 characters (as the part-risk API takes it). */
+const normMpn = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 120);
+/** As lib/riskStore.ts `componentKey`. */
+const keyOf = (s: string) => normMpn(s).toLowerCase();
+/** Worth an analysis: at least two characters, one of them a letter or digit. */
+const validMpn = (s: string) => s.length >= 2 && /[a-z0-9]/i.test(s);
+
 const RISK: Record<string, "fix" | "rescued" | "on"> = { high: "fix", medium: "rescued", low: "on" };
 
 export default function Components() {
   const [loaded, reload] = useApi<{ components: ComponentRow[]; runs: number; skipped: number }>("/api/components");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<ComponentRow | null>(null);
+  /** An MPN in no listed component, opened without a run. */
+  const [lookup, setLookup] = useState<string | null>(null);
+  const mpn = normMpn(query);
+  const components = loaded.state === "ok" ? loaded.data.components : [];
+  const listed = (term: string) => {
+    const k = keyOf(term);
+    return components.find((c) => c.key === k || keyOf(c.part) === k);
+  };
+  const exact = mpn ? listed(mpn) : undefined;
+  const openMpn = (term: string) => {
+    const n = normMpn(term);
+    if (!validMpn(n)) return;
+    const row = listed(n);
+    if (row) setOpen(row);
+    else setLookup(n);
+  };
+
+  // Deep link ?mpn=<MPN>: once, after the list has loaded (or failed to).
+  const linked = useRef(false);
+  useEffect(() => {
+    if (linked.current || loaded.state === "loading") return;
+    linked.current = true;
+    const m = new URLSearchParams(window.location.search).get("mpn");
+    if (m) {
+      setQuery(normMpn(m));
+      openMpn(m);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded.state]);
 
   const rows = useMemo(() => {
     if (loaded.state !== "ok") return [];
@@ -44,16 +82,29 @@ export default function Components() {
   return (
     <>
       <PageHead title="Components" note="Every part you have sourced, with its latest offers. Open one for its offers and a risk analysis.">
-        {loaded.state === "ok" && loaded.data.components.length > 0 && (
+        <form
+          className="cmp-lookup"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            openMpn(query);
+          }}
+        >
           <input
             className="cmp-search"
             type="search"
-            placeholder="Search part, maker or board"
-            aria-label="Search components"
+            placeholder="Search, or look up an MPN"
+            aria-label="Search components or look up an MPN"
+            maxLength={200}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-        )}
+          {validMpn(mpn) && !exact && (
+            <button className="btn-s" type="submit">
+              Analyze {mpn}
+            </button>
+          )}
+        </form>
       </PageHead>
       <Card
         note={
@@ -144,7 +195,12 @@ export default function Components() {
                   {!rows.length && (
                     <tr>
                       <td colSpan={7} className="muted">
-                        No component matches “{query}”.
+                        No component matches “{query}”.{" "}
+                        {validMpn(mpn) && (
+                          <button className="btn-s" type="button" onClick={() => openMpn(mpn)}>
+                            Analyze {mpn}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   )}
@@ -152,7 +208,7 @@ export default function Components() {
               </table>
             </div>
           ) : (
-            <Empty text="No components yet. They show up here once a sourcing run has finished." />
+            <Empty text="No components yet. They show up here once a sourcing run has finished; until then, look up any MPN above." />
           ))}
       </Card>
       {open && (
@@ -167,6 +223,22 @@ export default function Components() {
               autoRun
               onClose={() => {
                 setOpen(null);
+                reload();
+              }}
+            />
+          </div>
+        </div>
+      )}
+      {lookup && (
+        <div className="pro order-demo cmp-host">
+          <div className="demo cmp-host">
+            <PartDetail
+              key={`mpn:${keyOf(lookup)}`}
+              line={{ id: `mpn:${keyOf(lookup)}`, val: lookup, pkg: "", category: "Part", refs: [], qty: 1 }}
+              lookup
+              autoRun
+              onClose={() => {
+                setLookup(null);
                 reload();
               }}
             />
