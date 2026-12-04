@@ -121,6 +121,18 @@ export function ensureSchema(): Promise<void> {
         updated_at timestamptz not null default now()
       )`;
     await sql`create index if not exists uploads_user on uploads (user_id, kind, updated_at desc)`;
+    // Job applications from the public /careers page (lib/careers.ts): the answer and the CV file.
+    await sql`
+      create table if not exists applications (
+        id uuid primary key default gen_random_uuid(),
+        built text not null,
+        cv bytea not null,
+        cv_name text not null,
+        cv_type text not null default '',
+        ip text not null default '',
+        user_agent text not null default '',
+        created_at timestamptz not null default now()
+      )`;
     // Rate limits of paid upstream services, one row per use.
     await sql`
       create table if not exists usage_events (
