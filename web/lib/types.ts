@@ -85,6 +85,8 @@ export interface Alternative {
   /** What differs from the original, as the part's pages state it. */
   differences?: string;
   compatibility?: string;
+  /** Pages the run read about the part. */
+  urls?: string[];
   /** The cheapest offer for it in the quantity needed, priced in EUR with an arrival date. Absent: it cannot be bought yet. */
   offer?: Offer;
 }

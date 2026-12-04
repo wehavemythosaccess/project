@@ -488,6 +488,146 @@
   opacity: 0.85;
 }
 
+/* The fit check of a suggestion: its verdict replaces the fit label, the finding sits under the note */
+.app .order-demo .demo .alt-fit.alt-verify-differs {
+  background: var(--late);
+  color: #fff;
+}
+
+.app .order-demo .demo .alt-fit.alt-verify-unknown {
+  background: #f1f2f4;
+  color: var(--dim);
+}
+
+.app .order-demo .demo .alt-verify {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  color: var(--dim);
+}
+
+.app .order-demo .demo .alt-verify:empty {
+  display: none;
+}
+
+.app .order-demo .demo .alt-verify-error {
+  color: var(--late);
+}
+
+.app .order-demo .demo .alt-verify-issues {
+  margin: 2px 0 0;
+  padding: 0 0 0 16px;
+  color: var(--ink);
+}
+
+.app .order-demo .demo .alt-verify-toggle {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.app .order-demo .demo .alt-verify-toggle:hover {
+  text-decoration: underline;
+}
+
+/* The second button of a card: the same shape as "Use this part", a step quieter */
+.app .order-demo .demo .alt-verify-run {
+  margin-top: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--blue);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.app .order-demo .demo .alt-verify-run:hover:not(:disabled) {
+  border-color: var(--blue);
+}
+
+.app .order-demo .demo .alt-verify-run:disabled {
+  color: var(--dim);
+  cursor: default;
+}
+
+/* The details of a check take the full width under the cards, so the pin table has room */
+.app .order-demo .demo .alt-verify-details {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 9px 12px 10px;
+  border: 1px solid #ecd2cf;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.app .order-demo .demo .alt-verify-head,
+.app .order-demo .demo .alt-verify-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  color: var(--dim);
+}
+
+.app .order-demo .demo .alt-verify-head strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.app .order-demo .demo .alt-verify-foot a {
+  color: var(--blue);
+}
+
+.app .order-demo .demo .alt-verify-pins {
+  max-height: 260px;
+  margin: 8px 0;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.app .order-demo .demo .alt-verify-pin {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1.5fr);
+  gap: 10px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.app .order-demo .demo .alt-verify-pin.head {
+  position: sticky;
+  top: 0;
+  border-top: 0;
+  background: #f6f7f9;
+  box-shadow: inset 0 -1px 0 var(--line);
+  color: var(--dim);
+  font-weight: 600;
+}
+
+.app .order-demo .demo .alt-verify-pin.head + .alt-verify-pin {
+  border-top: 0;
+}
+
+.app .order-demo .demo .alt-verify-pin.bad {
+  background: #fff6f5;
+}
+
+.app .order-demo .demo .alt-verify-flag {
+  color: var(--late);
+  font-weight: 600;
+}
+
 .app .order-demo .demo .sub.swapped {
   color: var(--blue);
   font-weight: 600;

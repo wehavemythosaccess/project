@@ -1,5 +1,7 @@
 "use client";
 
+import { useState, useSyncExternalStore } from "react";
+import type { FitJob, FitPart, FitResult } from "@/lib/fit";
 import { eur } from "@/lib/format";
 import type { Alternative } from "@/lib/types";
 
@@ -14,6 +16,109 @@ const FIT: Record<string, { label: string; hint: string }> = {
   not_drop_in: { label: "Redesign", hint: "Differs in package or function" },
 };
 const SHOWN = 3;
+
+type Check = { state: "checking" } | { state: "result"; result: FitResult } | { state: "error"; error: string };
+
+const VERDICT: Record<FitResult["verdict"], string> = {
+  fits: "Verified fit",
+  differs: "Does not fit",
+  unknown: "Could not verify",
+};
+const ISSUES = 4;
+
+// The fit checks, per board. They live outside the row because a row remounts on progress and a
+// check takes a minute or two: its result must still land. Forgetting the board forgets them.
+const checks = new WeakMap<Uint8Array, Map<string, Check>>();
+const watchers = new Set<() => void>();
+const watch = (fn: () => void) => {
+  watchers.add(fn);
+  return () => void watchers.delete(fn);
+};
+function setCheck(board: Uint8Array, key: string, check: Check) {
+  // A new map each time, so the rows see that something changed.
+  checks.set(board, new Map(checks.get(board)).set(key, check));
+  watchers.forEach((fn) => fn());
+}
+
+/** Asks /api/fit-check whether the replacement fits the part's place on the board. */
+async function runCheck(board: Uint8Array, key: string, job: FitJob) {
+  setCheck(board, key, { state: "checking" });
+  try {
+    const form = new FormData();
+    form.append("board", new Blob([board as BlobPart], { type: "application/zip" }), "board.zip");
+    form.append("job", JSON.stringify(job));
+    const res = await fetch("/api/fit-check", { method: "POST", body: form });
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body) throw new Error(body?.error ?? "The fit check failed. Try again.");
+    setCheck(board, key, { state: "result", result: body as FitResult });
+  } catch (e) {
+    const error = e instanceof Error && !(e instanceof TypeError) ? e.message : "Could not reach the fit check. Try again.";
+    setCheck(board, key, { state: "error", error });
+  }
+}
+
+/** What a finished check found, in full: the pins, what was read, and where it ran. */
+function FitDetails({ id, mpn, result }: { id: string; mpn: string; result: FitResult }) {
+  const { pins, sources, drc } = result;
+  return (
+    <li id={id} className="alt-verify-details">
+      <p className="alt-verify-head">
+        <strong>Fit check of {mpn}</strong>
+        {(result.ref || result.footprint) && (
+          <span>{[result.ref && `Checked at ${result.ref}`, result.footprint].filter(Boolean).join(" · ")}</span>
+        )}
+      </p>
+      {pins.length > 0 && (
+        // Not a <table>: the order table's cell rules would reach into it.
+        <div className="alt-verify-pins" role="table" aria-label={`Pins of ${mpn} on your board`}>
+          <div role="row" className="alt-verify-pin head">
+            <span role="columnheader">Pad</span>
+            <span role="columnheader">Net on your board</span>
+            <span role="columnheader">Original</span>
+            <span role="columnheader">Replacement</span>
+          </div>
+          {pins.map((pin, i) => (
+            <div role="row" key={`${pin.pad}-${i}`} className={`alt-verify-pin${pin.ok ? "" : " bad"}`}>
+              <span role="cell">{pin.pad}</span>
+              <span role="cell">{pin.net || "–"}</span>
+              <span role="cell">{pin.original || "–"}</span>
+              <span role="cell">
+                {pin.replacement || "–"}
+                {!pin.ok && <span className="alt-verify-flag"> differs</span>}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="alt-verify-foot">
+        {(sources.original || sources.replacement) && (
+          <span>
+            Datasheets read:{" "}
+            {sources.original && (
+              <a href={sources.original} target="_blank" rel="noreferrer">
+                original ↗
+              </a>
+            )}
+            {sources.original && sources.replacement && " "}
+            {sources.replacement && (
+              <a href={sources.replacement} target="_blank" rel="noreferrer">
+                replacement ↗
+              </a>
+            )}
+          </span>
+        )}
+        {drc && (
+          <span>
+            {drc.violations === 0
+              ? "Board passes KiCad design rules"
+              : `${drc.violations} rule ${drc.violations === 1 ? "violation" : "violations"} on the board as uploaded`}
+          </span>
+        )}
+        <span>Checked in a Boat sandbox in {Math.round(result.seconds)} s</span>
+      </p>
+    </li>
+  );
+}
 
 /**
  * The row under an obsolete part: what the run suggests instead, best fit first.
@@ -32,6 +137,9 @@ export default function AlternativesRow({
   onToggle,
   onEnter,
   onLeave,
+  board,
+  refs = [],
+  original,
 }: {
   part: string;
   alternatives?: Alternative[];
@@ -48,7 +156,30 @@ export default function AlternativesRow({
   onToggle: () => void;
   onEnter: () => void;
   onLeave: () => void;
+  /** The packed KiCad board of the upload. Without it (or without `refs`) no fit check is offered. */
+  board?: Uint8Array | null;
+  /** Designators of the original part on the board. */
+  refs?: string[];
+  /** The part being replaced, for the fit check. */
+  original?: FitPart;
 }) {
+  const done = useSyncExternalStore(
+    watch,
+    () => (board ? checks.get(board) : undefined),
+    () => undefined,
+  );
+  // The replacement whose check details are open, below the cards.
+  const [details, setDetails] = useState<string | null>(null);
+  const canVerify = Boolean(board && original && refs.length > 0);
+  const keyOf = (mpn: string) => [original?.mpn, mpn, refs.join(" ")].join("\n");
+  const verify = (alt: Alternative) => {
+    if (!board || !original) return;
+    runCheck(board, keyOf(alt.mpn), {
+      refs,
+      original,
+      replacement: { mpn: alt.mpn, manufacturer: alt.manufacturer, package: alt.package, urls: alt.urls },
+    });
+  };
   // A chosen suggestion stays in view, also when it ranks below the first few.
   const shown = all ? alternatives : alternatives.filter((alt, i) => i < SHOWN || alt.mpn === chosen);
   return (
@@ -61,17 +192,54 @@ export default function AlternativesRow({
             {shown.map((alt) => {
               const picked = alt.mpn === chosen;
               const fit = FIT[alt.dropIn] ?? { label: alt.dropIn.replace(/_/g, " "), hint: "" };
-              const note = alt.differences ?? alt.compatibility;
+              const check = canVerify ? done?.get(keyOf(alt.mpn)) : undefined;
+              const result = check?.state === "result" ? check.result : undefined;
+              const checking = check?.state === "checking";
+              // A verified fit says more than the run's own note, so it takes its place.
+              const note = result?.verdict === "fits" ? undefined : (alt.differences ?? alt.compatibility);
+              const detailsId = `fit-${part}-${alt.mpn}`.replace(/[^\w-]/g, "_");
               return (
                 <li key={alt.mpn} className={`alt alt-${alt.dropIn}${picked ? " picked" : ""}`}>
                   <div className="alt-top">
                     <strong>{alt.mpn}</strong>
-                    <span className={`alt-fit alt-fit-${alt.dropIn}`} title={fit.hint}>
-                      {fit.label}
-                    </span>
+                    {result ? (
+                      <span className={`alt-fit alt-verify-${result.verdict}`}>{VERDICT[result.verdict]}</span>
+                    ) : (
+                      <span className={`alt-fit alt-fit-${alt.dropIn}`} title={fit.hint}>
+                        {fit.label}
+                      </span>
+                    )}
                   </div>
                   <span className="alt-meta">{[alt.manufacturer, alt.package].filter(Boolean).join(" · ") || "Maker unknown"}</span>
                   {note && <span className="alt-note">{note}</span>}
+                  {canVerify && (
+                    <div className="alt-verify" aria-live="polite">
+                      {checking && <span>KiCad reads the board, then both datasheets are compared. About a minute.</span>}
+                      {check?.state === "error" && <span className="alt-verify-error">{check.error}</span>}
+                      {result && (
+                        <>
+                          <span>{result.summary}</span>
+                          {result.verdict === "differs" && result.issues.length > 0 && (
+                            <ul className="alt-verify-issues">
+                              {result.issues.slice(0, ISSUES).map((issue, i) => (
+                                <li key={i}>{issue}</li>
+                              ))}
+                              {result.issues.length > ISSUES && <li>+{result.issues.length - ISSUES} more</li>}
+                            </ul>
+                          )}
+                          <button
+                            type="button"
+                            className="alt-verify-toggle"
+                            aria-expanded={details === alt.mpn}
+                            aria-controls={detailsId}
+                            onClick={() => setDetails(details === alt.mpn ? null : alt.mpn)}
+                          >
+                            {details === alt.mpn ? "Hide details" : "Details"}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                   <span className="alt-price">
                     {alt.offer ? (
                       <>
@@ -107,6 +275,12 @@ export default function AlternativesRow({
                   >
                     {picked ? "Selected · use the original" : "Use this part"}
                   </button>
+                  {/* A clear verdict stands; an unclear one or a failure can be tried again. */}
+                  {canVerify && (!result || result.verdict === "unknown") && (
+                    <button type="button" className="alt-verify-run" disabled={checking} onClick={() => verify(alt)}>
+                      {checking ? "Checking on your board…" : check ? "Check again" : "Verify fit"}
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -115,6 +289,19 @@ export default function AlternativesRow({
                 <button onClick={onToggle}>{all ? "Show fewer" : `+${alternatives.length - SHOWN} more`}</button>
               </li>
             )}
+            {/* The details span the row below the cards: the pin table needs more room than a card has. */}
+            {shown.map((alt) => {
+              const check = alt.mpn === details && canVerify ? done?.get(keyOf(alt.mpn)) : undefined;
+              if (check?.state !== "result") return null;
+              return (
+                <FitDetails
+                  key={`fit-${alt.mpn}`}
+                  id={`fit-${part}-${alt.mpn}`.replace(/[^\w-]/g, "_")}
+                  mpn={alt.mpn}
+                  result={check.result}
+                />
+              );
+            })}
           </ul>
         ) : searching ? (
           <span className="skel" aria-hidden />
