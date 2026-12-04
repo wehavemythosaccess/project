@@ -499,6 +499,19 @@
   color: var(--dim);
 }
 
+/* The table's cells do not wrap; the check's sentences have to, inside the card. */
+.app .order-demo .demo .alt-note,
+.app .order-demo .demo .alt-verify,
+.app .order-demo .demo .alt-verify-details {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* After a check the note is its summary: shown whole, not cut to two lines. */
+.app .order-demo .demo .alt-note.full {
+  display: block;
+}
+
 .app .order-demo .demo .alt-verify {
   display: flex;
   flex-direction: column;

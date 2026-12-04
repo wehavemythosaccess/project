@@ -211,7 +211,7 @@ export default function AlternativesRow({
                     )}
                   </div>
                   <span className="alt-meta">{[alt.manufacturer, alt.package].filter(Boolean).join(" · ") || "Maker unknown"}</span>
-                  {note && <span className="alt-note">{note}</span>}
+                  {note && <span className={`alt-note${result ? " full" : ""}`}>{note}</span>}
                   {canVerify && (
                     <div className="alt-verify" aria-live="polite">
                       {checking && <span>KiCad reads the board, then both datasheets are compared. About a minute.</span>}
