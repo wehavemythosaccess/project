@@ -87,6 +87,8 @@ export default function PartChat({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** The server saw no signed-in user (the chat costs inference tokens, so it needs an account). */
+  const [signedOut, setSignedOut] = useState(false);
   const [input, setInput] = useState("");
   const [picked, setPicked] = useState<Record<string, string>>({});
   const abort = useRef<AbortController | null>(null);
@@ -107,6 +109,10 @@ export default function PartChat({
         body: JSON.stringify({ context, messages: history }),
         signal: controller.signal,
       });
+      if (res.status === 401) {
+        setSignedOut(true);
+        return;
+      }
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => null);
         throw new Error(body?.error ?? `Request failed (${res.status}).`);
@@ -248,6 +254,15 @@ export default function PartChat({
             </div>
           );
         })}
+        {signedOut && (
+          <p className="pchat-signin">
+            The assistant needs an account.{" "}
+            <a className="kc-crumb" href={`/sign-in?redirect_url=${encodeURIComponent(typeof window === "undefined" ? "/dashboard/order" : window.location.pathname + window.location.search)}`}>
+              Sign in
+            </a>{" "}
+            and open the part again; your KiCad folder has to be chosen once more.
+          </p>
+        )}
         {busy && <p className="pchat-wait">{messages.length === 0 ? "Reading the schematic…" : "Thinking…"}</p>}
         {error && (
           <p className="pchat-error" role="alert">

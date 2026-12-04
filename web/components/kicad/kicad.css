@@ -771,3 +771,9 @@
 .kc-detail .kc-ask {
   margin-top: 10px;
 }
+
+.pchat-signin {
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--accent-soft, #eaf1ff);
+}
