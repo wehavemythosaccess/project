@@ -1,4 +1,4 @@
-import { getCustomer, getPlan, getProfile, unauthorized } from "@/lib/account";
+import { getCustomer, getPlan, getProfile, listAddresses, unauthorized } from "@/lib/account";
 import { backendFailure } from "@/lib/api";
 import { db, dbConfigured, ensureSchema } from "@/lib/db";
 import { backendConfigured, exportAccount } from "@/lib/sourcer/server";
@@ -17,6 +17,7 @@ export async function GET() {
       exportedAt: new Date().toISOString(),
       account: { id: customer.id, email: customer.email, name: customer.name },
       profile: await getProfile(customer.id),
+      addresses: await listAddresses(customer.id),
       plan: await getPlan(customer.id),
       boards,
       sourcing: backendConfigured() ? await exportAccount(customer.id) : null,

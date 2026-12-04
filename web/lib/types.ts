@@ -103,7 +103,7 @@ export interface StageActivity {
 
 export interface RunProgress {
   runId?: string;
-  status: "connecting" | "queued" | "running" | "complete" | "partial" | "failed" | "cancelled" | "unreachable" | "missing";
+  status: "connecting" | "queued" | "running" | "complete" | "partial" | "failed" | "cancelled" | "unreachable" | "missing" | "no_credits";
   /** Runs queued or running before ours, while ours waits. */
   queueAhead?: number;
   startedAt: number;

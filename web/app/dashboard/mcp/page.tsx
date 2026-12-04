@@ -7,9 +7,62 @@ import { SOURCER_DB, SOURCER_ROUTES } from "@/lib/config";
 
 // MCP setup: a prompt to paste into an AI agent, which then connects itself to the Sourcery MCP
 // server (in the SpacetimeDB sourcing backend) and signs in through the dashboard (OAuth, Clerk).
-// Keys, revocation and agent orders are on /dashboard/agents.
+// Clients without OAuth get an API key made here. Connected agents, revocation and agent orders
+// are on /dashboard/agents.
 
 const MCP_URL = SOURCER_ROUTES ? `${SOURCER_ROUTES}/mcp` : null;
+
+type Client = "claude-code" | "claude-desktop" | "cursor" | "curl";
+const CLIENTS: [Client, string][] = [
+  ["claude-desktop", "Claude Desktop"],
+  ["cursor", "Cursor"],
+  ["claude-code", "Claude Code"],
+  ["curl", "Test with curl"],
+];
+
+function keySnippet(client: Client, url: string, key: string): { where: string; code: string } {
+  switch (client) {
+    case "claude-code":
+      return {
+        where: "Run in a terminal. Add --scope user to use it in every project.",
+        code: `claude mcp add --transport http sourcery ${url} \\\n  --header "Authorization: Bearer ${key}"`,
+      };
+    case "claude-desktop":
+      return {
+        where: "Settings → Developer → Edit Config (claude_desktop_config.json), then restart Claude. Needs Node.js.",
+        code: JSON.stringify(
+          {
+            mcpServers: {
+              sourcery: {
+                command: "npx",
+                args: ["-y", "mcp-remote", url, "--header", "Authorization:${AUTH_HEADER}"],
+                env: { AUTH_HEADER: `Bearer ${key}` },
+              },
+            },
+          },
+          null,
+          2,
+        ),
+      };
+    case "cursor":
+      return {
+        where: "Add to ~/.cursor/mcp.json (all projects) or .cursor/mcp.json (one project).",
+        code: JSON.stringify(
+          { mcpServers: { sourcery: { url, headers: { Authorization: `Bearer ${key}` } } } },
+          null,
+          2,
+        ),
+      };
+    case "curl":
+      return {
+        where: "Lists the tools. A 401 means the key is wrong or revoked.",
+        code:
+          `curl -s ${url} \\\n  -H "Authorization: Bearer ${key}" \\\n  -H "Content-Type: application/json" \\\n` +
+          `  -H "Accept: application/json, text/event-stream" \\\n` +
+          `  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`,
+      };
+  }
+}
 
 type Agent = "codex" | "claude-code" | "cursor" | "other";
 const AGENTS: [Agent, string][] = [
@@ -65,7 +118,7 @@ Add a remote MCP server with these settings:
 - Transport: Streamable HTTP
 - URL: ${url}
 - Authentication: OAuth. The server advertises its sign-in (RFC 9728); when the browser opens, tell me to sign in to Sourcery and click Allow.
-If your client cannot do OAuth, ask me for an API key from ${origin}/dashboard/agents and send it as the header "Authorization: Bearer <key>".
+If your client cannot do OAuth, ask me for an API key from ${origin}/dashboard/mcp and send it as the header "Authorization: Bearer <key>".
 
 Then check that the tools source_bom, get_quote, place_order, list_orders and get_order are available and tell me it is ready.
 
@@ -73,11 +126,11 @@ ${USAGE}`;
   }
 }
 
-function Copy({ text, label = "Copy" }: { text: string; label?: string }) {
+function Copy({ text, label = "Copy", small = false }: { text: string; label?: string; small?: boolean }) {
   const [done, setDone] = useState(false);
   return (
     <button
-      className="btn"
+      className={small ? "btn-s" : "btn"}
       onClick={() => {
         navigator.clipboard?.writeText(text).then(() => {
           setDone(true);
@@ -94,9 +147,35 @@ export default function McpSetup() {
   const [agent, setAgent] = useState<Agent>("codex");
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
+  const [client, setClient] = useState<Client>("claude-desktop");
+  const [name, setName] = useState("");
+  const [fresh, setFresh] = useState<{ key: string; name: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const create = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await fetch("/api/agents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim() || "Agent" }),
+      });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(body.error ?? "Could not create the key.");
+      setFresh({ key: body.key, name: body.name });
+      setName("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create the key.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const url = MCP_URL ?? `https://<sourcer-host>/v1/database/${SOURCER_DB}/route/mcp`;
   const text = prompt(agent, url, origin);
+  const shown = keySnippet(client, url, fresh?.key ?? "<YOUR_API_KEY>");
 
   return (
     <>
@@ -144,9 +223,66 @@ export default function McpSetup() {
           </li>
         </ol>
         <p className="muted small mcp-note">
-          Keys your agents got, and the orders they placed, are on the <Link href="/dashboard/agents">Agents</Link> page,
-          where you can revoke a key at any time.
+          Connected agents, and the orders they placed, are on the <Link href="/dashboard/agents">Agents</Link> page,
+          where you can revoke one at any time.
         </p>
+      </Card>
+
+      <Card
+        title="No sign-in? Use an API key"
+        note="For clients without OAuth. A key acts as your account: anyone holding it can place orders that you pay for."
+      >
+        <form
+          className="mcp-create"
+          onSubmit={(e) => {
+            e.preventDefault();
+            create();
+          }}
+        >
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Key name, e.g. Claude Desktop on my laptop"
+            maxLength={60}
+            aria-label="Key name"
+          />
+          <button className="btn" disabled={busy}>
+            {busy ? "Creating…" : "Create key"}
+          </button>
+        </form>
+        {error && <p className="mcp-error small">{error}</p>}
+        {fresh && (
+          <div className="mcp-fresh">
+            <p className="small">
+              <strong>{fresh.name}</strong>: copy this key now. It is not shown again. The snippet below already contains
+              it.
+            </p>
+            <div className="mcp-url">
+              <code>{fresh.key}</code>
+              <Copy text={fresh.key} small />
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <Card
+        title="Set up a client with an API key"
+        action={
+          <div className="seg" role="tablist">
+            {CLIENTS.map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={client === id} onClick={() => setClient(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        <p className="muted small">{shown.where}</p>
+        <div className="mcp-code">
+          <pre>{shown.code}</pre>
+          <Copy text={shown.code} small />
+        </div>
+        {!fresh && <p className="muted small mcp-note">Replace &lt;YOUR_API_KEY&gt; with your key, or create one above to fill it in.</p>}
       </Card>
 
       <Card title="Server">

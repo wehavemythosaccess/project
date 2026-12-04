@@ -18,6 +18,7 @@ import {
 import type { Profile } from "@/lib/account";
 import { countryName } from "@/lib/countries";
 import { cents, dateIn, dateTime, eur } from "@/lib/format";
+import { usePageRestore } from "@/lib/usePageRestore";
 import type { OrderEventJson, OrderJson } from "@/lib/sourcer/server";
 
 // One order of the signed-in customer: timeline, lines and payment. The order only becomes paid
@@ -82,7 +83,9 @@ export default function OrderDetail() {
   const [returnedAt, setReturnedAt] = useState(0);
   const [gaveUp, setGaveUp] = useState(false);
   const [promo, setPromo] = useState("");
-  const [busy, setBusy] = useState<"" | "pay" | "cancel" | "portal">("");
+  // "…-redirect": Creem answered and the browser is on its way there.
+  const [busy, setBusy] = useState<"" | "pay" | "pay-redirect" | "cancel" | "portal" | "portal-redirect">("");
+  usePageRestore(() => setBusy(""));
   const [actionError, setActionError] = useState("");
   const [portal, setPortal] = useState(true);
   const [account] = useApi<{ profile: Profile }>("/api/account");
@@ -130,6 +133,7 @@ export default function OrderDetail() {
     setActionError("");
     const r = await send<{ url: string }>("/api/checkout", "POST", { orderId: order.id, promoCode: promo.trim() || undefined });
     if (r.ok && r.body?.url) {
+      setBusy("pay-redirect");
       window.location.assign(r.body.url);
       return;
     }
@@ -152,6 +156,7 @@ export default function OrderDetail() {
     setActionError("");
     const r = await send<{ url: string }>("/api/account/plan", "POST", { action: "portal" });
     if (r.ok && r.body?.url) {
+      setBusy("portal-redirect");
       window.location.assign(r.body.url);
       return;
     }
@@ -244,8 +249,8 @@ export default function OrderDetail() {
           </dl>
           {portal && (
             <div className="ws-actions ws-gap">
-              <button className="btn-s" onClick={receipts} disabled={busy !== ""}>
-                {busy === "portal" ? "Opening…" : "Receipts and payment methods"}
+              <button className="btn-s" onClick={receipts} disabled={busy !== ""} aria-busy={busy.startsWith("portal")}>
+                {busy === "portal" ? "Opening Creem…" : busy === "portal-redirect" ? "Redirecting to Creem…" : "Receipts and payment methods"}
               </button>
             </div>
           )}
@@ -261,13 +266,13 @@ export default function OrderDetail() {
                 </p>
               )}
               <label className="ws-inline">
-                <input value={promo} onChange={(e) => setPromo(e.target.value)} placeholder="Promo code (optional)" maxLength={40} aria-label="Promo code" />
+                <input disabled={busy !== ""} value={promo} onChange={(e) => setPromo(e.target.value)} placeholder="Promo code (optional)" maxLength={40} aria-label="Promo code" />
               </label>
               <div className="ws-actions">
-                <button className="btn" onClick={pay} disabled={busy !== ""}>
-                  {busy === "pay" ? "Opening the checkout…" : "Pay now"}
+                <button className="btn" onClick={pay} disabled={busy !== ""} aria-busy={busy.startsWith("pay")}>
+                  {busy === "pay" ? "Opening the checkout…" : busy === "pay-redirect" ? "Redirecting to Creem…" : "Pay now"}
                 </button>
-                <button className="btn-s danger" onClick={cancel} disabled={busy !== ""}>
+                <button className="btn-s danger" onClick={cancel} disabled={busy !== ""} aria-busy={busy === "cancel"}>
                   {busy === "cancel" ? "Cancelling…" : "Cancel order"}
                 </button>
               </div>

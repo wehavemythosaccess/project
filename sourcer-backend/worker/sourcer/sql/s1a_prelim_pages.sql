@@ -1,5 +1,6 @@
 -- S1a: preliminary identity / lifecycle / availability, one extracted row per relevant page.
--- Reads the BOM seed {{seed}}. Fan-out: one row per (line, phrase), one WEB_SEARCH expression per row
+-- Reads the BOM seed {{seed}}. Fan-out: one row per (line, phrase), 4 phrases, one WEB_SEARCH expression per row
+-- (the 'eol' and 'package' phrases were dropped for speed: lifecycle and datasheet pages carry the same data)
 -- (lateral search returns at most 10 pages per input row).
 -- key = normalised MPN (dots kept); p_01's vendor-prefix regex is kept but falls back to the full
 -- normalised MPN when the MPN has no 4-digit run (p_01 returned '' there, which matches every page).
@@ -50,10 +51,8 @@ FROM (
     CROSS JOIN (VALUES
       ('datasheet', ' datasheet'),
       ('lifecycle', ' product status lifecycle'),
-      ('eol', ' obsolete NRND end of life'),
       ('digikey', ' digikey'),
-      ('stock', ' price stock distributor'),
-      ('package', ' package pinout')
+      ('stock', ' price stock distributor')
     ) AS v(phrase, suffix)
   )
 )

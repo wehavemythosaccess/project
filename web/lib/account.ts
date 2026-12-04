@@ -1,7 +1,10 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { auth, currentUser } from "@clerk/nextjs/server";
+import type { Address, AddressInput, Company } from "./address";
 import { adminEmails } from "./config";
 import { DEFAULT_COUNTRY } from "./countries";
 import { db, dbConfigured, ensureSchema } from "./db";
+import { backendConfigured, saveProfile } from "./sourcer/server";
 
 export interface Customer {
   id: string;
@@ -34,6 +37,21 @@ export async function requireAdmin(): Promise<Customer | Response> {
   return isTeam(viewer) ? viewer : forbidden();
 }
 
+/**
+ * Like requireAdmin, but scripts may also send `Authorization: Bearer <ADMIN_API_TOKEN>`
+ * (env var, at least 24 characters; token auth is off without it).
+ */
+export async function requireAdminOrToken(request: Request): Promise<Customer | Response> {
+  const header = request.headers.get("authorization") ?? "";
+  if (!header.toLowerCase().startsWith("bearer ")) return requireAdmin();
+  const want = process.env.ADMIN_API_TOKEN ?? "";
+  const got = header.slice(7).trim();
+  const a = createHash("sha256").update(want).digest();
+  const b = createHash("sha256").update(got).digest();
+  if (want.length < 24 || !timingSafeEqual(a, b)) return Response.json({ error: "Invalid admin token." }, { status: 401 });
+  return { id: "admin-token", email: "admin-token", name: "Admin token" };
+}
+
 // ---- profile -----------------------------------------------------------------------------
 
 /** Company and delivery address. `country` is where orders ship and what runs price delivery to. */
@@ -64,6 +82,95 @@ export async function getProfile(userId: string): Promise<Profile> {
 
 /** True when the address is complete enough to ship to. */
 export const canShip = (p: Profile) => Boolean(p.address1 && p.postalCode && p.city && p.country && (p.company || p.contact));
+
+// ---- saved addresses ---------------------------------------------------------------------
+
+const ADDRESS_COLUMNS = `id, label, contact, phone, address1, address2, postal_code as "postalCode", city, country,
+  is_default as "isDefault"`;
+
+/** The customer's saved addresses, default first. An address saved before there were several becomes the first one. */
+export async function listAddresses(userId: string): Promise<Address[]> {
+  if (!dbConfigured()) return [];
+  await ensureSchema();
+  const sql = db();
+  const load = async () =>
+    (await sql.query(`select ${ADDRESS_COLUMNS} from addresses where user_id = $1 order by is_default desc, created_at`, [userId])) as Address[];
+  const rows = await load();
+  if (rows.length > 0) return rows;
+  const p = await getProfile(userId);
+  if (!p.address1) return [];
+  await sql`
+    insert into addresses (user_id, contact, phone, address1, address2, postal_code, city, country, is_default)
+    select ${userId}, ${p.contact}, ${p.phone}, ${p.address1}, ${p.address2}, ${p.postalCode}, ${p.city}, ${p.country}, true
+    where not exists (select 1 from addresses where user_id = ${userId})`;
+  return load();
+}
+
+export async function addAddress(userId: string, a: AddressInput): Promise<void> {
+  await ensureSchema();
+  await db()`
+    insert into addresses (user_id, label, contact, phone, address1, address2, postal_code, city, country, is_default)
+    values (${userId}, ${a.label}, ${a.contact}, ${a.phone}, ${a.address1}, ${a.address2}, ${a.postalCode}, ${a.city}, ${a.country},
+            not exists (select 1 from addresses where user_id = ${userId}))`;
+  await syncDefault(userId);
+}
+
+/** False when the address is not the customer's. */
+export async function updateAddress(userId: string, id: string, a: AddressInput): Promise<boolean> {
+  await ensureSchema();
+  const rows = await db()`
+    update addresses set label = ${a.label}, contact = ${a.contact}, phone = ${a.phone}, address1 = ${a.address1},
+      address2 = ${a.address2}, postal_code = ${a.postalCode}, city = ${a.city}, country = ${a.country}, updated_at = now()
+    where id = ${id} and user_id = ${userId} returning id`;
+  if (rows.length === 0) return false;
+  await syncDefault(userId);
+  return true;
+}
+
+export async function makeDefault(userId: string, id: string): Promise<boolean> {
+  await ensureSchema();
+  const sql = db();
+  const [hit] = await sql`select 1 from addresses where id = ${id} and user_id = ${userId}`;
+  if (!hit) return false;
+  await sql`update addresses set is_default = (id = ${id}) where user_id = ${userId}`;
+  await syncDefault(userId);
+  return true;
+}
+
+/** Deleting the default promotes the oldest remaining address. */
+export async function deleteAddress(userId: string, id: string): Promise<boolean> {
+  await ensureSchema();
+  const sql = db();
+  const rows = await sql`delete from addresses where id = ${id} and user_id = ${userId} returning id`;
+  if (rows.length === 0) return false;
+  await sql`
+    update addresses set is_default = true
+    where id = (select id from addresses where user_id = ${userId} order by created_at limit 1)
+      and not exists (select 1 from addresses where user_id = ${userId} and is_default)`;
+  await syncDefault(userId);
+  return true;
+}
+
+/** Copies the default address into profiles, where orders read it, and sends its country to the sourcing backend. */
+async function syncDefault(userId: string): Promise<void> {
+  const sql = db();
+  const [d] = (await sql.query(`select ${ADDRESS_COLUMNS} from addresses where user_id = $1 and is_default`, [userId])) as Address[];
+  const a = d ?? { contact: "", phone: "", address1: "", address2: "", postalCode: "", city: "", country: DEFAULT_COUNTRY };
+  await sql`
+    insert into profiles (user_id, contact, phone, address1, address2, postal_code, city, country)
+    values (${userId}, ${a.contact}, ${a.phone}, ${a.address1}, ${a.address2}, ${a.postalCode}, ${a.city}, ${a.country})
+    on conflict (user_id) do update set contact = excluded.contact, phone = excluded.phone, address1 = excluded.address1,
+      address2 = excluded.address2, postal_code = excluded.postal_code, city = excluded.city, country = excluded.country,
+      updated_at = now()`;
+  if (backendConfigured()) await saveProfile(userId, a.country).catch((e) => console.warn("country not sent to the backend", e));
+}
+
+export async function saveCompany(userId: string, c: Company): Promise<void> {
+  await ensureSchema();
+  await db()`
+    insert into profiles (user_id, company, vat_id, country) values (${userId}, ${c.company}, ${c.vatId}, ${DEFAULT_COUNTRY})
+    on conflict (user_id) do update set company = excluded.company, vat_id = excluded.vat_id, updated_at = now()`;
+}
 
 // ---- plan --------------------------------------------------------------------------------
 

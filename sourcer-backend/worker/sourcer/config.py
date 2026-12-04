@@ -41,7 +41,8 @@ class Config:
     anchor_result_set: str          # any existing result set id (one-row cross join in S0 and T0)
     build_qty: int = 10
     destination: str = "FI"
-    batch_lines: int = 5
+    batch_lines: int = 5            # lines per batch of phase 2 (offers, verdicts, alternatives)
+    ident_batch_lines: int = 2      # lines per batch of phase 1 (identification), at most batch_lines
     max_attempts: int = 4           # tries per query (first try included), at least 3
     max_generic: int = 3            # part numbers chosen per generic line
     poll_interval: float = 3.0      # seconds between polls of the run queue
@@ -62,6 +63,7 @@ class Config:
             build_qty=_int("SOURCER_BUILD_QTY", 10),
             destination=os.environ.get("SOURCER_DESTINATION", "").strip().upper() or "FI",
             batch_lines=_int("SOURCER_BATCH_LINES", 5),
+            ident_batch_lines=_int("SOURCER_IDENT_BATCH_LINES", 2),
             max_attempts=_int("SOURCER_MAX_ATTEMPTS", 4, minimum=3),
             max_generic=_int("SOURCER_MAX_GENERIC", 3),
             poll_interval=_float("SOURCER_POLL_INTERVAL_S", 3.0),
