@@ -395,8 +395,8 @@ class _Shard:
         verdict_rows = self.rows_of(out, "verdict", **kw)
 
         # broker branch: lines with no usable standard answer (decided from the S4 rows already in hand). Not for
-        # generic lines: they are bought on LCSC only.
-        if any(r.get("verdict") in BROKER_VERDICTS and r.get("role") != "generic_match"
+        # generic lines (bought on LCSC only) nor spec lines: S3BR reads role 'original' alone.
+        if any(r.get("verdict") in BROKER_VERDICTS and r.get("role") not in ("generic_match", "spec_match")
                for r in verdict_rows) and self.raw_stage(
                 "S3BR", "broker_raw", "no broker pages for the lines without a standard answer, S3B skipped", **kw):
             if self.soft("S3B", "offers_b", over={"offers_raw": ids["broker_raw"]}, **kw):
