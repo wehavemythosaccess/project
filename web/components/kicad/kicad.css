@@ -1,0 +1,427 @@
+/* The KiCad schematic drawing (SchematicView.tsx) and the sheet and part lists around it.
+   Coordinates are millimetres; colours close to KiCad's defaults. */
+
+.kc-error {
+  margin: 0;
+  padding: 8px 14px;
+  background: #fbeceb;
+  color: var(--bad, #c0362c);
+}
+
+.kc-dim {
+  color: var(--muted, #5d6470);
+}
+
+.kc-small {
+  font-size: 12px;
+}
+
+.kc-trail {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line, #e4e7ec);
+}
+
+.kc-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.app .kc-pick {
+  max-width: 320px;
+  padding: 5px 8px;
+  border: 1px solid #cfd4dc;
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  font: inherit;
+}
+
+.kc-crumbs {
+  margin-left: auto;
+}
+
+.kc-crumb {
+  color: var(--accent, #0162ff);
+}
+
+.kc-crumb:hover {
+  text-decoration: underline;
+}
+
+.kc-check,
+.kc-open {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.kc-skip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #9aa1ac;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.kc-note {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted, #5d6470);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.kc-check {
+  background: var(--good, #1a7f4b);
+  color: #fff;
+}
+
+.kc-open {
+  background: #e8710a;
+  color: #fff;
+}
+
+.kc-ok {
+  color: var(--good, #1a7f4b);
+  font-weight: 600;
+}
+
+.kc-label {
+  margin: 0 0 6px;
+  color: var(--muted, #5d6470);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.kc-sheets {
+  display: flex;
+  flex-direction: column;
+}
+
+.kc-sheet {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.kc-sheet.on {
+  background: var(--accent-soft, #eaf1ff);
+  color: var(--accent, #0162ff);
+  font-weight: 600;
+}
+
+.kc-sheet:hover {
+  background: #e9ecf0;
+}
+
+.kc-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kc-list-head .kc-label {
+  margin: 0;
+}
+
+.kc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kc-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.kc-list button:hover,
+.kc-list button.on {
+  background: #e9ecf0;
+}
+
+.kc-ref {
+  flex: none;
+  width: 52px;
+  font-weight: 600;
+}
+
+.kc-val {
+  overflow: hidden;
+  color: var(--muted, #5d6470);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+/* Schematic drawing, in millimetres */
+
+.sv-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #f0f1f3;
+}
+
+.sv {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  font-family: "Helvetica Neue", Arial, sans-serif;
+}
+
+.sv:active {
+  cursor: grabbing;
+}
+
+.sv path,
+.sv rect,
+.sv circle {
+  vector-effect: non-scaling-stroke;
+}
+
+.sv-page {
+  fill: #fff;
+  stroke: none;
+}
+
+.sv-frame {
+  fill: none;
+  stroke: #840000;
+  stroke-width: 0.6px;
+}
+
+.sv-wire {
+  fill: none;
+  stroke: #008400;
+  stroke-width: 1.2px;
+  stroke-linecap: round;
+}
+
+.sv-bus {
+  fill: none;
+  stroke: #000084;
+  stroke-width: 2.4px;
+}
+
+.sv-line {
+  fill: none;
+  stroke: #000084;
+  stroke-width: 0.8px;
+  stroke-dasharray: 4 3;
+}
+
+.sv-junction {
+  fill: #008400;
+}
+
+.sv-nc {
+  stroke: #000084;
+  stroke-width: 1px;
+}
+
+.sv-body {
+  stroke: #840000;
+  stroke-width: 1px;
+  stroke-linejoin: round;
+}
+
+.sv-body.fill-none {
+  fill: none;
+}
+
+.sv-body.fill-outline {
+  fill: #840000;
+}
+
+.sv-body.fill-background {
+  fill: #ffffc2;
+}
+
+.sv-pin {
+  fill: none;
+  stroke: #840000;
+  stroke-width: 1px;
+}
+
+.sv text {
+  stroke: none;
+  white-space: pre;
+}
+
+.sv-symtext,
+.sv-pinnum {
+  fill: #840000;
+}
+
+.sv-pinname {
+  fill: #008484;
+}
+
+.sv-field {
+  fill: #006464;
+}
+
+.sv-label text {
+  fill: #000;
+}
+
+.sv-label.global_label text {
+  fill: #840000;
+}
+
+.sv-label.hierarchical_label text {
+  fill: #846000;
+}
+
+.sv-label circle {
+  fill: none;
+  stroke: #846000;
+  stroke-width: 0.8px;
+}
+
+.sv-sheet {
+  cursor: pointer;
+}
+
+.sv-sheet rect {
+  fill: #fffbea;
+  stroke: #840084;
+  stroke-width: 1.4px;
+}
+
+.sv-sheet:hover rect {
+  fill: #fff3c4;
+}
+
+.sv-sheetname {
+  fill: #006464;
+  font-weight: 600;
+}
+
+.sv-sheetfile {
+  fill: #846000;
+}
+
+.sv-sheetpin {
+  fill: #846000;
+}
+
+.sv-symbol.part {
+  cursor: pointer;
+}
+
+.sv-symbol.part:hover .sv-body {
+  stroke: #0162ff;
+}
+
+.sv-select {
+  fill: rgba(1, 98, 255, 0.08);
+  stroke: #0162ff;
+  stroke-width: 1.2px;
+  stroke-dasharray: 4 2;
+}
+
+.sv-check circle {
+  fill: #1a7f4b;
+  stroke: #fff;
+  stroke-width: 1.2px;
+}
+
+.sv-check path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sv-open circle {
+  fill: #e8710a;
+  stroke: #fff;
+  stroke-width: 1.2px;
+}
+
+.sv-open text {
+  fill: #fff;
+  font-weight: 700;
+}
+
+.sv-skip circle {
+  fill: #9aa1ac;
+  stroke: #fff;
+  stroke-width: 1.2px;
+}
+
+.sv-skip path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.6px;
+  stroke-linecap: round;
+}
+
+.sv-zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  gap: 6px;
+}
+
+/* Symbols of the hovered BOM line */
+.sv-highlight {
+  fill: rgba(1, 98, 255, 0.12);
+  stroke: #0162ff;
+  stroke-width: 1.6px;
+}
+
+.sv-symbol.highlighted .sv-body {
+  stroke: #0162ff;
+}
+
+/* "Click a part to select it" above the drawing */
+.kc-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid #f6d3b3;
+  background: #fff4ea;
+  color: #8a4300;
+  font-weight: 600;
+}
+
+.kc-hint.done {
+  border-color: #cfe9da;
+  background: #eef8f2;
+  color: var(--good, #1a7f4b);
+}
+
