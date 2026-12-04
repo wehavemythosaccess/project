@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { readUpload, toBom } from "@/lib/board";
 import { CREDITS_CHANGED } from "@/app/dashboard/credits/BuyCredits";
 import { COUNTRY_OPTIONS, DEFAULT_COUNTRY, countryName, isCountry } from "@/lib/countries";
-import { RUN_COST } from "@/lib/credits";
+import { creditsText, LINE_COST, runCost } from "@/lib/credits";
 import { dateTime, eur } from "@/lib/format";
 import {
   deleteSession,
@@ -628,7 +628,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
   // The footnote: what the table shows right now, and where it comes from.
   const note = (() => {
     if (phase === "loaded")
-      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines for ${boards} ${boards === 1 ? "board" : "boards"} through Keenable, for ${RUN_COST} credit, with delivery dates to ${countryName(deliverTo || DEFAULT_COUNTRY)}.`;
+      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines for ${boards} ${boards === 1 ? "board" : "boards"} through Keenable, for ${creditsText(runCost(lines.length))} (${LINE_COST} per line; a line sourced in the last 24 hours costs less), with delivery dates to ${countryName(deliverTo || DEFAULT_COUNTRY)}.`;
     if (!progress) return "";
     const fx = `for ${runBoards} ${runBoards === 1 ? "board" : "boards"}, each part bought once for all of them at the seller's minimum order, order multiple or a cheaper price break, converted to EUR at the day's ECB rate`;
     const gaps = unpricedCount
@@ -638,7 +638,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
       case "missing":
         return "The sourcing backend no longer has this run (unknown or expired). Start again to source this board in a new run; every search query is paid.";
       case "no_credits":
-        return `Every sourcing run costs ${RUN_COST} credit and this account has none left, so the run did not start and nothing was charged. Buy credits, then start again.`;
+        return `A sourcing run costs ${LINE_COST} credits per line, ${creditsText(runCost(lines.length))} for this board, and this account has fewer, so the run did not start and nothing was charged. Buy credits, then start again.`;
       case "unreachable":
         return "The sourcing backend could not be reached, so there are no prices for this board yet. Nothing is estimated.";
       case "connecting":
@@ -845,7 +845,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                       </Link>
                     )}
                     {!runActive && !ordered && RUN_RETRY.has(progress.status) && (
-                      <button className="btn ghost small" onClick={startAgain} title={`Starts a new sourcing run for this board for ${RUN_COST} credit`}>
+                      <button className="btn ghost small" onClick={startAgain} title={`Starts a new sourcing run for this board for ${creditsText(runCost(lines.length))}`}>
                         Start again
                       </button>
                     )}
@@ -896,7 +896,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                 </p>
               ) : phase === "loaded" ? (
                 <button className="btn big" onClick={() => source({ name, placements, lines, bomFile })}>
-                  Start sourcing · {lines.length} lines · {boards} {boards === 1 ? "board" : "boards"} · {RUN_COST} credit
+                  Start sourcing · {lines.length} lines · {boards} {boards === 1 ? "board" : "boards"} · {creditsText(runCost(lines.length))}
                 </button>
               ) : (
                 <div className="order-actions">

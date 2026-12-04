@@ -8,7 +8,9 @@
 //   POST PartRiskRequest                        NDJSON stream of PartRiskEvent: "step" events while
 //                                               the agent searches and reads, then "result" or "error"
 //
-// Signed-in customers only, at most ANALYSES_PER_HOUR analyses each: every one is paid inference.
+// Signed-in customers only. Every analysis is paid inference and costs ANALYSIS_COST credits
+// (lib/credits.ts), taken before the agent starts (402 when the balance is short) and given back
+// when the analysis ends without a result. Without a sourcing backend nothing is charged.
 // The server reads the line from the run itself when the customer owns it; without a run, from the
 // newest of their runs that has the part; otherwise it only uses what the browser sent (no offers).
 // Every analysis is stored by component key, with or without a run (lib/riskStore.ts).
@@ -18,17 +20,16 @@
 // Without a Verda key POST answers 503.
 
 import { getCustomer, unauthorized } from "@/lib/account";
-import { withinLimit } from "@/lib/db";
+import { ANALYSIS_COST, NO_CREDITS } from "@/lib/credits";
 import { analyzePart, TOTAL_STEPS } from "@/lib/partRisk/agent";
 import { factsFromRequest, factsFromRun } from "@/lib/partRisk/facts";
 import { inferenceConfigured } from "@/lib/partRisk/inference";
 import { componentKey, getRisk, saveRisk } from "@/lib/riskStore";
 import type { LineFacts, PartRiskEvent, PartRiskRequest } from "@/lib/partRisk/types";
 import { docLineFor } from "@/lib/sourcer/doc";
-import { getRun, listRuns } from "@/lib/sourcer/server";
+import { addCredits, backendConfigured, getRun, listRuns } from "@/lib/sourcer/server";
 
 export const maxDuration = 300;
-const ANALYSES_PER_HOUR = 20;
 
 /** The line's facts from the customer's run, or null when the run is not theirs or has no such line. */
 async function runFacts(userId: string, req: PartRiskRequest): Promise<LineFacts | null> {
@@ -106,11 +107,32 @@ export async function POST(request: Request) {
   const req = parseRequest(await request.json().catch(() => null));
   if (!req) return Response.json({ error: "line.val is required." }, { status: 400 });
   if (!inferenceConfigured()) return Response.json({ error: "The risk analysis is not configured (no inference key)." }, { status: 503 });
-  if (!(await withinLimit(customer.id, "part-risk", ANALYSES_PER_HOUR, 3_600_000))) {
-    return Response.json({ error: `At most ${ANALYSES_PER_HOUR} risk analyses per hour. Try again later.` }, { status: 429 });
-  }
   const facts =
     (await (req.runId ? runFacts(customer.id, req) : lookupFacts(customer.id, req)).catch(() => null)) ?? factsFromRequest(req);
+  // The charge, once per analysis; the same id with `risk-refund:` gives it back.
+  const chargeId = backendConfigured() ? crypto.randomUUID() : "";
+  if (chargeId) {
+    try {
+      await addCredits(customer.id, -ANALYSIS_COST, `risk:${chargeId}`, "risk analysis");
+    } catch (e) {
+      const short = e instanceof Error && e.message.includes(NO_CREDITS);
+      return Response.json(
+        {
+          error: short
+            ? `A risk analysis costs ${ANALYSIS_COST} credits and this account has fewer. Buy credits on the Credits page.`
+            : "The credits for the analysis could not be booked, so it did not start.",
+        },
+        { status: short ? 402 : 502 },
+      );
+    }
+  }
+  const refund = () =>
+    chargeId
+      ? addCredits(customer.id, ANALYSIS_COST, `risk-refund:${chargeId}`, "refund").then(
+          () => undefined,
+          (e) => console.error("part-risk refund", chargeId, e),
+        )
+      : Promise.resolve();
   const signal = request.signal;
 
   const encoder = new TextEncoder();
@@ -128,6 +150,7 @@ export async function POST(request: Request) {
         await saveRisk(customer.id, componentKey(facts.orderableMpn, facts.part), result, req.runId).catch((e) => console.error("part-risk save", e));
         send({ type: "result", result });
       } catch (e) {
+        await refund(); // no result, no charge
         if (!signal.aborted) {
           console.error("part-risk", e);
           send({ type: "error", error: e instanceof Error ? e.message : "The analysis failed." });

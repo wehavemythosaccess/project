@@ -457,16 +457,22 @@ quotes; their orders stay for the books without an owner), `GET /web/credits?use
 (`{balance, purchased, spent}`), `POST /web/credits {userId, credits, eventId, reason}` (books the
 change once per `eventId`, answers `booked: false` for a repeat).
 
-## Run credits (`module/src/credits.ts`)
+## Credits (`module/src/credits.ts`)
 
-Every run a customer queues (`upload_bom_csv`, `request_run`, MCP `source_bom`) costs one credit,
-taken from the private `credit_account` (`user_id`, `balance`, `purchased`, `spent`) in the same
-transaction; without one the call fails with `No credits left: ...` and no run is created. Runs
-without an owner (worker, CLI, staff) are free. A run cancelled while still `queued` (`cancel_run`,
-or the worker's `close_run`) gets its credit back. Every change is one row in the private
-`credit_event` (`id` = `creem:<checkout id>`, `run:<run id>` or `refund:<run id>`, `user_id`,
-`delta`, `reason`, `at`), which makes each booking happen once. The web app adds bought credits
-from the Creem webhook through `POST /web/credits`.
+One credit is one cent. Every run a customer queues (`upload_bom_csv`, `request_run`, MCP
+`source_bom`) costs `LINE_COST` = 50 credits per line, taken from the private `credit_account`
+(`user_id`, `balance`, `purchased`, `spent`) in the same transaction; without them the call fails
+with `No credits left: ...` and no run is created. Runs without an owner (worker, CLI, staff) are
+free. A line that `plan_cache` answers from the line cache costs `CACHED_LINE_COST` = 5: the other
+45 go back when the hit is planned. A run cancelled while still `queued` (`cancel_run`, or the
+worker's `close_run`) gets back what it still holds. Every change is one row in the private
+`credit_event` (`id` = `creem:<checkout id>`, `run:<run id>`, `cache:<run id>:<line id>`,
+`refund:<run id>`, `risk:<uuid>`, `risk-refund:<uuid>`, `signup:<user id>`; `user_id`, `delta`,
+`reason`, `at`), which makes each booking happen once. The web app adds bought credits through
+`POST /web/credits` and takes 50 for a part risk analysis the same way, with a negative number.
+
+Until 2026-12-04 a credit was one run (5 EUR). The first booking, balance read or worker call
+after that deploy multiplies every account by 500 once (`rescale:<user id>`, marker `rescale:done`).
 
 ## Run document (what `assemble.ts` returns and `run_doc.json` stores)
 

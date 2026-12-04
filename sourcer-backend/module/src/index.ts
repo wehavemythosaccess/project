@@ -11,7 +11,7 @@ import { makeAgentHandlers } from './agent';
 import { accessTables, grant, revokeAll, backfillGrants, GRANTED_TABLES, grantFilter } from './access';
 import { addEvent, clip, setStatus, orderError, orderJson, ORDER_ID_RE, MAX_CENTS } from './orders';
 import { makeWebHandlers } from './web_routes';
-import { creditTables, chargeRun, refundRun, bookCredits } from './credits';
+import { creditTables, chargeRun, refundCachedLine, refundRun, rescaleCredits, bookCredits } from './credits';
 import { altTables, altLines, ALT_PASS_CREDITS, ALT_PENDING } from './alt_tables';
 
 // ---------------------------------------------------------------- nested types
@@ -539,6 +539,7 @@ function requireWriter(ctx: any) {
     throw new SenderError(`identity ${me.slice(0, 12)}.. may not write`);
   }
   backfillGrants(ctx); // once, after the deploy that added grants
+  rescaleCredits(ctx); // once, after the deploy that made a credit one cent
 }
 
 // Refuses the connection (WebSocket subscriptions included) of a caller that is not a user.
@@ -817,8 +818,8 @@ function queueRun(
     source, csvRows, shardLabels: [], createdAt: ctx.timestamp, updatedAt: ctx.timestamp, finishedAt: undefined,
     costUsd: 0, queriesOk: 0, docVersion: 0, note: '', ownerId,
   });
-  // One credit per customer run (credits.ts); without one the whole call is rolled back.
-  chargeRun(ctx, runId, ownerId);
+  // LINE_COST credits per line of a customer run (credits.ts); without them the whole call is rolled back.
+  chargeRun(ctx, runId, ownerId, lines.length);
   // The customer's session sees the run (it is a reducer call); MCP runs are read through the module's routes.
   grant(ctx, runId, ownerId && ctx.sender ? [ctx.sender] : []);
 }
@@ -1025,7 +1026,7 @@ export const finish_shard = spacetimedb.reducer(
 function cancelRun(ctx: any, runId: string, note: string) {
   const r = mustRun(ctx, runId);
   if (r.status !== 'queued' && r.status !== 'running') return;
-  // No worker has touched a queued run: its credit goes back.
+  // No worker has touched a queued run: its credits go back.
   if (r.status === 'queued') refundRun(ctx, runId, r.ownerId);
   for (const s of ctx.db.shard.runId.filter(runId))
     if (s.status !== 'done' && s.status !== 'failed')
@@ -1070,6 +1071,7 @@ export const plan_cache = spacetimedb.reducer({ runId: t.string(), ttlS: t.u32()
     ctx.db.cachedLine.insert({
       id, runId, lineId: l.lineId, sourceRunId: hit.runId, sourceLineId: hit.lineId, cachedAt: hit.cachedAt, replayed: false,
     });
+    refundCachedLine(ctx, runId, l.lineId, r.ownerId); // a cached line costs less (credits.ts)
   }
 });
 
