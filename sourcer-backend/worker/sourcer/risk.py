@@ -66,8 +66,10 @@ def run_facts(doc: dict) -> tuple[dict, set[str]]:
         by_class: dict[str, int] = {}
         for o in offers:
             by_class[o.get("seller_class") or "unknown"] = by_class.get(o.get("seller_class") or "unknown", 0) + 1
+        # what buying the line's whole need from the seller costs (order_qty x unit price), not the unit price
         ranked = sorted(offers, key=lambda o: (o.get("seller_class") not in ("standard", "standard_via_aggregator"),
-                                               o.get("unit_price_at_need") is None, o.get("unit_price_at_need") or 0))
+                                               o.get("ext_price") is None and o.get("unit_price_at_need") is None,
+                                               o.get("ext_price") or o.get("unit_price_at_need") or 0))
         best = verdict.get("best") or {}
         progress = line.get("progress") or {}
         lines.append(_drop_empty({
@@ -87,7 +89,9 @@ def run_facts(doc: dict) -> tuple[dict, set[str]]:
             "offers_by_seller_class": by_class,
             "offers": [_drop_empty({
                 "seller": o.get("seller"), "seller_class": o.get("seller_class"), "offered_mpn": o.get("offered_mpn"),
-                "stock": o.get("stock"), "moq": o.get("moq"), "unit_price_at_need": o.get("unit_price_at_need"),
+                "stock": o.get("stock"), "moq": o.get("moq"), "order_multiple": o.get("order_multiple"),
+                "order_qty": o.get("order_qty"), "unit_price_at_need": o.get("unit_price_at_need"),
+                "ext_price": o.get("ext_price"),
                 "currency": o.get("currency"), "eta_earliest": (o.get("delivery") or {}).get("eta_earliest"),
                 "eta_basis": (o.get("delivery") or {}).get("basis"),
                 "ships_from": (o.get("delivery") or {}).get("ships_from"),
@@ -137,7 +141,8 @@ _SCOPE_BRIEF = {
         "Seller classes: standard (franchised distributor), standard_via_aggregator, broker, marketplace, unknown. "
         "Line verdicts: OK means standard sellers cover the need; anything else is a problem by itself. "
         "Judge, per line, whether the board can be built on time and at a sane price: nothing orderable, a single "
-        "standard seller, brokers only, stock that barely covers need_qty, a price far above ref_price_usd, long or "
+        "standard seller, brokers only, stock that barely covers need_qty, a price far above ref_price_usd, an "
+        "order_qty (MOQ, reel or order multiple) far above need_qty that makes ext_price high, long or "
         "unknown lead time, a lifecycle other than ACTIVE, and a risky line without an orderable drop-in alternative. "
         "A line whose stages are not done has incomplete facts: say so (data_quality) instead of guessing. "
         "ref is the line's ref. title is the mpn. Put the offer URLs the finding rests on into evidence."

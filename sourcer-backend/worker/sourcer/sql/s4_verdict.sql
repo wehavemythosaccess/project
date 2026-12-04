@@ -5,13 +5,16 @@
 -- authorised = seller_class in ('standard', 'standard_via_aggregator'). Reference price from the seed {{seed}}
 -- (ref_price_usd, NULL for some lines), else median authorised USD unit price at need, else median of all USD quotes.
 -- Verdict, in this order: NO_DATA (no offer with stock or price) / UNAVAILABLE (no single authorised offer with
--- stock >= need_qty) / NO_PRICE (enough authorised stock but no USD unit price; best_auth_* then point to the best
--- authorised offer in its own currency) / PRICE_CRAZY (best authorised in-stock USD price > 3 x ref_price) / OK.
+-- stock >= its order_qty, the quantity that would be bought for need_qty) / NO_PRICE (enough authorised stock but
+-- no USD unit price; best_auth_* then point to the best authorised offer in its own currency) / PRICE_CRAZY (best
+-- authorised in-stock USD unit price > 3 x ref_price) / OK. best_auth is the authorised USD offer with enough stock
+-- and the lowest extended cost (order_qty x unit_price_at_need), not the lowest unit price.
 WITH n AS (
   SELECT
     *,
     seller_class IN ('standard', 'standard_via_aggregator') AS authorised,
     TRY_CAST(order_qty AS DOUBLE) * TRY_CAST(unit_price_at_need AS DOUBLE) AS ext_cost,
+    coalesce(order_qty, need_qty) AS buy_qty,
     list_filter(
       price_breaks_evidence,
       e -> contains(replace(e, ',', ''), CAST(unit_price_at_need AS VARCHAR))
@@ -49,15 +52,16 @@ agg AS (
     count(*) AS n_offers,
     count(*) FILTER (WHERE stock_n IS NOT NULL OR unit_price_at_need IS NOT NULL) AS n_usable,
     count(*) FILTER (WHERE authorised) AS n_auth_offers,
+    count(*) FILTER (WHERE authorised AND stock_n >= buy_qty) AS n_auth_enough,
     arg_min(
       {dist: dist_key, mpn: offered_mpn, unit: unit_price_at_need, order_qty: order_qty, stock: stock_n, url: url, ev: price_ev},
       ext_cost
-    ) FILTER (WHERE authorised AND upper(currency) = 'USD' AND stock_n >= need_qty AND unit_price_at_need IS NOT NULL) AS best_auth,
+    ) FILTER (WHERE authorised AND upper(currency) = 'USD' AND stock_n >= buy_qty AND unit_price_at_need IS NOT NULL) AS best_auth,
     -- fallback link: best authorised offer with enough stock in any currency (priced first, then largest stock)
     arg_max(
       {dist: dist_key, mpn: offered_mpn, url: url},
       CASE WHEN unit_price_at_need IS NOT NULL THEN 1 ELSE 0 END * 1000000000000 + stock_n
-    ) FILTER (WHERE authorised AND stock_n >= need_qty) AS best_auth_any,
+    ) FILTER (WHERE authorised AND stock_n >= buy_qty) AS best_auth_any,
     median(unit_price_at_need) FILTER (WHERE authorised AND upper(currency) = 'USD') AS median_auth_list_usd,
     median(unit_price_at_need) FILTER (WHERE upper(currency) = 'USD') AS median_all_usd,
     count(DISTINCT url) FILTER (WHERE upper(currency) = 'USD' AND unit_price_at_need IS NOT NULL) AS n_usd_quotes,
@@ -97,7 +101,7 @@ SELECT
   a.search_mpn,
   CASE
     WHEN a.n_usable = 0 THEN 'NO_DATA'
-    WHEN coalesce(s.max_single_auth_stock, 0) < a.need_qty THEN 'UNAVAILABLE'
+    WHEN a.n_auth_enough = 0 THEN 'UNAVAILABLE'
     WHEN a.best_auth.unit IS NULL THEN 'NO_PRICE'
     WHEN TRY_CAST(a.best_auth.unit AS DOUBLE) > 3 * coalesce(TRY_CAST(r.ref_price_usd AS DOUBLE), TRY_CAST(a.median_auth_list_usd AS DOUBLE), TRY_CAST(a.median_all_usd AS DOUBLE)) THEN 'PRICE_CRAZY'
     ELSE 'OK'
