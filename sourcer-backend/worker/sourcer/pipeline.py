@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import re
 import threading
 import time
 from typing import NamedTuple
@@ -227,8 +229,9 @@ class _Shard:
         subs: list[list[tuple[int, list[dict]]]] = [[] for _ in batches]   # per batch: (identification no, lines)
         n = 0
         for k, chunk in enumerate(batches):
-            for kind_lines in ([x for x in chunk if route(x) != "generic"],
-                               [x for x in chunk if route(x) == "generic"]):
+            for kind_lines in ([x for x in chunk if route(x) == "mpn"],
+                               [x for x in chunk if route(x) == "generic"],
+                               [x for x in chunk if route(x) == "spec"]):
                 for j in range(0, len(kind_lines), istep):
                     n += 1
                     subs[k].append((n, kind_lines[j:j + istep]))
@@ -287,7 +290,8 @@ class _Shard:
         candidates. The seed and {{generic}} are inline subqueries over the shard's seed (no helper query)."""
         ids = self.ids
         gen_ids = [x["line_id"] for x in chunk if route(x) == "generic"]
-        mpn_ids = [x["line_id"] for x in chunk if route(x) != "generic"]
+        mpn_ids = [x["line_id"] for x in chunk if route(x) == "mpn"]
+        spec_lines = [x for x in chunk if route(x) == "spec"]
         st: dict = {"cand_mpn": [], "cand_gen": [], "prelim": None}
         if mpn_ids:
             mpn_seed = f"(SELECT * FROM {seed_all} WHERE line_id IN ({', '.join(map(str, mpn_ids))}))"
@@ -315,15 +319,31 @@ class _Shard:
                 elif out:
                     log.warning("run=%s shard=%s batch=%d: no part number chosen for the generic lines",
                                 self.run_id, self.label, b)
+        if spec_lines:
+            # Part chat lines: DigiKey search (S1Q), pick (S2Q). Their candidates join the mpn ones, so that S3R prices
+            # them with its DigiKey branch too; their prelim rows come from the best candidate, as for generic lines.
+            spec_ids = [x["line_id"] for x in spec_lines]
+            qkw = {"batch": b, "line_ids": spec_ids}
+            ids["spec"] = inline(spec_sql(spec_lines, seed_all))
+            if self.soft("S1Q", "spec_raw", **qkw):
+                out = self.soft("S2Q", "cand_spec", **qkw)
+                if out and out.total_rows:
+                    st["cand_mpn"].append(ids["cand_spec"])
+                    # the prelim's own pick (GEN_PRELIM_SQL) must not prefer an evaluation board or module (aux)
+                    self.generic_prelim(b, spec_ids, "(SELECT * REPLACE (CASE WHEN aux THEN -1 ELSE match_level END "
+                                                     f"AS match_level) FROM {ids['cand_spec']})")
+                elif out:
+                    log.warning("run=%s shard=%s batch=%d: no part number chosen for the spec lines",
+                                self.run_id, self.label, b)
         if not st["cand_mpn"] and not st["cand_gen"]:
             return None
         return st
 
-    def generic_prelim(self, b: int, gen_ids: list[int]) -> None:
+    def generic_prelim(self, b: int, gen_ids: list[int], cand: str | None = None) -> None:
         """Prelim rows (stage S1) of the generic lines of an identification batch, from the best S2G candidate of
         each line: one pure-SQL query that is ingested. A failure is noted; nothing else depends on it."""
         try:
-            self.execute("S1", GEN_PRELIM_SQL.format(cand_gen=self.ids["cand_gen"]), batch=GEN_PRELIM_BATCH + b,
+            self.execute("S1", GEN_PRELIM_SQL.format(cand_gen=cand or self.ids["cand_gen"]), batch=GEN_PRELIM_BATCH + b,
                          line_ids=gen_ids, tag="gen_prelim", mode="ingest", order_by="line_id")
         except StageFailed as e:
             if self.stop.is_set():
@@ -375,8 +395,8 @@ class _Shard:
         verdict_rows = self.rows_of(out, "verdict", **kw)
 
         # broker branch: lines with no usable standard answer (decided from the S4 rows already in hand). Not for
-        # generic lines: they are bought on LCSC only.
-        if any(r.get("verdict") in BROKER_VERDICTS and r.get("role") != "generic_match"
+        # generic lines (bought on LCSC only) nor spec lines: S3BR reads role 'original' alone.
+        if any(r.get("verdict") in BROKER_VERDICTS and r.get("role") not in ("generic_match", "spec_match")
                for r in verdict_rows) and self.raw_stage(
                 "S3BR", "broker_raw", "no broker pages for the lines without a standard answer, S3B skipped", **kw):
             if self.soft("S3B", "offers_b", over={"offers_raw": ids["broker_raw"]}, **kw):
@@ -825,9 +845,58 @@ NO_SPECS = "(SELECT CAST(NULL AS BIGINT) AS line_id, CAST(NULL AS VARCHAR) AS sp
 
 
 def route(line: dict) -> str:
-    """Kind the pipeline routes a line by: the resolved one (resolve.py), else the kind it was uploaded with."""
+    """Kind the pipeline routes a line by: "spec" for a line of the part chat (see spec_of), else the resolved one
+    (resolve.py), else the kind it was uploaded with."""
+    if spec_of(line):
+        return "spec"
     k = line.get("route") or line.get("kind")
     return "generic" if k == "generic" else "mpn"
+
+
+# Lines from the part chat of the web app's KiCad window (issue #96) are uploaded as kind generic with a description
+# that starts with SPEC_MARK and holds the search as JSON: {"queries": [...], "words": [...]}. Only the worker reads it,
+# so the module, the uploads, the agent and the cache are unchanged. Such lines go through S1Q/S2Q (DigiKey) instead
+# of S1G/S2G (LCSC) and their candidates (role spec_match) are priced like BOM part numbers.
+SPEC_MARK = "spec:"
+MAX_SPEC_QUERIES = 3
+MAX_SPEC_WORDS = 12
+
+
+def spec_of(line: dict) -> dict | None:
+    """The search of a part chat line: {"queries": [...], "words": [...]}, cleaned; None for any other line."""
+    desc = str(line.get("description") or "")
+    if line.get("kind") != "generic" or not desc.startswith(SPEC_MARK):
+        return None
+    try:
+        raw = json.loads(desc[len(SPEC_MARK):])
+    except ValueError:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    clean = lambda v, n, width: [str(x).strip()[:width] for x in (v if isinstance(v, list) else [])
+                                 if isinstance(x, (str, int, float)) and str(x).strip()][:n]
+    queries = clean(raw.get("queries"), MAX_SPEC_QUERIES, 100) or [str(line.get("mpn") or "").strip()[:100]]
+    words = [re.sub(r"\s+", "", w.lower()) for w in clean(raw.get("words"), MAX_SPEC_WORDS, 30)]
+    queries = [q for q in queries if q]
+    if not queries:                         # nothing to search: the line goes the generic way
+        return None
+    return {"queries": queries, "words": [w for w in words if w]}
+
+
+def spec_sql(lines: list[dict], seed: str) -> str:
+    """{{spec}} of S1Q / S2Q as an inline table: line_id, spec (the line's part term), qty_per_board, queries, words.
+    The phrases and words are a VALUES list joined to the seed result set, because Keenable refuses a query that
+    reads FROM no result set, WEB_SEARCH or WEB_FETCH (a VALUES list alone is refused)."""
+    def arr(items: list[str]) -> str:
+        return "CAST([" + ", ".join(_q(x) for x in items) + "] AS VARCHAR[])"
+    rows = []
+    for x in lines:
+        if sp := spec_of(x):
+            rows.append(f"({int(x['line_id'])}, {arr(sp['queries'])}, {arr(sp['words'])})")
+    return ("(SELECT CAST(s.line_id AS BIGINT) AS line_id, CAST(s.mpn AS VARCHAR) AS spec, "
+            "CAST(s.qty_per_board AS BIGINT) AS qty_per_board, sq.queries, sq.words "
+            f"FROM {seed} AS s JOIN (VALUES " + ", ".join(rows) + ") AS sq(line_id, queries, words) "
+            "ON s.line_id = sq.line_id)")
 
 
 def _q(v: str) -> str:
@@ -867,6 +936,8 @@ def commodity_sql(lines: list[dict]) -> str:
     return "(SELECT CAST(line_id AS BIGINT) AS line_id FROM (VALUES " + ", ".join(rows) + ") AS rc(line_id))"
 
 # Prelim rows (S1 shape) of the generic lines of a batch: the best S2G candidate of each line (S2G's own ranking).
+# try_cast: a stored column that is NULL on every row comes back as VARCHAR ("Cannot mix values of type VARCHAR and
+# INTEGER_LITERAL in COALESCE" on Keenable).
 GEN_PRELIM_SQL = """SELECT
   CAST(line_id AS BIGINT) AS line_id,
   CAST(search_mpn AS VARCHAR) AS orderable_mpn,
@@ -880,7 +951,8 @@ FROM (
     *,
     row_number() OVER (
       PARTITION BY line_id
-      ORDER BY match_level DESC, (coalesce(in_stock_n, 0) > 0) DESC, unit_price_usd ASC NULLS LAST, search_mpn
+      ORDER BY try_cast(match_level AS INTEGER) DESC NULLS LAST, (coalesce(try_cast(in_stock_n AS BIGINT), 0) > 0) DESC,
+               try_cast(unit_price_usd AS DOUBLE) ASC NULLS LAST, search_mpn
     ) AS pick
   FROM {cand_gen}
 )
