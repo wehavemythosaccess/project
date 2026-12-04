@@ -1293,6 +1293,8 @@
 
 .sub.surplus {
   color: var(--warn, #e3b77f);
+}
+
 /* Upload format help */
 
 .app .upload-format-open {
