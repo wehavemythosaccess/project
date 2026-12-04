@@ -140,7 +140,7 @@ export default function Components() {
               <table className="cmp-table">
                 <thead>
                   <tr>
-                    <th>Part</th>
+                    <th className="cmp-part">Part</th>
                     <th>Lifecycle</th>
                     <th className="ws-num">Best price</th>
                     <th className="ws-num">Stock</th>
@@ -165,7 +165,7 @@ export default function Components() {
                         }
                       }}
                     >
-                      <td>
+                      <td className="cmp-part">
                         <strong className="ws-mono">{c.mpn}</strong>
                         <span className="sub">{[c.progress.manufacturer, c.progress.function ?? c.description].filter(Boolean).join(" · ") || c.part}</span>
                         {altSearching(c.progress) && <span className="sub">Searching alternatives…</span>}
