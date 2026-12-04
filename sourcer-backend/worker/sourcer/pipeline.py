@@ -329,7 +329,9 @@ class _Shard:
                 out = self.soft("S2Q", "cand_spec", **qkw)
                 if out and out.total_rows:
                     st["cand_mpn"].append(ids["cand_spec"])
-                    self.generic_prelim(b, spec_ids, ids["cand_spec"])
+                    # the prelim's own pick (GEN_PRELIM_SQL) must not prefer an evaluation board or module (aux)
+                    self.generic_prelim(b, spec_ids, "(SELECT * REPLACE (CASE WHEN aux THEN -1 ELSE match_level END "
+                                                     f"AS match_level) FROM {ids['cand_spec']})")
                 elif out:
                     log.warning("run=%s shard=%s batch=%d: no part number chosen for the spec lines",
                                 self.run_id, self.label, b)
