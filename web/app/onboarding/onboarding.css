@@ -411,7 +411,6 @@
 .ob-gift {
   position: relative;
   width: 100%;
-  max-width: 420px;
   margin-top: 32px;
   padding: 26px 28px;
   border-radius: 12px;
@@ -470,6 +469,87 @@
   margin-top: 10px;
   color: #aab3c2;
   font-size: 15px;
+}
+
+/* The Arctic Express offer (components/ArcticPromo.tsx) in the look of the card above it:
+   night instead of the ice gradient, no snow, the type of the light page. */
+
+.ob .arctic {
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 24px 28px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--night);
+  color: #fff;
+  text-align: left;
+}
+
+.ob .arctic-snow {
+  display: none;
+}
+
+.ob .arctic-logo {
+  display: block;
+  width: auto;
+  height: 34px;
+  margin: 0 0 14px -2px;
+}
+
+.ob .arctic-eyebrow {
+  margin-bottom: 6px;
+  color: #7fb0ff;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.ob .arctic-title {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.ob .arctic-title strong {
+  background: none;
+  font-weight: 500;
+  -webkit-text-fill-color: currentColor;
+}
+
+.ob .arctic-sub {
+  margin-top: 8px;
+  color: #aab3c2;
+  font-size: 15px;
+}
+
+.ob .arctic-clock {
+  gap: 8px;
+}
+
+.ob .arctic-ends {
+  color: #aab3c2;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.ob .arctic-unit {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.ob .arctic-unit b {
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.ob .arctic-unit i {
+  color: #aab3c2;
+  font-size: 12px;
 }
 
 .ob-packs {
