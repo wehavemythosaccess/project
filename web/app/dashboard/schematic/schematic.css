@@ -201,6 +201,14 @@
   box-shadow: 0 8px 24px rgba(20, 22, 27, 0.12);
 }
 
+.sch-openpart.sch-picked {
+  border-color: #cfe9da;
+}
+
+.sch-picked .btn-s {
+  justify-self: start;
+}
+
 .sch-openpart p {
   margin: 0;
   line-height: 1.45;
