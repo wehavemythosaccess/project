@@ -35,77 +35,91 @@ export default function Onboarding() {
 
   return (
     <div className="ob">
-      <header className="ob-top">
-        <Link href="/" className="ob-brand">
+      {/* The landing hero, small: the wordmark is painted by the shader behind the page. */}
+      <div className="ob-hero" aria-hidden>
+        <p className="label enter">
+          Hardware
+          <br />
+          shipped like software
+        </p>
+        <p className="wordmark ink enter" data-mark>
           Sourcery
-        </Link>
-        {step === "account" ? (
-          <ol className="ob-progress" aria-label="Step 1 of 2">
-            <li className="done" />
-            <li />
-          </ol>
-        ) : (
-          <span />
-        )}
-        {step !== "credits" ? (
-          <Link href={isSignedIn ? "/dashboard" : "/sign-in?redirect_url=/dashboard"} className="ob-skip">
-            Skip
+        </p>
+      </div>
+
+      <div className="ob-sheet">
+        <header className="ob-top">
+          <Link href="/" className="ob-brand">
+            Sourcery
           </Link>
-        ) : (
-          <span />
-        )}
-      </header>
-
-      <main className="ob-main">
-        <section key={step} className={`ob-step ${dir > 0 ? "fwd" : "bwd"}`}>
-          {step === "welcome" && (
-            <div className="ob-welcome">
-              <Board />
-              <h1>Welcome to Sourcery</h1>
-              <p className="ob-sub">
-                Upload a board, get every part priced at every supplier, order it all in one checkout.
-                Your first components are on us.
-              </p>
-              <button className="ob-btn" onClick={start} autoFocus>
-                Get started
-              </button>
-              <p className="ob-hint">
-                Takes under a minute. Already set up? <Link href="/dashboard">Go to your workspace</Link>
-              </p>
-            </div>
+          {step === "account" ? (
+            <ol className="ob-progress" aria-label="Step 1 of 2">
+              <li className="done" />
+              <li />
+            </ol>
+          ) : (
+            <span />
           )}
+          {step !== "credits" ? (
+            <Link href={isSignedIn ? "/dashboard" : "/sign-in?redirect_url=/dashboard"} className="ob-skip">
+              Skip
+            </Link>
+          ) : (
+            <span />
+          )}
+        </header>
 
-          {step === "account" && (
-            <div className="ob-account">
-              <p className="ob-eyebrow">Almost there</p>
-              <h1>Create your account</h1>
-              <p className="ob-sub">
-                Your boards, runs and orders stay in one place. New accounts start with{" "}
-                <strong>{creditsText(SIGNUP_CREDITS)} free</strong>.
-              </p>
-              <ul className="ob-perks">
-                <li>Every component priced at every supplier</li>
-                <li>Cheapest, best and fastest plan for each board</li>
-                <li>One checkout for the whole bill of materials</li>
-              </ul>
-              {isSignedIn ? (
-                <button className="ob-btn" onClick={() => go("credits")}>
-                  Continue
+        <main className="ob-main">
+          <section key={step} className={`ob-step ${dir > 0 ? "fwd" : "bwd"}`}>
+            {step === "welcome" && (
+              <div className="ob-welcome">
+                <Board />
+                <h1>Welcome to Sourcery</h1>
+                <p className="ob-sub">
+                  Upload a board, get every part priced at every supplier, order it all in one checkout.
+                  Your first components are on us.
+                </p>
+                <button className="ob-btn" onClick={start} autoFocus>
+                  Get started
                 </button>
-              ) : (
-                <a className="ob-btn" href={RETURN}>
-                  Continue with email or Google
-                </a>
-              )}
-              <button className="ob-back solo" onClick={() => go("welcome", true)}>
-                Back
-              </button>
-            </div>
-          )}
+                <p className="ob-hint">
+                  Takes under a minute. Already set up? <Link href="/dashboard">Go to your workspace</Link>
+                </p>
+              </div>
+            )}
 
-          {step === "credits" && <Credits name={user?.firstName ?? ""} signedIn={Boolean(isSignedIn)} loaded={isLoaded} />}
-        </section>
-      </main>
+            {step === "account" && (
+              <div className="ob-account">
+                <p className="ob-eyebrow">Almost there</p>
+                <h1>Create your account</h1>
+                <p className="ob-sub">
+                  Your boards, runs and orders stay in one place. New accounts start with{" "}
+                  <strong>{creditsText(SIGNUP_CREDITS)} free</strong>.
+                </p>
+                <ul className="ob-perks">
+                  <li>Every component priced at every supplier</li>
+                  <li>Cheapest, best and fastest plan for each board</li>
+                  <li>One checkout for the whole bill of materials</li>
+                </ul>
+                {isSignedIn ? (
+                  <button className="ob-btn" onClick={() => go("credits")}>
+                    Continue
+                  </button>
+                ) : (
+                  <a className="ob-btn" href={RETURN}>
+                    Continue with email or Google
+                  </a>
+                )}
+                <button className="ob-back solo" onClick={() => go("welcome", true)}>
+                  Back
+                </button>
+              </div>
+            )}
+
+            {step === "credits" && <Credits name={user?.firstName ?? ""} signedIn={Boolean(isSignedIn)} loaded={isLoaded} />}
+          </section>
+        </main>
+      </div>
     </div>
   );
 }
@@ -204,19 +218,11 @@ function Credits({ name, signedIn, loaded }: { name: string; signedIn: boolean; 
   );
 }
 
-/** A small board drawing for the welcome step: traces that draw themselves in. */
+/** The sample board for the welcome step, turning slowly in 3D. */
 function Board() {
   return (
-    <svg className="ob-board" viewBox="0 0 160 110" aria-hidden>
-      <rect x="6" y="6" width="148" height="98" rx="10" className="pcb" />
-      <path className="trace" d="M30 30h34v22h26M30 80h22V60h48v20h26M118 30v18h-28" />
-      <rect x="62" y="40" width="32" height="24" rx="3" className="chip" />
-      <rect x="20" y="24" width="12" height="12" rx="2" className="pad" />
-      <rect x="20" y="74" width="12" height="12" rx="2" className="pad" />
-      <rect x="112" y="22" width="12" height="12" rx="2" className="pad" />
-      <rect x="124" y="74" width="12" height="12" rx="2" className="pad" />
-      <circle cx="140" cy="20" r="3" className="hole" />
-      <circle cx="20" cy="96" r="3" className="hole" />
-    </svg>
+    <div className="ob-board" aria-hidden>
+      <div className="ob-board-pcb" />
+    </div>
   );
 }

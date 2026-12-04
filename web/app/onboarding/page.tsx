@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Chrome from "@/components/Chrome";
+import ShaderBackground from "@/components/ShaderBackground";
 import Onboarding from "./Onboarding";
 import "./onboarding.css";
 
@@ -11,5 +13,12 @@ export const metadata: Metadata = {
 // Signed-out visitors answer the questions first; the account step sends them through Clerk and back
 // here (?step=credits). The answers stay in this browser.
 export default function OnboardingPage() {
-  return <Onboarding />;
+  return (
+    <>
+      {/* The landing page's shader and grain, seen behind the dark side of the page. */}
+      <ShaderBackground />
+      <Chrome />
+      <Onboarding />
+    </>
+  );
 }
