@@ -36,7 +36,7 @@ const MOUSER_PN = /^\d{2,4}-\S{1,56}$/;
 const ORDER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** Pages Creem may redirect to after payment. */
 const RETURN_PATHS = ["/", "/dashboard/order"];
-const MARGIN =Math.max(0, Number(process.env.MNEMOS_MARGIN_PCT) || 0) / 100;
+const MARGIN = Math.max(0, Number(process.env.MNEMOS_MARGIN_PCT) || 0) / 100;
 
 interface Lookup {
   mpn: string;

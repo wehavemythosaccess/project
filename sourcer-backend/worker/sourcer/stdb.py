@@ -117,24 +117,14 @@ def _lit(s):
     return "'" + str(s).replace("'", "''") + "'"
 
 
-def _read_token_file(path):
-    with open(path) as f:
-        data = f.read().strip()
-    try:
-        return json.loads(data)["token"]
-    except (ValueError, KeyError, TypeError):
-        return data
-
-
 class Stdb:
-    def __init__(self, base=None, db=None, token=None, token_file=None):
+    def __init__(self, base=None, db=None, token=None):
         self.base = (base or os.environ.get("STDB_URL") or DEFAULT_URL).rstrip("/")
         self.db = db or os.environ.get("STDB_DB") or DEFAULT_DB
-        token = token or (_read_token_file(token_file) if token_file else None) or os.environ.get("STDB_TOKEN")
+        token = token or os.environ.get("STDB_TOKEN")
         if not token:
             raise ValueError("no SpacetimeDB token: set STDB_TOKEN or pass token=")
         self._token = token
-        self.timings = []  # (reducer, seconds, request_bytes)
 
     def __repr__(self):
         return f"Stdb(base={self.base!r}, db={self.db!r})"
@@ -163,9 +153,7 @@ class Stdb:
 
     def call(self, reducer, args, retries=5):
         body = json.dumps(args, separators=(",", ":"), allow_nan=False).encode()
-        t = time.time()
         self._post(reducer, f"call/{reducer}", body, "application/json", retries)
-        self.timings.append((reducer, time.time() - t, len(body)))
 
     def sql(self, query, retries=3):
         """Run one SQL statement; rows come back as dicts with options/arrays/products decoded."""
@@ -300,10 +288,3 @@ class RunWriter:
     def finish(self, status="done", error=None):
         self.s.call("finish_shard", {"run_id": self.run_id, "shard_label": self.shard, "status": status,
                                      "error": opt(error)})
-
-
-def keenable_meta(response):
-    """Pull result_set_id, total_rows, rows (or None if preview-only) and notes out of a raw ksel response."""
-    m = response["result"]["_meta"]["webql_result"]
-    return {"result_set_id": m.get("result_set_id") or "", "total_rows": m.get("total_rows"),
-            "rows": m.get("rows"), "notes": [n.get("text", "") for n in m.get("notes", [])]}

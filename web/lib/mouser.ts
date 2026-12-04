@@ -46,8 +46,6 @@ export interface OrderResult {
   mock: boolean;
 }
 
-export const mouserMode = () => (process.env.MOUSER_ORDER_API_KEY ? "live" : "mock");
-
 export class MouserError extends Error {}
 
 // ---- HTTP ------------------------------------------------------------------
@@ -86,7 +84,8 @@ export interface MouserMatch {
   inStock: number;
 }
 
-const normalize = (mpn: string) => mpn.toUpperCase().replace(/[\s-]/g, "");
+/** Part numbers compare without case, spaces and dashes. */
+export const mpnKey = (mpn: string) => mpn.toUpperCase().replace(/[\s-]/g, "");
 
 /** What the search accepts per part number: 3-40 characters, no pipe (the separator). */
 export const searchableMpn = (mpn: string) => /^[^|]{3,40}$/.test(mpn.trim());
@@ -95,7 +94,7 @@ export const searchableMpn = (mpn: string) => /^[^|]{3,40}$/.test(mpn.trim());
  * Finds Mouser order numbers for exact manufacturer part numbers, each with at least the
  * wanted quantity in stock. No guessing: a different or similar part is never returned.
  * Asks Mouser for 10 part numbers per request (its maximum), to stay under its rate limit.
- * Returns a map keyed by the normalized MPN; empty without MOUSER_SEARCH_API_KEY.
+ * Returns a map keyed by mpnKey(MPN); empty without MOUSER_SEARCH_API_KEY.
  */
 export async function findByMpns(wanted: { mpn: string; quantity: number }[]): Promise<Map<string, MouserMatch>> {
   const found = new Map<string, MouserMatch>();
@@ -103,7 +102,7 @@ export async function findByMpns(wanted: { mpn: string; quantity: number }[]): P
   const list = wanted.filter((w) => searchableMpn(w.mpn));
   if (!key || !list.length) return found;
 
-  const need = new Map(list.map((w) => [normalize(w.mpn), w.quantity]));
+  const need = new Map(list.map((w) => [mpnKey(w.mpn), w.quantity]));
   for (let i = 0; i < list.length; i += 10) {
     const batch = list.slice(i, i + 10).map((w) => w.mpn.trim());
     const data = await call<{
@@ -116,7 +115,7 @@ export async function findByMpns(wanted: { mpn: string; quantity: number }[]): P
       body: { SearchByPartRequest: { mouserPartNumber: batch.join("|"), partSearchOptions: "Exact" } },
     });
     for (const p of data.SearchResults?.Parts ?? []) {
-      const id = normalize(p.ManufacturerPartNumber ?? "");
+      const id = mpnKey(p.ManufacturerPartNumber ?? "");
       const quantity = need.get(id);
       const inStock = Number.parseInt((p.AvailabilityInStock ?? "").replace(/\D/g, ""), 10) || 0;
       if (!p.MouserPartNumber || quantity === undefined || inStock < quantity) continue;
@@ -128,8 +127,6 @@ export async function findByMpns(wanted: { mpn: string; quantity: number }[]): P
   }
   return found;
 }
-
-export const mpnKey = normalize;
 
 // ---- Cart ------------------------------------------------------------------
 

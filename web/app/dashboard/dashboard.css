@@ -765,8 +765,7 @@
   }
 
   .side nav,
-  .side-group,
-  .side-foot {
+  .side-group {
     flex-direction: row;
     flex-wrap: wrap;
     margin: 0;

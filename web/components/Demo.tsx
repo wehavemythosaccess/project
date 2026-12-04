@@ -537,7 +537,7 @@ export default function Demo({ live = false }: { live?: boolean }) {
   useEffect(() => {
     if (phase !== "ordered" || !today) return;
     saveOrder({
-      id: `SO-D${String(today).slice(-6)}`,
+      id: orderIdFor(today),
       customer: "Demo visitor",
       board: name,
       destination: "This browser",

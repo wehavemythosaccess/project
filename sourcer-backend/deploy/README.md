@@ -12,6 +12,11 @@ Runs the sourcer service at `https://sourcer.strau.org` on a Verda VM (`CPU.4V.1
 | `POST /v1/identity`, `POST /v1/identity/websocket-token` | new identity (refused by the module once `AUTH_ISSUERS` is set, unless listed in `SERVICE_IDENTITIES`); WebSocket token of a signed-in user |
 | `POST /v1/database/sourcer/call/upload_bom_csv` | queue a run |
 | `POST /v1/database/sourcer/call/set_settings`, `rescue_lines`, `unrescue_line`, `request_risk_analysis`, `set_finding_status` | dashboard actions |
+| `POST /v1/database/sourcer/call/cancel_run` | stop a sourcing run |
+| `POST /v1/database/sourcer/call/place_order`, `set_order_status`, `set_order_lines_status` | orders |
+| `POST /v1/database/sourcer/route/creem-webhook` | Creem events |
+| `GET`, `POST /v1/database/sourcer/route/mcp`, `/route/agent/*` | ordering MCP server; the module checks the caller |
+| `GET /v1/database/sourcer/route/oauth-protected-resource` | where agents sign in |
 | `GET /v1/ping` | health |
 
 Client: `DbConnection.builder().withUri('wss://sourcer.strau.org').withDatabaseName('sourcer').withToken(clerkSessionToken)`.
