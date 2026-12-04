@@ -11,6 +11,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { crawl } from "../src/crawl.ts";
 import { analyze } from "../src/extract.ts";
+import { fromHar } from "../src/har.ts";
+import { browserScan, DEFAULT_CDP } from "../src/browser.ts";
 import type { Manifest } from "../src/manifest.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -32,6 +34,10 @@ before(async () => {
       if (m && req.method === "GET") return res.end(JSON.stringify({ id: m[1], name: "Ada", expand: url.searchParams.get("expand") }));
       if (url.pathname === "/graphql") return res.end(JSON.stringify({ data: { echo: JSON.parse(body) } }));
       return res.end(JSON.stringify({ ok: true, method: req.method, path: url.pathname }));
+    }
+    if (url.pathname === "/blocked") {
+      res.setHeader("content-type", "text/html");
+      return res.end("<html><head><title>Just a moment...</title></head><body>checking your browser</body></html>");
     }
     const file = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
     try {
@@ -76,6 +82,7 @@ test("extracts endpoints with methods, params, query and body keys", () => {
   assert.ok(find("POST", "/api/telemetry"), "sendBeacon");
   assert.ok(find("GET", "/api/session"), "inline fetch");
   assert.ok(find("PATCH", "/api/dev/{param1}"), "code inside eval()");
+  assert.ok(find("GET", "/api/pricing"), "trailing query-string hole is dropped");
   assert.deepEqual(find("GET", "/api/search")?.query, ["q", "limit"]);
   assert.deepEqual(find("GET", "/api/orders")?.query, ["page", "status"]);
   const health = find("GET", "/api/v1/health.json");
@@ -152,6 +159,80 @@ test("--read-only hides writes", async () => {
     const r: any = await client.callTool({ name: "http_request", arguments: { method: "DELETE", path: "/api/users/1" } });
     assert.equal(r.isError, true);
     assert.match(r.content[0].text, /read-only/);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a bot-wall page fails with a hint instead of 0 endpoints", async () => {
+  await assert.rejects(crawl(origin + "/blocked"), /bot-wall page.*--har/);
+});
+
+test("--har: reads scripts and the API calls the browser made", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "bundle-mcp-"));
+  const file = join(dir, "site.har");
+  const js = await readFile(join(fixture, "static/main.js"), "utf8");
+  const entry = (url: string, extra: object) => ({ request: { method: "GET", url }, response: { status: 200, content: {} }, ...extra });
+  await writeFile(
+    file,
+    JSON.stringify({
+      log: {
+        entries: [
+          entry("https://shop.test/c/?q=x", { _resourceType: "document", response: { content: { mimeType: "text/html", text: "<script>fetch('/api/inline')</script>" } } }),
+          entry("https://shop.test/static/main.js", { _resourceType: "script", response: { content: { mimeType: "application/javascript", text: Buffer.from(js).toString("base64"), encoding: "base64" } } }),
+          {
+            _resourceType: "xhr",
+            request: { method: "POST", url: "https://shop.test/api/cart/8f14e45f-ceea-467a-9575-a7c3a8b1f2d1/items?currency=CHF&lang=en", postData: { mimeType: "application/json", text: '{"partNumber":"STM32F405","qty":10}' } },
+          },
+          entry("https://api.shop.test/v2/stock/12345", { _resourceType: "fetch" }),
+          entry("https://shop.test/cdn-cgi/challenge-platform/h/g/abc", { _resourceType: "xhr" }),
+          entry("https://shop.test/dlNdqNbAYlz6/SGtB3OYz_d/Ll/uwEwphSrVfmLbf/PRc4N0sKYQk", { _resourceType: "xhr" }),
+          entry("https://tracker.example.net/collect?v=1", { _resourceType: "xhr" }),
+        ],
+      },
+    }),
+  );
+  const har = fromHar(file);
+  assert.equal(har.origin, "https://shop.test");
+  const m = analyze(har.assets, har.pageUrl, har.origin, har.observed);
+  const by = (method: string, url: string) => m.endpoints.find((e) => e.method === method && e.url === url);
+  const cart = by("POST", "/api/cart/{id}/items");
+  assert.ok(cart, m.endpoints.map((e) => `${e.method} ${e.url}`).join(", "));
+  assert.deepEqual(cart.query, ["currency", "lang"]);
+  assert.deepEqual(cart.bodyKeys, ["partNumber", "qty"]);
+  assert.deepEqual(cart.via, ["observed"]);
+  assert.ok(by("GET", "https://api.shop.test/v2/stock/{id}"), "same-site API host kept, id templated");
+  assert.ok(by("GET", "/api/users/{userId}"), "bundle analysis still runs on HAR scripts");
+  assert.ok(by("GET", "/api/inline"), "inline scripts from the HAR document");
+  const urls = m.endpoints.map((e) => e.url).join(" ");
+  assert.doesNotMatch(urls, /cdn-cgi|dlNdqNbAYlz6|tracker/, "bot-wall sensors and third parties are dropped");
+});
+
+// Needs a Chrome with remote debugging (bundle-mcp chrome); skipped otherwise.
+const chrome = await fetch(DEFAULT_CDP + "/json/version").then((r) => r.ok).catch(() => false);
+
+test("--browser: scans through Chrome and serves calls from a tab", { skip: !chrome && "no Chrome DevTools on :9222" }, async () => {
+  const entries = await browserScan(origin + "/", { settleMs: 500 });
+  const { fromEntries } = await import("../src/har.ts");
+  const rec = fromEntries(entries);
+  const m = analyze(rec.assets, rec.pageUrl, rec.origin, rec.observed);
+  const session = m.endpoints.find((e) => e.url === "/api/session");
+  assert.ok(session?.via.includes("observed"), "the inline fetch was recorded as a real call");
+  assert.ok(m.endpoints.find((e) => e.url === "/api/users/{userId}"), "bundle chunks were analysed");
+
+  const dir = await mkdtemp(join(tmpdir(), "bundle-mcp-"));
+  const file = join(dir, "site.mcp.json");
+  await writeFile(file, JSON.stringify(m));
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(
+    new StdioClientTransport({ command: process.execPath, args: [join(here, "../src/cli.ts"), "serve", file, "--browser"], stderr: "ignore" }),
+  );
+  try {
+    const before = seen.length;
+    const r: any = await client.callTool({ name: "post_api_users_by_param1_notes", arguments: { param1: "9", body: { title: "from chrome" } } });
+    assert.match(r.content[0].text, /HTTP 200/);
+    const hit = seen.slice(before).find((s) => s.url === "/api/users/9/notes");
+    assert.deepEqual(hit && { method: hit.method, body: hit.body }, { method: "POST", body: '{"title":"from chrome"}' });
   } finally {
     await client.close();
   }
