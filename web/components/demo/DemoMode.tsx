@@ -115,21 +115,23 @@ export default function DemoMode() {
       e.stopPropagation();
       next();
     };
-    // The wheel still scrolls what is under the pointer (the chat, the parts table), not only the page.
+    // The wheel still works on what is under the pointer: handed on to it (the schematic zooms), else
+    // it scrolls the nearest scrollable panel (the chat, the parts table).
     const onWheel = (e: WheelEvent) => {
-      for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
-        if (el === layer) continue;
-        for (let n: Element | null = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
-          const style = getComputedStyle(n);
-          const y = /(auto|scroll)/.test(style.overflowY) && n.scrollHeight > n.clientHeight;
-          const x = /(auto|scroll)/.test(style.overflowX) && n.scrollWidth > n.clientWidth;
-          if (y || x) {
-            e.preventDefault();
-            n.scrollBy({ top: y ? e.deltaY : 0, left: x ? e.deltaX : 0 });
-            return;
-          }
+      const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el !== layer);
+      if (!under) return;
+      const copy = new WheelEvent("wheel", e);
+      under.dispatchEvent(copy);
+      if (copy.defaultPrevented) return e.preventDefault();
+      for (let n: Element | null = under; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+        const style = getComputedStyle(n);
+        const y = /(auto|scroll)/.test(style.overflowY) && n.scrollHeight > n.clientHeight;
+        const x = /(auto|scroll)/.test(style.overflowX) && n.scrollWidth > n.clientWidth;
+        if (y || x) {
+          e.preventDefault();
+          n.scrollBy({ top: y ? e.deltaY : 0, left: x ? e.deltaX : 0 });
+          return;
         }
-        return;
       }
     };
     window.addEventListener("keydown", onKey);
