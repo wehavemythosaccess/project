@@ -36,6 +36,7 @@ import { PromoField } from "../CreemPanel";
 import { useAccountSync } from "../useAccountSync";
 import { initialState, orderReducer, type Board, type FeedEvent } from "./orderReducer";
 import PartDetail from "./PartDetail";
+import UploadFormat from "./UploadFormat";
 import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, runLabel, useClock, type Timing } from "./RunStrip";
 import { ModeTabs, outlineOf, PartsTable, summarize, Viewer, type RowDetail } from "./shared";
 import { ORDERING_ENABLED, ORDERING_PAUSED } from "@/lib/ordering";
@@ -762,6 +763,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                   ))}
                 </select>
               </label>
+              <UploadFormat />
               <button className="btn" onClick={() => fileRef.current?.click()}>
                 Upload file
               </button>
