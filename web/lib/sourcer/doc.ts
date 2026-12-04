@@ -1,4 +1,4 @@
-import type { Alternative, BomLine, LineProgress, Mode, Offer, RunProgress, StageActivity } from "../types";
+import type { BomLine, LineProgress, Mode, Offer, RunProgress, StageActivity } from "../types";
 
 // Adapter between the demo and the sourcing backend's run document
 // (sourcer-backend/schema/sourcing-run.schema.json, contract in sourcer-backend/CONTRACT.md).
@@ -68,7 +68,6 @@ export interface RunOffer {
 export type Rates = Record<string, number>;
 
 const TERMINAL = new Set(["complete", "partial", "failed", "cancelled"]);
-export const isTerminal = (status: string) => TERMINAL.has(status);
 export const isFinished = (doc: RunDoc) => TERMINAL.has(doc.run.status);
 
 const STANDARD = new Set(["standard", "standard_via_aggregator"]);

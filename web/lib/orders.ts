@@ -1,8 +1,8 @@
 import type { Mode } from "./types";
 
-// Orders for the team dashboard. `getOrders` is the seam: today it returns
-// generated sample orders plus the orders placed in the demo on this browser.
-// A real backend replaces what happens inside it and keeps the shapes below.
+// Orders for the team dashboard. `getOrders` returns generated sample orders plus the
+// orders placed in the demo on this browser; components/dashboard/store.tsx adds the
+// real ones from the sourcing database (lib/sourcer/orderFeed.ts).
 
 export interface OrderLine {
   part: string;
@@ -400,7 +400,6 @@ export function spendBy(orders: Order[], key: (order: Order, line: OrderLine) =>
   return [...buckets.values()].sort((a, b) => b.value - a.value);
 }
 
-/** Order volume per week, oldest first; `start` is the first day of each week (epoch ms). */
 /** Orders grouped by the week they were placed in, oldest week first. */
 export function byWeek(orders: Order[], now: number): Order[][] {
   return Array.from({ length: WEEKS }, (_, i) => {
@@ -409,13 +408,13 @@ export function byWeek(orders: Order[], now: number): Order[][] {
   });
 }
 
+/** Order volume per week, oldest first; `start` is the first day of each week (epoch ms). */
 export function weeklySpend(orders: Order[], now: number) {
-  return Array.from({ length: WEEKS }, (_, i) => {
-    const end = now - (WEEKS - 1 - i) * 7 * DAY;
-    const start = end - 7 * DAY;
-    const inWeek = orders.filter((o) => o.placedAt > start && o.placedAt <= end);
-    return { start, orders: inWeek.length, value: inWeek.reduce((sum, o) => sum + orderTotal(o), 0) };
-  });
+  return byWeek(orders, now).map((inWeek, i) => ({
+    start: now - (WEEKS - i) * 7 * DAY,
+    orders: inWeek.length,
+    value: inWeek.reduce((sum, o) => sum + orderTotal(o), 0),
+  }));
 }
 
 export interface LateLine {

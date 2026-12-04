@@ -110,7 +110,7 @@ function Frame({ children }: { children: React.ReactNode }) {
           />
           <kbd>⌘K</kbd>
         </label>
-        <span className="tag off top-note">Sample data · no login yet</span>
+        <span className="tag off top-note">Includes sample data</span>
         <Link className="btn" href="/dashboard/order">
           New order
         </Link>

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # One image for the sourcer service on the Verda VM: SpacetimeDB standalone, the module (published
-# on every start) and the Python worker. TLS and the public path allowlist live in host/Caddyfile.
+# on every start) and the Python worker. TLS and the public path allowlist live in deploy/Caddyfile.
 # Build context is sourcer-backend/:  docker build -f deploy/Dockerfile sourcer-backend
 #
 # Kept fast on purpose: SpacetimeDB comes from the 66 MB release tarball (pinned by checksum), not

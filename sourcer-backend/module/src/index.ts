@@ -1113,7 +1113,7 @@ export const getDocLive = spacetimedb.httpHandler((ctx, req) => {
 
 // ---------------------------------------------------------------- dashboard (tables in ops_tables.ts)
 const MAX_INPUT_JSON = 60_000; // characters of caller input per analysis
-const MAX_QUEUED_ANALYSES = 20; // callers are anonymous: bound what they can make the worker spend
+const MAX_QUEUED_ANALYSES = 20; // any signed-in user may queue: bound what the worker can be made to spend
 const MAX_FINDINGS = 60;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const iso = (v: any): string | null => (v === undefined || v === null ? null : typeof v.toISOString === 'function' ? v.toISOString() : String(v));

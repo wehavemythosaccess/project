@@ -14,7 +14,6 @@ const DB = process.env.NEXT_PUBLIC_SOURCER_DB || "sourcer";
 const TIMEOUT_MS = 3000;
 
 export type OrderStatus = "placed" | "paid" | "ordering" | "ordered" | "failed" | "cancelled";
-export type OrderLineStatus = "pending" | "ordered" | "skipped" | "failed";
 
 export interface PlacedOrderLine {
   part: string;
@@ -78,10 +77,6 @@ export const placeOrder = (order: PlacedOrder) =>
 /** Moves an order forward. Empty strings keep the stored checkout id and detail. */
 export const setOrderStatus = (id: string, status: OrderStatus, checkoutId = "", detail = "") =>
   call("set_order_status", { id, status, checkout_id: checkoutId, detail });
-
-/** Sets the status of order lines, each keyed `<orderId>:<lineIndex>`. */
-export const setOrderLinesStatus = (keys: string[], status: OrderLineStatus, supplierOrderId = "", detail = "") =>
-  call("set_order_lines_status", { keys, status, supplier_order_id: supplierOrderId, detail });
 
 /**
  * Asks the backend to stop a sourcing run that is queued or running. Survives the page closing

@@ -457,10 +457,6 @@
 
 /* Control center preview: the real page in a frame */
 
-.visibility {
-  padding-top: 0;
-}
-
 .frame {
   display: block;
   position: relative;
