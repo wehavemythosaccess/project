@@ -630,25 +630,19 @@
   }
 }
 
-/* Part detail: the "Detail" button in each part cell and the dialog it opens (PartDetail.tsx).
-   The dialog sits in the top layer but inherits the dashboard's colors from .app. */
-.app .order-demo .demo .pd-open {
-  display: inline-block;
-  margin-top: 4px;
-  padding: 1px 8px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--surface);
-  color: var(--accent);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.6;
-  transition: background 0.15s, border-color 0.15s;
+/* Part detail: every part row opens the dialog (PartDetail.tsx); links and buttons in the row keep
+   their own action. The dialog sits in the top layer but inherits the dashboard's colors from .app. */
+.app .order-demo .demo tbody tr.openable {
+  cursor: pointer;
 }
 
-.app .order-demo .demo .pd-open:hover {
-  border-color: var(--accent);
+.app .order-demo .demo tbody tr.openable:hover td {
   background: var(--accent-soft);
+}
+
+.app .order-demo .demo tbody tr.openable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .app .order-demo .demo .pd {
