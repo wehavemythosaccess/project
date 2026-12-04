@@ -1271,6 +1271,28 @@
 
 .deliver-to option {
   background: var(--bg);
+  color: var(--ink, #14161b);
+}
+
+/* In the dark viewer --fg turns white while --panel stays white: give the fields a dark glass
+   box so their labels and values stay readable, and match the height of Upload file. */
+.viewer-actions .deliver-to,
+.viewer-actions .build-qty {
+  min-height: 40px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg);
+}
+
+.app .viewer-actions .deliver-to select,
+.app .viewer-actions .build-qty input {
+  padding: 0.6rem 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  color-scheme: dark;
 }
 
 .build-qty input {
@@ -1299,6 +1321,21 @@
 
 .app .upload-format-open {
   height: 32px;
+}
+
+.app .viewer-actions .upload-format-open {
+  height: auto;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg);
+  font-size: 15px;
+}
+
+.app .viewer-actions .upload-format-open:hover {
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .upload-format {
