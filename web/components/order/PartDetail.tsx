@@ -99,6 +99,7 @@ export default function PartDetail({
   runId,
   plans,
   autoRun,
+  lookup,
   onClose,
 }: {
   line: BomLine;
@@ -108,6 +109,8 @@ export default function PartDetail({
   plans?: Partial<Record<Mode, Offer>>;
   /** Start a fresh analysis when the panel opens (unless one for this part is already running). */
   autoRun?: boolean;
+  /** No run: read the facts and the stored analysis by the part term (an MPN looked up by hand). */
+  lookup?: boolean;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -118,7 +121,7 @@ export default function PartDetail({
     () => undefined,
   );
   const [facts, setFacts] = useState<LineFacts | null>(null);
-  const [factsState, setFactsState] = useState<"loading" | "ok" | "none">(runId ? "loading" : "none");
+  const [factsState, setFactsState] = useState<"loading" | "ok" | "none">(runId || lookup ? "loading" : "none");
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -127,8 +130,9 @@ export default function PartDetail({
   }, []);
 
   useEffect(() => {
-    if (!runId) return;
-    const q = new URLSearchParams({ runId, val: line.val, pkg: line.pkg, category: line.category });
+    if (!runId && !lookup) return;
+    const q = new URLSearchParams({ val: line.val, pkg: line.pkg, category: line.category });
+    if (runId) q.set("runId", runId);
     if (progress?.runLineId != null) q.set("runLineId", String(progress.runLineId));
     let live = true;
     fetch(`/api/part-risk?${q}`)
@@ -152,7 +156,7 @@ export default function PartDetail({
       live = false;
     };
     // A newer runLineId or offers count reloads the facts while the run is still going.
-  }, [key, runId, line.val, line.pkg, line.category, progress?.runLineId, progress?.nOffers]);
+  }, [key, runId, lookup, line.val, line.pkg, line.category, progress?.runLineId, progress?.nOffers]);
 
   const running = analysis?.status === "running";
   useEffect(() => {
@@ -314,14 +318,18 @@ export default function PartDetail({
         <section className="pd-sec">
           <div className="pd-sec-head">
             <h3>Offers across suppliers</h3>
-            {factsState === "ok" && (
+            {factsState === "ok" && facts?.fromRun !== false && (
               <span className="dim">
                 {offers.length} offers · {sellers} sellers · {fmt(totalStock)} in stock
               </span>
             )}
           </div>
           {factsState === "loading" && <span className="skel" aria-hidden />}
-          {factsState === "ok" && !offers.length && <p className="pd-note">The run found no offers for this part.</p>}
+          {factsState === "ok" && !offers.length && (
+            <p className="pd-note">
+              {facts?.fromRun === false ? "Not in any of your runs, so no offers yet. The analysis checks availability on the web." : "The run found no offers for this part."}
+            </p>
+          )}
           {offers.length > 0 && (
             <div className="pd-table">
               <table>
