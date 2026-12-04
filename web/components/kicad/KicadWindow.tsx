@@ -4,6 +4,7 @@ import { zipSync } from "fflate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  boardOnlyOf,
   bomCsv,
   childInstance,
   isChosen,
@@ -11,7 +12,7 @@ import {
   mpnOf,
   partsOf,
   refOf,
-  rootInstance,
+  sheetInstances,
   type PlacedSymbol,
   type Project,
   type SheetBox,
@@ -20,7 +21,7 @@ import {
 import SchematicView from "./SchematicView";
 import "./kicad.css";
 
-// "Connect KiCad" on /dashboard/order. The customer picks the KiCad project folder; the window draws
+// "Pick parts with our assistant" on /dashboard/order. The customer picks the KiCad project folder; the window draws
 // its schematic and marks the parts that already have a concrete part chosen (footprint plus a part
 // number) with a green check. KiCad itself cannot be reached from a browser, so this reads the
 // saved files: in Chrome and Edge the folder stays connected and the drawing follows every save,
@@ -66,7 +67,8 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
   const [live, setLive] = useState(false);
   const [error, setError] = useState("");
   const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [trail, setTrail] = useState<SheetInstance[]>([]);
+  /** Instance path of the sheet on screen; "" is the root. */
+  const [path, setPath] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "open">("all");
   const dir = useRef<DirHandle | null>(null);
@@ -78,15 +80,17 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
     return list.some((f) => f.name.endsWith(".kicad_sch")) ? loadProject(list) : null;
   }, [files]);
   const parts = useMemo(() => (project ? partsOf(project) : []), [project]);
-  const root = useMemo(() => (project ? rootInstance(project) : undefined), [project]);
-  const current = trail[trail.length - 1] ?? root;
+  const boardOnly = useMemo(() => (project ? boardOnlyOf(project) : []), [project]);
+  const instances: SheetInstance[] = useMemo(() => (project ? sheetInstances(project) : []), [project]);
+  // A reload can drop the sheet on screen (renamed, removed): then the root is shown.
+  const index = Math.max(0, instances.findIndex((i) => i.path === path));
+  const current: SheetInstance | undefined = instances[index];
   const sheet = current && project?.sheets.get(current.file);
   const pcb = [...files.values()].find((f) => f.name.endsWith(".kicad_pcb"));
-
-  // A reload can drop the sheet being shown (renamed, removed): fall back to the root.
-  useEffect(() => {
-    if (current && project && !project.sheets.has(current.file)) setTrail([]);
-  }, [project, current]);
+  const go = (to: string) => {
+    setPath(to);
+    setSelected(null);
+  };
 
   /** Reads the folder; only files whose modification time changed are read again. */
   const sync = useCallback(async (handle: DirHandle) => {
@@ -142,7 +146,7 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
       dir.current = handle;
       setFolder(handle.name);
       setFiles(next);
-      setTrail([]);
+      setPath("");
       setSelected(null);
       setSavedAt(null);
       setLive(true);
@@ -165,7 +169,7 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
     }
     setFolder(Array.from(list)[0]?.webkitRelativePath?.split("/")[0] ?? "");
     setFiles(next);
-    setTrail([]);
+    setPath("");
     setSelected(null);
     setLive(false);
   }
@@ -177,8 +181,7 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
       setError(`The sheet file ${box.file} is not in the folder.`);
       return;
     }
-    setTrail([...(trail.length ? trail : [current]), child]);
-    setSelected(null);
+    go(child.path);
   }
 
   function use() {
@@ -204,7 +207,11 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
     a.ref.localeCompare(b.ref, undefined, { numeric: true }),
   );
   const sel: PlacedSymbol | undefined = sheet?.symbols.find((s) => s.uuid === selected);
-  const subSheets = sheet?.sheets ?? [];
+  const count = (inst: SheetInstance) => {
+    const own = parts.filter((p) => p.sheet.path === inst.path);
+    return { done: own.filter((p) => p.chosen).length, total: own.length };
+  };
+  const skipHere = current ? boardOnly.filter((b) => b.sheet.path === current.path) : [];
 
   // Rendered into the dashboard root: an ancestor with a transform would trap a fixed overlay, and
   // the dashboard's button styles hang off .app.
@@ -276,18 +283,46 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
           <div className="kc-body">
             <div className="kc-main">
               <nav className="kc-trail" aria-label="Sheets">
-                {(trail.length ? trail : [current]).map((t, i, arr) => (
-                  <span key={t.path}>
-                    {i > 0 && <span className="kc-dim"> / </span>}
-                    {i < arr.length - 1 ? (
-                      <button className="kc-crumb" onClick={() => (setTrail(arr.slice(0, i + 1)), setSelected(null))}>
-                        {i === 0 ? project.name : t.name}
-                      </button>
-                    ) : (
-                      <strong>{i === 0 ? project.name : t.name}</strong>
-                    )}
-                  </span>
-                ))}
+                <button className="btn-s" disabled={index === 0} onClick={() => go(instances[index - 1].path)} aria-label="Previous sheet">
+                  ‹
+                </button>
+                <select className="kc-pick" value={current.path} onChange={(e) => go(e.target.value)} aria-label="Sheet">
+                  {instances.map((inst) => {
+                    const c = count(inst);
+                    return (
+                      <option key={inst.path} value={inst.path}>
+                        {"\u00a0\u00a0".repeat(inst.trail.length - 1)}
+                        {inst.trail.length === 1 ? project.name : inst.name}
+                        {c.total ? ` (${c.done}/${c.total})` : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+                <button
+                  className="btn-s"
+                  disabled={index >= instances.length - 1}
+                  onClick={() => go(instances[index + 1].path)}
+                  aria-label="Next sheet"
+                >
+                  ›
+                </button>
+                <span className="kc-dim kc-small">
+                  Sheet {index + 1} of {instances.length}
+                </span>
+                <span className="kc-crumbs">
+                  {current.trail.map((t, i, arr) => (
+                    <span key={t.path}>
+                      {i > 0 && <span className="kc-dim"> / </span>}
+                      {i < arr.length - 1 ? (
+                        <button className="kc-crumb" onClick={() => go(t.path)}>
+                          {i === 0 ? project.name : t.name}
+                        </button>
+                      ) : (
+                        <strong>{i === 0 ? project.name : t.name}</strong>
+                      )}
+                    </span>
+                  ))}
+                </span>
               </nav>
               <SchematicView
                 sheet={sheet}
@@ -332,24 +367,33 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
                 </div>
               )}
 
-              {subSheets.length > 0 && (
-                <div className="kc-sheets">
-                  <p className="kc-label">Sheets</p>
-                  {subSheets.map((b) => {
-                    const inst = childInstance(current, b);
-                    const inside = parts.filter((p) => p.sheet.path === inst.path || p.sheet.path.startsWith(`${inst.path}/`));
-                    const done = inside.filter((p) => p.chosen).length;
-                    return (
-                      <button key={b.uuid} className="kc-sheet" onClick={() => open(b)}>
-                        <span>{b.name}</span>
-                        <span className={done === inside.length && inside.length ? "kc-ok" : "kc-dim"}>
-                          {done}/{inside.length}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+              {boardOnly.length > 0 && (
+                <p className="kc-note">
+                  <span className="kc-skip" aria-hidden>
+                    –
+                  </span>
+                  {boardOnly.length} board-only items ({[...new Set(boardOnly.map((b) => b.ref.replace(/\d+$/, "")))].join(", ")}): mounting
+                  holes, solder jumpers, logos or DNP. Not ordered.
+                </p>
               )}
+
+              <div className="kc-sheets">
+                <p className="kc-label">All sheets</p>
+                {instances.map((inst) => {
+                  const c = count(inst);
+                  return (
+                    <button
+                      key={inst.path}
+                      className={`kc-sheet${inst.path === current.path ? " on" : ""}`}
+                      style={{ paddingLeft: 8 + (inst.trail.length - 1) * 12 }}
+                      onClick={() => go(inst.path)}
+                    >
+                      <span>{inst.trail.length === 1 ? project.name : inst.name}</span>
+                      <span className={c.total && c.done === c.total ? "kc-ok" : "kc-dim"}>{c.total ? `${c.done}/${c.total}` : "–"}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
               <div className="kc-list-head">
                 <p className="kc-label">On this sheet</p>
@@ -374,6 +418,18 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
                     </button>
                   </li>
                 ))}
+                {filter === "all" &&
+                  skipHere.map((b) => (
+                    <li key={b.symbol.uuid}>
+                      <button className={selected === b.symbol.uuid ? "on" : ""} onClick={() => setSelected(b.symbol.uuid)}>
+                        <span className="kc-skip" aria-label="not ordered">
+                          –
+                        </span>
+                        <span className="kc-ref">{b.ref}</span>
+                        <span className="kc-val">{b.symbol.dnp ? "DNP, not ordered" : "board only, not ordered"}</span>
+                      </button>
+                    </li>
+                  ))}
                 {shown.length === 0 && <li className="kc-dim kc-small">{filter === "open" ? "Every part here is chosen." : "No parts on this sheet."}</li>}
               </ul>
               {project.errors.length > 0 && <p className="kc-error kc-small">{project.errors.join(" ")}</p>}

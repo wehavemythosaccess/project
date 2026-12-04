@@ -545,8 +545,10 @@ export default function OrderFlow() {
               <button className="btn" onClick={() => fileRef.current?.click()}>
                 Upload file
               </button>
-              <button className="btn ghost" onClick={() => setKicadOpen(true)}>
-                Connect KiCad
+              <button className="btn ghost kicad-btn" onClick={() => setKicadOpen(true)}>
+                Pick parts with our assistant
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/partners/kicad.svg" alt="KiCad" width={18} height={18} />
               </button>
               {kicadOpen && <KicadWindow onClose={() => setKicadOpen(false)} onUse={loadFile} />}
               <input

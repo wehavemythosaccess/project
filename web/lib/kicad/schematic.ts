@@ -301,9 +301,15 @@ const firstValue = (props: Record<string, string>, names: string[]) => {
   return "";
 };
 
+/** A real component, not a power flag or power port. */
+const isComponent = (s: PlacedSymbol, lib?: LibSymbol) =>
+  !lib?.power && !s.libId.startsWith("power:") && !(s.props.reference ?? "").startsWith("#");
+
 /** A part that ends up on the board and in the BOM (no power flags, no DNP, no in_bom no). */
-export const isPart = (s: PlacedSymbol, lib?: LibSymbol) =>
-  s.inBom && !s.dnp && !lib?.power && !s.libId.startsWith("power:") && !(s.props.reference ?? "").startsWith("#");
+export const isPart = (s: PlacedSymbol, lib?: LibSymbol) => s.inBom && !s.dnp && isComponent(s, lib);
+
+/** On the board but never bought: mounting holes, solder jumpers, logos (in_bom no) and DNP parts. */
+export const isBoardOnly = (s: PlacedSymbol, lib?: LibSymbol) => isComponent(s, lib) && (!s.inBom || s.dnp);
 
 export const mpnOf = (s: PlacedSymbol) => firstValue(s.props, MPN_FIELDS);
 
@@ -372,6 +378,30 @@ export function childInstance(parent: SheetInstance, box: SheetBox): SheetInstan
 }
 
 export const refOf = (s: PlacedSymbol, path: string) => s.refs[path] || s.props.reference || "?";
+
+/** Every sheet of the hierarchy in drawing order, the root first. */
+export function sheetInstances(project: Project): SheetInstance[] {
+  const out: SheetInstance[] = [];
+  const visit = (inst: SheetInstance) => {
+    const sheet = project.sheets.get(inst.file);
+    if (!sheet || out.length > 500 || inst.trail.length > 20) return;
+    out.push(inst);
+    for (const box of sheet.sheets) visit(childInstance(inst, box));
+  };
+  const root = rootInstance(project);
+  if (root) visit(root);
+  return out;
+}
+
+/** Board-only items (see isBoardOnly) per sheet path. */
+export function boardOnlyOf(project: Project): { ref: string; symbol: PlacedSymbol; sheet: SheetInstance }[] {
+  return sheetInstances(project).flatMap((inst) => {
+    const sheet = project.sheets.get(inst.file)!;
+    return sheet.symbols
+      .filter((s) => isBoardOnly(s, sheet.lib.get(s.libId)))
+      .map((s) => ({ ref: refOf(s, inst.path), symbol: s, sheet: inst }));
+  });
+}
 
 /** Every part on the board, sheet by sheet through the hierarchy. */
 export function partsOf(project: Project): PartInstance[] {

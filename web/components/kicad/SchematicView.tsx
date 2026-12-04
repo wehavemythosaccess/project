@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  isBoardOnly,
   isChosen,
   isPart,
   mpnOf,
@@ -175,6 +176,7 @@ const SymbolEl = memo(function SymbolEl({
   const units = (lib?.units ?? []).filter((u) => (u.unit === 0 || u.unit === s.unit) && u.style <= 1);
   const part = isPart(s, lib);
   const chosen = part && isChosen(s);
+  const boardOnly = isBoardOnly(s, lib);
   const box = bounds(lib, s, xf);
   const ref = refOf(s, sheetPath);
   const rotated = Math.round(s.angle) % 180 === 90;
@@ -183,6 +185,7 @@ const SymbolEl = memo(function SymbolEl({
       className={`sv-symbol${part ? " part" : ""}${selected ? " selected" : ""}`}
       onClick={part ? (e) => (e.stopPropagation(), onSelect(s)) : undefined}
     >
+      {boardOnly && <title>{`${refOf(s, sheetPath)} · on the board only, not ordered${s.dnp ? " (DNP)" : ""}`}</title>}
       {part && (
         <title>
           {[ref, s.props.value, mpnOf(s) || (chosen ? "" : "no part chosen yet"), s.props.footprint].filter(Boolean).join(" · ")}
@@ -251,6 +254,12 @@ const SymbolEl = memo(function SymbolEl({
           </Text>
         );
       })}
+      {boardOnly && (
+        <g className="sv-skip" transform={`translate(${r3(box.max.x + 0.4)} ${r3(box.min.y - 0.4)})`}>
+          <circle r={1.15} />
+          <path d="M-0.5 0H0.5" />
+        </g>
+      )}
       {chosen && (
         <g className="sv-check" transform={`translate(${r3(box.max.x + 0.4)} ${r3(box.min.y - 0.4)})`}>
           <circle r={1.15} />
