@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PartContext } from "@/lib/kicad/nets";
-import { searchSpec, type Candidate, type SearchState } from "@/lib/kicad/search";
+import { SEARCH_COST, searchSpec, type Candidate, type SearchState } from "@/lib/kicad/search";
 
 // Chat beside a part in the KiCad window. DeepSeek (POST /api/part-chat) asks the questions that decide
 // the part and ends with a search spec; Keenable then finds the matching parts (issue #96).
@@ -223,7 +223,7 @@ export default function PartChat({
     searchAbort.current = controller;
     const qty = Math.max(1, context.sameParts.length);
     let last: SearchState | null = null;
-    for await (const state of searchSpec(`Part search: ${context.ref}`, spec.summary, spec.category || context.value, qty, controller.signal)) {
+    for await (const state of searchSpec(`Part search: ${context.ref}`, spec, qty, controller.signal)) {
       last = state;
       setSearch(state);
     }
@@ -328,7 +328,7 @@ export default function PartChat({
                       disabled={busy || (search !== null && !["done", "failed", "no_credits"].includes(search.status))}
                       onClick={() => find(turn.spec!)}
                     >
-                      {search?.status === "done" ? "Search again" : "Find 3 parts with Keenable"}
+                      {search?.status === "done" ? "Search again" : "Find 3 parts with Keenable"} · {SEARCH_COST} credits
                     </button>
                   )}
                 </div>
@@ -349,7 +349,7 @@ export default function PartChat({
           <p className={search.status === "failed" || search.status === "no_credits" ? "pchat-error" : "pchat-wait"}>
             {search.status === "starting" && "Starting the Keenable search…"}
             {search.status === "queued" && "Waiting for a free search slot…"}
-            {search.status === "running" && `Keenable is searching LCSC… ${search.queries} queries so far`}
+            {search.status === "running" && `Keenable is searching DigiKey… ${search.queries} queries so far`}
             {search.status === "no_credits" && (
               <>
                 No run credits left. <a className="kc-crumb" href="/dashboard/credits">Get credits</a>
@@ -369,8 +369,8 @@ export default function PartChat({
         )}
         {search?.status === "done" && found.length === 0 && (
           <p className="pchat-error">
-            Keenable found no matching part. This search works best for resistors, capacitors and inductors; change the spec or ask
-            the assistant to widen it.
+            Keenable found no matching part on DigiKey. Ask the assistant to widen the spec (fewer must-haves, other search
+            phrases) and search again.
           </p>
         )}
         {found.length > 0 && (

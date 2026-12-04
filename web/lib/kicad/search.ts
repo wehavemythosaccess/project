@@ -1,11 +1,13 @@
-// Keenable search for the part chat: the spec DeepSeek wrote becomes a one-line sourcing run of kind
-// `generic` (the same path a BOM line such as "100nF 0402" takes: S1G/S2G find up to 3 part numbers on
-// LCSC, S3/S4 price them). That path matches a value and a package code, so it fits resistors,
-// capacitors, inductors and LEDs; a dedicated kind for every other part is planned in issue #96.
-// A run costs one credit, like any other.
+// Keenable search for the part chat: the spec DeepSeek wrote becomes a one-line sourcing run. The line
+// is uploaded as kind `generic` with a description "spec:{queries, words}"; the worker routes such lines
+// to S1Q/S2Q, which search DigiKey with the chat's phrases and pick up to 3 part numbers, and prices them
+// like BOM part numbers (sourcer-backend/CONTRACT.md, "Spec lines"; issue #96). A one-line run costs
+// LINE_COST credits.
 
 import { DEFAULT_COUNTRY, isCountry } from "../countries";
-import { NO_CREDITS } from "../credits";
+import { LINE_COST, NO_CREDITS } from "../credits";
+
+export const SEARCH_COST = LINE_COST;
 import { watchRun } from "../sourcer/client";
 import { TERMINAL_RUN, type PricedOffer } from "../sourcer/pricing";
 
@@ -102,21 +104,39 @@ export function candidatesOf(offers: PricedOffer[], need: number): Candidate[] {
     .slice(0, 3);
 }
 
+/** What the worker searches for a spec line: phrases, and the tokens a matching product shows. */
+export function specSearch(spec: { summary: string; category: string; package: string; queries: string[] }) {
+  const short = shortTerm(spec.summary, spec.category);
+  const squash = (t: string) => t.toLowerCase().replace(/\s+/g, "").replace(/[µμ]/g, "u");
+  const words = new Set<string>();
+  for (const t of short.term.split(" ")) if (t !== short.term) words.add(squash(t));
+  if (spec.package) words.add(squash(spec.package.split(/\s/)[0]));
+  // Parts without a value (ICs, connectors): the summary's tokens that carry a number, e.g. 60V, QFN-40.
+  for (const t of spec.summary.split(/[\s,;()]+/)) if (/\d/.test(t) && t.length >= 2) words.add(squash(t));
+  const queries = spec.queries.filter((q) => q.trim()).slice(0, 3);
+  return {
+    term: short.term,
+    queries: queries.length ? queries : [spec.summary],
+    words: [...words].filter(Boolean).slice(0, 12),
+  };
+}
+
 /**
- * Starts the run and streams its state until it ends. `term` is the spec's one-line summary,
- * `qty` the parts per board that will get this part.
+ * Starts the run and streams its state until it ends. `qty` is the parts per board that will get
+ * this part.
  */
 export async function* searchSpec(
   label: string,
-  term: string,
-  description: string,
+  spec: { summary: string; category: string; package: string; queries: string[] },
   qty: number,
   signal: AbortSignal,
 ): AsyncGenerator<SearchState> {
-  const short = shortTerm(term, description);
+  const search = specSearch(spec);
+  const short = { term: search.term };
   let state: SearchState = { status: "starting", runId: "", queries: 0, candidates: [], term: short.term };
   yield state;
-  const csv = ["mpn,qty,description,kind", [short.term, Math.max(1, qty), short.description, "generic"].map(csvCell).join(",")].join("\n");
+  const description = "spec:" + JSON.stringify({ queries: search.queries, words: search.words });
+  const csv = ["mpn,qty,description,kind", [short.term, Math.max(1, qty), description, "generic"].map(csvCell).join(",")].join("\n");
   try {
     const deadline = Date.now() + 30 * 60 * 1000;
     for await (const { runId, doc, queueAhead, queries } of watchRun(label, csv, deadline, signal, { destination: await destination() })) {
