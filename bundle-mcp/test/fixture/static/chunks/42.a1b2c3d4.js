@@ -1,0 +1,1 @@
+(self.webpackChunk=self.webpackChunk||[]).push([[42],{9:function(e,t,n){t.list=function(e){return n(1).get("/api/orders",{params:{page:e.page,status:e.status}})};t.gql=function(){return fetch("/graphql",{method:"POST"})}}}]);
