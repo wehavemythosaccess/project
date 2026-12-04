@@ -29,6 +29,7 @@ import type { PartState } from "../BoardView";
 import { PromoField } from "../CreemPanel";
 import { useAccountSync } from "../useAccountSync";
 import { initialState, orderReducer, type Board, type FeedEvent } from "./orderReducer";
+import PartDetail from "./PartDetail";
 import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, runLabel, useClock, type Timing } from "./RunStrip";
 import { ModeTabs, outlineOf, PartsTable, summarize, Viewer, type RowDetail } from "./shared";
 
@@ -63,6 +64,7 @@ export default function OrderFlow() {
   const [hover, setHover] = useState<string | null>(null);
   // Lines whose replacement suggestions are all shown. Kept here because a row remounts on progress.
   const [altsOpen, setAltsOpen] = useState<Record<string, boolean>>({});
+  const [detailOf, setDetailOf] = useState<string | null>(null);
   const [promo, setPromo] = useState("");
   // Which order button is working, and how far it got on the way to the Creem checkout.
   const [checkout, setCheckout] = useState<{ from: "found" | "all" | "remote"; step: CheckoutStep } | null>(null);
@@ -458,6 +460,9 @@ export default function OrderFlow() {
           {chosen[line.id] && <span className="sub swapped">Ordering {chosen[line.id].mpn} instead</span>}
           {waiting && !identity && <span className="skel" aria-hidden />}
           {lp && (prelim || !item || !FINAL_PHASES.has(lp.phase)) && !ordered && <span className="sub state">{lineStatus(lp, runActive)}</span>}
+          <button className="pd-open" onClick={() => setDetailOf(line.id)} aria-label={`Details and risk analysis for ${line.val}`}>
+            Detail
+          </button>
         </>
       ),
       after: obsolete && (
@@ -477,6 +482,8 @@ export default function OrderFlow() {
       ),
     };
   };
+
+  const detailLine = detailOf ? lines.find((l) => l.id === detailOf) : undefined;
 
   // The footnote: what the table shows right now, and where it comes from.
   const note = (() => {
@@ -679,6 +686,16 @@ export default function OrderFlow() {
             )}
 
             <PartsTable lines={lines} offerFor={offerFor} today={state.today} onHover={setHover} detail={detail} />
+            {detailLine && (
+              <PartDetail
+                key={detailLine.id}
+                line={detailLine}
+                progress={progress?.lines[detailLine.id]}
+                runId={sessionId || undefined}
+                plans={sourced[detailLine.id]?.offers}
+                onClose={() => setDetailOf(null)}
+              />
+            )}
 
             <div className="orderbar">
               <div>
