@@ -34,4 +34,5 @@ export default __t.row({
   promoCode: __t.string().name("promo_code"),
   discountPct: __t.f64().name("discount_pct"),
   supplierOrderId: __t.string().name("supplier_order_id"),
+  paymentId: __t.string().name("payment_id"),
 });

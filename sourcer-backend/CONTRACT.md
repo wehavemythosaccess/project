@@ -362,7 +362,7 @@ document), `GET /web/orders?user=`, `GET /web/order?id=` (lines and `events`),
 `POST /web/orders {userId, runId, mode, picks, board, destination}` (the order is priced here from
 the run with `pricing.ts`; lines without a price are left out and listed in `unpriced`),
 `POST /web/order/checkout {id, record}`, `POST /web/order/status {id, status, detail, actor, paidCents?,
-supplierOrderId?, lines?, force?}` (`force` only with `actor: "admin"`), `GET /web/ops`,
+paymentId?, supplierOrderId?, lines?, force?}` (`force` only with `actor: "admin"`), `GET /web/ops`,
 `POST /web/settings`, `POST /web/rescue {keys}` or `{unrescue}`, `POST /web/profile {userId, destination}`,
 `GET /web/export?user=`, `POST /web/account/delete {userId}` (deletes the customer's runs, keys and
 quotes; their orders stay for the books without an owner).

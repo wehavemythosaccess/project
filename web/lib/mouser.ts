@@ -7,7 +7,8 @@ import { strFromU8, strToU8, unzlibSync, zlibSync } from "fflate";
 //                          exact manufacturer part numbers (findByMpn). Without it, no lookup.
 //   MOUSER_ORDER_API_KEY   Cart and Order API key. Without it, carts are mocks priced
 //                          with the unit prices the caller sends, and nothing is sent to Mouser.
-//   MOUSER_COUNTRY_CODE    Shipping country for prices, default "CH".
+//   MOUSER_COUNTRY_CODE    Shipping country for prices when the order names none, default "DE".
+//                          Orders pass their own destination (the customer's country).
 //   MOUSER_CURRENCY_CODE   Default "EUR". Creem charges in this currency.
 //   MOUSER_CARD_LAST4      Optional: pick the stored card with these last four digits.
 //   MOUSER_SHIPPING_CODE   Optional: shipping method code; default is the cheapest offered.
@@ -16,7 +17,7 @@ import { strFromU8, strToU8, unzlibSync, zlibSync } from "fflate";
 // the checkout and the webhook can read them back without a database.
 
 const BASE = "https://api.mouser.com/api/v1";
-const COUNTRY = process.env.MOUSER_COUNTRY_CODE ?? "CH";
+const COUNTRY = process.env.MOUSER_COUNTRY_CODE || "DE";
 const CURRENCY = process.env.MOUSER_CURRENCY_CODE ?? "EUR";
 const MOCK_PREFIX = "mock:";
 
@@ -169,27 +170,27 @@ export interface CartItem {
   unitPrice?: number;
 }
 
-/** Creates a new Mouser cart holding `items` and returns it with Mouser's prices. */
-export async function createCart(items: CartItem[]): Promise<Cart> {
+/** Creates a new Mouser cart holding `items`, priced for delivery to `country`, and returns it with Mouser's prices. */
+export async function createCart(items: CartItem[], country = COUNTRY): Promise<Cart> {
   const key = process.env.MOUSER_ORDER_API_KEY;
   if (!key) return mockCart(items);
   const data = await call<RawCart>("/cart/items/insert", key, {
     method: "POST",
-    query: { countryCode: COUNTRY, currencyCode: CURRENCY },
+    query: { countryCode: country, currencyCode: CURRENCY },
     body: { CartItems: items.map((i) => ({ MouserPartNumber: i.mouserPartNumber, Quantity: i.quantity })) },
   });
   return toCart(data);
 }
 
-/** Reads a cart back by key, with current prices. */
-export async function getCart(cartKey: string): Promise<Cart> {
+/** Reads a cart back by key, with current prices for delivery to `country`. */
+export async function getCart(cartKey: string, country = COUNTRY): Promise<Cart> {
   if (cartKey.startsWith(MOCK_PREFIX)) return decodeMockCart(cartKey);
   const key = process.env.MOUSER_ORDER_API_KEY;
   if (!key) throw new MouserError("MOUSER_ORDER_API_KEY is not set, cannot read a Mouser cart.");
   return toCart(
     await call<RawCart>("/cart", key, {
       method: "GET",
-      query: { cartKey, countryCode: COUNTRY, currencyCode: CURRENCY },
+      query: { cartKey, countryCode: country, currencyCode: CURRENCY },
     }),
   );
 }
@@ -215,10 +216,10 @@ interface RawOrder {
  * nothing is ordered) or submits it (submit = true). Ships to the address and
  * bills the payment method stored on the Mouser account.
  */
-export async function placeOrder(cartKey: string, submit: boolean): Promise<OrderResult> {
+export async function placeOrder(cartKey: string, submit: boolean, country = COUNTRY): Promise<OrderResult> {
   const key = process.env.MOUSER_ORDER_API_KEY;
   if (!key || cartKey.startsWith(MOCK_PREFIX)) {
-    const cart = await getCart(cartKey);
+    const cart = await getCart(cartKey, country);
     return {
       submitted: false,
       orderId: null,

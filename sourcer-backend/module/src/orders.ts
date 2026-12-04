@@ -63,7 +63,7 @@ export function createOrder(tx: Any, id: string, doc: Any, o: NewOrder, today: n
     id, runId: o.runId, board: clip(o.board || run.bomName, 200), mode: o.mode, status: 'placed', totalCents, currency: 'EUR',
     checkoutId: '', detail: '', placedAt: tx.timestamp, updatedAt: tx.timestamp, cartKey: undefined, cartTotalCents: undefined,
     extraCents: 0n, ownerId: o.userId, destination: o.destination, source: o.source, checkoutUrl: '', chargedCents: 0n,
-    paidCents: 0n, promoCode: '', discountPct: 0, supplierOrderId: '',
+    paidCents: 0n, promoCode: '', discountPct: 0, supplierOrderId: '', paymentId: '',
   });
   plan.lines.forEach((l, i) =>
     tx.db.purchaseOrderLine.insert({
@@ -91,6 +91,7 @@ export interface StatusChange {
   checkoutId?: string;
   paidCents?: bigint;
   supplierOrderId?: string;
+  paymentId?: string;
   /** Admin override: any status, also out of a final one. */
   force?: boolean;
 }
@@ -103,10 +104,11 @@ export function setStatus(tx: Any, id: string, c: StatusChange) {
   const move = c.force ? (o.status === c.status ? 'same' : true) : orderMove(o.status, c.status);
   if (!move) throw new OrderError(`order ${clip(id, 80)} is ${o.status}, cannot become ${c.status}`);
   const detail = c.detail ? clip(c.detail, 1000) : '';
-  if (move === 'same' && !detail && !c.checkoutId && c.paidCents === undefined && !c.supplierOrderId) return o;
+  if (move === 'same' && !detail && !c.checkoutId && c.paidCents === undefined && !c.supplierOrderId && !c.paymentId) return o;
   const next = {
     ...o, status: c.status, detail: detail || o.detail, checkoutId: c.checkoutId || o.checkoutId,
-    paidCents: c.paidCents ?? o.paidCents, supplierOrderId: c.supplierOrderId || o.supplierOrderId, updatedAt: tx.timestamp,
+    paidCents: c.paidCents ?? o.paidCents, supplierOrderId: c.supplierOrderId || o.supplierOrderId,
+    paymentId: c.paymentId || o.paymentId, updatedAt: tx.timestamp,
   };
   tx.db.purchaseOrder.id.update(next);
   addEvent(tx, id, c.status, detail || (move === 'same' ? 'updated' : ''), c.actor);
@@ -181,7 +183,7 @@ export function orderJson(tx: Any, o: Any, withEvents = true) {
     currency: o.currency, checkout_id: o.checkoutId, checkout_url: o.checkoutUrl || null, detail: o.detail,
     cart_key: o.cartKey ?? null, cart_total_cents: num(o.cartTotalCents), extra_cents: num(o.extraCents),
     charged_cents: num(o.chargedCents), paid_cents: num(o.paidCents), promo_code: o.promoCode, discount_pct: o.discountPct,
-    supplier_order_id: o.supplierOrderId, owner_id: o.ownerId, destination: o.destination, source: o.source,
+    supplier_order_id: o.supplierOrderId, payment_id: o.paymentId, owner_id: o.ownerId, destination: o.destination, source: o.source,
     placed_at: iso(o.placedAt), updated_at: iso(o.updatedAt),
     lines: [...tx.db.purchaseOrderLine.orderId.filter(o.id)]
       .sort((a: Any, b: Any) => a.lineIndex - b.lineIndex)

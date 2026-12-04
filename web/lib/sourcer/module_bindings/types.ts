@@ -465,6 +465,7 @@ export const PurchaseOrder = __t.object("PurchaseOrder", {
   promoCode: __t.string(),
   discountPct: __t.f64(),
   supplierOrderId: __t.string(),
+  paymentId: __t.string(),
 });
 export type PurchaseOrder = __Infer<typeof PurchaseOrder>;
 

@@ -133,6 +133,7 @@ export function makeWebHandlers(deps: WebDeps) {
         checkoutId: typeof b.checkoutId === 'string' ? b.checkoutId.slice(0, 200) : undefined,
         paidCents: Number.isFinite(b.paidCents) && b.paidCents >= 0 ? BigInt(Math.round(b.paidCents)) : undefined,
         supplierOrderId: typeof b.supplierOrderId === 'string' ? b.supplierOrderId.slice(0, 200) : undefined,
+        paymentId: typeof b.paymentId === 'string' ? b.paymentId.slice(0, 200) : undefined,
         force: b.force === true && actor === 'admin',
       });
       return orderJson(tx, tx.db.purchaseOrder.id.find(b.id));

@@ -33,6 +33,7 @@ export const purchaseOrder = table(
     promoCode: t.string().default(''),
     discountPct: t.f64().default(0), // percent the promo code takes off chargedCents
     supplierOrderId: t.string().default(''), // the supplier's order number (Mouser), '' until submitted
+    paymentId: t.string().default(''), // Creem's order id of the payment (refunds need it), '' until paid
   }
 );
 

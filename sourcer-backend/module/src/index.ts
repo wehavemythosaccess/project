@@ -1478,7 +1478,7 @@ export const place_order = spacetimedb.reducer(
       id, runId, board: clip(board, 200), mode, status: 'placed', totalCents, currency: 'EUR', checkoutId: '', detail: '',
       placedAt: ctx.timestamp, updatedAt: ctx.timestamp, cartKey: undefined, cartTotalCents: undefined, extraCents: 0n,
       ownerId: owner, destination: '', source: '', checkoutUrl: '', chargedCents: 0n, paidCents: 0n, promoCode: '',
-      discountPct: 0, supplierOrderId: '',
+      discountPct: 0, supplierOrderId: '', paymentId: '',
     });
     for (const l of lines) ctx.db.purchaseOrderLine.insert(l);
     grant(ctx, id);

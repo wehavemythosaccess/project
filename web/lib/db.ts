@@ -1,6 +1,6 @@
 import { neon } from "@neondatabase/serverless";
 
-/** Postgres on Neon. DATABASE_URL is set by the Vercel integration. */
+/** Postgres on Neon. DATABASE_URL is set by the Vercel integration. Boards, profiles, plans and usage; runs and orders live in the sourcing backend. */
 export function db() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set");
@@ -42,9 +42,67 @@ export function ensureSchema(): Promise<void> {
         placed_at timestamptz not null default now()
       )`;
     await sql`create index if not exists orders_user on orders (user_id, placed_at desc)`;
+    // The customer's company and delivery address. `country` is where orders ship and what
+    // sourcing runs price delivery to.
+    await sql`
+      create table if not exists profiles (
+        user_id text primary key,
+        company text not null default '',
+        vat_id text not null default '',
+        contact text not null default '',
+        phone text not null default '',
+        address1 text not null default '',
+        address2 text not null default '',
+        postal_code text not null default '',
+        city text not null default '',
+        country text not null default '',
+        updated_at timestamptz not null default now()
+      )`;
+    // The monitoring plan, as Creem's webhooks report it.
+    await sql`
+      create table if not exists subscriptions (
+        user_id text primary key,
+        status text not null,
+        creem_customer_id text not null default '',
+        creem_subscription_id text not null default '',
+        current_period_end timestamptz,
+        updated_at timestamptz not null default now()
+      )`;
+    // The customer's Creem customer id, from their first paid order or plan: opens Creem's portal (receipts).
+    await sql`
+      create table if not exists billing (
+        user_id text primary key,
+        creem_customer_id text not null,
+        updated_at timestamptz not null default now()
+      )`;
+    // Rate limits of paid upstream services, one row per use.
+    await sql`
+      create table if not exists usage_events (
+        user_id text not null,
+        kind text not null,
+        at timestamptz not null default now()
+      )`;
+    await sql`create index if not exists usage_events_user on usage_events (user_id, kind, at desc)`;
   })().catch((error) => {
     ready = null;
     throw error;
   });
   return ready;
+}
+
+export const dbConfigured = () => Boolean(process.env.DATABASE_URL);
+
+/**
+ * Counts one use of `kind` by the customer and tells whether it is within `limit` uses per
+ * `windowMs`. Without a database it allows the use (nothing to count in).
+ */
+export async function withinLimit(userId: string, kind: string, limit: number, windowMs: number): Promise<boolean> {
+  if (!dbConfigured()) return true;
+  await ensureSchema();
+  const sql = db();
+  const since = new Date(Date.now() - windowMs).toISOString();
+  const [row] = await sql`select count(*)::int as n from usage_events where user_id = ${userId} and kind = ${kind} and at > ${since}`;
+  if (Number(row?.n ?? 0) >= limit) return false;
+  await sql`insert into usage_events (user_id, kind) values (${userId}, ${kind})`;
+  return true;
 }
