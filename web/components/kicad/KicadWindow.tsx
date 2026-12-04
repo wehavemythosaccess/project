@@ -78,14 +78,45 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
   /** Conversations by sheet path + symbol uuid; they survive closing the chat. */
   const [chats, setChats] = useState<Record<string, ChatMessage[]>>({});
   const mainRef = useRef<HTMLDivElement>(null);
+  /**
+   * Parts chosen here, by "<sheet file>|<symbol uuid>": they count as chosen (their part number goes
+   * into the BOM of "Use for this order") until the schematic itself names a part. Kept per project
+   * in this browser.
+   */
+  const [picks, setPicks] = useState<Record<string, { mpn: string; seller: string; supplierPn: string | null }>>({});
   const dir = useRef<DirHandle | null>(null);
   const fallback = useRef<HTMLInputElement>(null);
   const canLive = typeof window !== "undefined" && "showDirectoryPicker" in window;
 
   const project: Project | null = useMemo(() => {
     const list = [...files.values()].filter((f) => !f.name.endsWith(".kicad_pcb"));
-    return list.some((f) => f.name.endsWith(".kicad_sch")) ? loadProject(list) : null;
-  }, [files]);
+    if (!list.some((f) => f.name.endsWith(".kicad_sch"))) return null;
+    const p = loadProject(list);
+    for (const sheet of p.sheets.values()) {
+      for (const s of sheet.symbols) {
+        const pick = picks[`${sheet.file}|${s.uuid}`];
+        if (pick && !isChosen(s)) s.props.mpn = pick.mpn;
+      }
+    }
+    return p;
+  }, [files, picks]);
+
+  // Picks are stored per project name in this browser.
+  const projectName = project?.name ?? "";
+  useEffect(() => {
+    if (!projectName) return;
+    try {
+      setPicks(JSON.parse(localStorage.getItem(`sourcery.kicad.picks.${projectName}`) ?? "{}"));
+    } catch {
+      setPicks({});
+    }
+  }, [projectName]);
+  const savePicks = (next: typeof picks) => {
+    setPicks(next);
+    try {
+      localStorage.setItem(`sourcery.kicad.picks.${projectName}`, JSON.stringify(next));
+    } catch {}
+  };
   const parts = useMemo(() => (project ? partsOf(project) : []), [project]);
   const boardOnly = useMemo(() => (project ? boardOnlyOf(project) : []), [project]);
   const instances: SheetInstance[] = useMemo(() => (project ? sheetInstances(project) : []), [project]);
@@ -386,6 +417,19 @@ export default function KicadWindow({ onClose, onUse }: { onClose: () => void; o
                   messages={chats[`${chat.path}|${chat.uuid}`] ?? []}
                   onMessages={(m) => setChats((all) => ({ ...all, [`${chat.path}|${chat.uuid}`]: m }))}
                   onClose={() => setChat(null)}
+                  onPick={(c) => {
+                    // Every part with the same symbol, value and footprint gets the same part.
+                    const next = { ...picks };
+                    for (const sh of project.sheets.values()) {
+                      for (const s of sh.symbols) {
+                        if (s.libId === chatSymbol.libId && s.props.value === chatSymbol.props.value && s.props.footprint === chatSymbol.props.footprint) {
+                          next[`${sh.file}|${s.uuid}`] = { mpn: c.mpn, seller: c.seller, supplierPn: c.supplierPn };
+                        }
+                      }
+                    }
+                    savePicks(next);
+                    setChat(null);
+                  }}
                   style={{ left: chat.left, top: chat.top }}
                 />
               )}

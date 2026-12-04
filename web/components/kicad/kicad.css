@@ -777,3 +777,41 @@
   border-radius: 8px;
   background: var(--accent-soft, #eaf1ff);
 }
+
+.pchat-found {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pchat-cand {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--line, #e4e7ec);
+  border-radius: 8px;
+}
+
+.pchat-cand.rec {
+  border-color: var(--good, #1a7f4b);
+  background: #f4fbf7;
+}
+
+.pchat-cand .btn-s {
+  align-self: flex-start;
+}
+
+.pchat-badge {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--good, #1a7f4b);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pchat-spec ul {
+  list-style: disc;
+}

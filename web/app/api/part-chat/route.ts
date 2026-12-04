@@ -43,6 +43,10 @@ that a search engine can find several candidates:
 - queries: 2 or 3 search phrases a distributor search understands
 - assumptions: what you assumed without asking
 
+After a search, the user sends the results as JSON (part number, price at the needed quantity, stock, seller). Then reply with
+"say" (which one fits best and why, and anything that does not meet a must) and "pick" (that part number exactly as given),
+with no questions and no spec. If none fits, say so, set "pick" to "" and propose how to change the spec.
+
 Answer with exactly one JSON object and nothing else:
 {"say": "...", "questions": [{"id": "voltage", "text": "...", "options": ["25 V (recommended)", "50 V"]}],
  "spec": null}

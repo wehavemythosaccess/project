@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { PartContext } from "@/lib/kicad/nets";
+import { searchSpec, type Candidate, type SearchState } from "@/lib/kicad/search";
 
 // Chat beside a part in the KiCad window. DeepSeek (POST /api/part-chat) asks the questions that decide
 // the part and ends with a search spec; Keenable then finds the matching parts (issue #96).
@@ -26,6 +27,26 @@ interface Turn {
   say: string;
   questions: Question[];
   spec: Spec | null;
+  /** Part number the assistant recommends among the search results. */
+  pick: string;
+}
+
+/** Marks the user message that hands the search results to the assistant. */
+const RESULTS = "Keenable search results (JSON): ";
+
+/** Candidates from the last results message of a conversation. */
+function resultsOf(messages: ChatMessage[]): Candidate[] {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "user" || !m.content.startsWith(RESULTS)) continue;
+    try {
+      const json = m.content.slice(RESULTS.length).split("\n")[0];
+      return JSON.parse(json) as Candidate[];
+    } catch {
+      return [];
+    }
+  }
+  return [];
 }
 
 export interface ChatMessage {
@@ -64,7 +85,12 @@ export function parseTurn(content: string): Turn | null {
             assumptions: strings(s.assumptions),
           }
         : null;
-    return { say: typeof o.say === "string" ? o.say : "", questions: spec ? [] : questions, spec };
+    return {
+      say: typeof o.say === "string" ? o.say : "",
+      questions: spec ? [] : questions,
+      spec,
+      pick: typeof o.pick === "string" ? o.pick : "",
+    };
   } catch {
     return null;
   }
@@ -77,12 +103,15 @@ export default function PartChat({
   messages,
   onMessages,
   onClose,
+  onPick,
   style,
 }: {
   context: PartContext;
   messages: ChatMessage[];
   onMessages: (m: ChatMessage[]) => void;
   onClose: () => void;
+  /** The user took a part; it applies to every part in `context.sameParts`. */
+  onPick: (c: Candidate) => void;
   style?: React.CSSProperties;
 }) {
   const [busy, setBusy] = useState(false);
@@ -92,6 +121,8 @@ export default function PartChat({
   const [input, setInput] = useState("");
   const [picked, setPicked] = useState<Record<string, string>>({});
   const abort = useRef<AbortController | null>(null);
+  const [search, setSearch] = useState<SearchState | null>(null);
+  const searchAbort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const started = useRef(false);
 
@@ -157,7 +188,13 @@ export default function PartChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abort.current?.abort();
+      searchAbort.current?.abort();
+    },
+    [],
+  );
   useEffect(() => bottom.current?.scrollIntoView({ block: "end" }), [messages, busy]);
 
   const answer = (text: string) => {
@@ -170,8 +207,42 @@ export default function PartChat({
   };
 
   const last = [...messages].reverse().find((m) => m.role === "assistant");
+  const found = search?.status === "done" ? search.candidates : resultsOf(messages);
+  const pick = [...messages]
+    .reverse()
+    .filter((m) => m.role === "assistant")
+    .map((m) => parseTurn(m.content)?.pick ?? "")
+    .find(Boolean);
   const current = last ? parseTurn(last.content) : null;
   const open = current && !current.spec ? current.questions : [];
+
+  /** Runs the Keenable search for the spec, then hands the results to the assistant to pick one. */
+  async function find(spec: Spec) {
+    searchAbort.current?.abort();
+    const controller = new AbortController();
+    searchAbort.current = controller;
+    const qty = Math.max(1, context.sameParts.length);
+    let last: SearchState | null = null;
+    for await (const state of searchSpec(`Part search: ${context.ref}`, spec.summary, spec.category || context.value, qty, controller.signal)) {
+      last = state;
+      setSearch(state);
+    }
+    if (controller.signal.aborted || !last || last.status !== "done") return;
+    if (last.candidates.length === 0) return;
+    const history: ChatMessage[] = [
+      ...messages,
+      {
+        role: "user",
+        content:
+          RESULTS +
+          JSON.stringify(last.candidates) +
+          "\nCompare them with the spec and the answers. Recommend the one that fits best: reply with \"say\" (why, one or two sentences, " +
+          "and anything that does not match) and \"pick\" (its part number), no questions and no spec.",
+      },
+    ];
+    onMessages(history);
+    send(history);
+  }
 
   function choose(q: Question, option: string) {
     if (open.length <= 1) {
@@ -196,6 +267,13 @@ export default function PartChat({
 
       <div className="pchat-log">
         {messages.map((m, i) => {
+          if (m.role === "user" && m.content.startsWith(RESULTS)) {
+            return (
+              <p key={i} className="pchat-user">
+                Here is what Keenable found. Which one fits?
+              </p>
+            );
+          }
           if (m.role === "user") {
             return (
               <p key={i} className="pchat-user">
@@ -245,8 +323,12 @@ export default function PartChat({
                   {turn.spec.nice.length > 0 && <p className="pchat-small">Preferred: {turn.spec.nice.join(" · ")}</p>}
                   {turn.spec.assumptions.length > 0 && <p className="pchat-small">Assumed: {turn.spec.assumptions.join(" · ")}</p>}
                   {isLast && (
-                    <button className="btn" disabled title="Connects to the Keenable search once the backend in #96 is merged">
-                      Find 3 parts with Keenable
+                    <button
+                      className="btn"
+                      disabled={busy || (search !== null && !["done", "failed", "no_credits"].includes(search.status))}
+                      onClick={() => find(turn.spec!)}
+                    >
+                      {search?.status === "done" ? "Search again" : "Find 3 parts with Keenable"}
                     </button>
                   )}
                 </div>
@@ -262,6 +344,55 @@ export default function PartChat({
             </a>{" "}
             and open the part again; your KiCad folder has to be chosen once more.
           </p>
+        )}
+        {search && search.status !== "done" && (
+          <p className={search.status === "failed" || search.status === "no_credits" ? "pchat-error" : "pchat-wait"}>
+            {search.status === "starting" && "Starting the Keenable search…"}
+            {search.status === "queued" && "Waiting for a free search slot…"}
+            {search.status === "running" && `Keenable is searching LCSC… ${search.queries} queries so far`}
+            {search.status === "no_credits" && (
+              <>
+                No run credits left. <a className="kc-crumb" href="/dashboard/credits">Get credits</a>
+              </>
+            )}
+            {search.status === "failed" && (search.error || "The search failed.")}
+          </p>
+        )}
+        {search?.status === "done" && found.length === 0 && (
+          <p className="pchat-error">
+            Keenable found no matching part. This search works best for resistors, capacitors and inductors; change the spec or ask
+            the assistant to widen it.
+          </p>
+        )}
+        {found.length > 0 && (
+          <div className="pchat-found">
+            {found.map((c) => {
+              const rec = pick && c.mpn.toUpperCase() === pick.toUpperCase();
+              return (
+                <div key={c.mpn} className={`pchat-cand${rec ? " rec" : ""}`}>
+                  <div>
+                    <strong>{c.mpn}</strong>
+                    {rec && <span className="pchat-badge">Recommended</span>}
+                  </div>
+                  <p className="pchat-small">
+                    {c.unitPrice != null ? `${c.unitPrice.toFixed(4)} ${c.currency}` : "no price"} · {c.stock.toLocaleString()} in stock ·{" "}
+                    {c.seller}
+                    {c.url && (
+                      <>
+                        {" · "}
+                        <a href={c.url} target="_blank" rel="noreferrer" className="kc-crumb">
+                          offer ↗
+                        </a>
+                      </>
+                    )}
+                  </p>
+                  <button className="btn-s" onClick={() => onPick(c)}>
+                    {context.sameParts.length > 1 ? `Use for all ${context.sameParts.length} parts` : "Use this part"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         )}
         {busy && <p className="pchat-wait">{messages.length === 0 ? "Reading the schematic…" : "Thinking…"}</p>}
         {error && (
