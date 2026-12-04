@@ -191,6 +191,14 @@
   overflow: auto;
 }
 
+/* The part chat fills the slot's height and scrolls inside. */
+.sch-slot:has(> .pchat) {
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100% - 24px));
+  overflow: hidden;
+}
+
 .sch-openpart {
   display: grid;
   gap: 6px;
