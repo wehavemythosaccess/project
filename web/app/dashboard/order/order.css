@@ -475,3 +475,134 @@
   margin-top: 0;
   border-radius: 8px;
 }
+
+/* A run from ?run= whose board is not in this browser: one compact card instead of the viewer.
+   Header with the run id, the pricing mode, then promo code and the actions on one row. */
+.app .order-demo .demo.remote-run {
+  height: auto;
+  max-width: 720px;
+}
+
+.app .order-demo .remote-run .card {
+  overflow: hidden;
+}
+
+.app .order-demo .remote-run-head {
+  display: grid;
+  gap: 4px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.app .order-demo .remote-run-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.app .order-demo .remote-run-body {
+  display: grid;
+  gap: 16px;
+  padding: 16px 20px 20px;
+}
+
+.app .order-demo .remote-run-body p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.app .order-demo .remote-run-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.app .order-demo .remote-run .seg {
+  display: inline-flex;
+}
+
+.app .order-demo .remote-run .seg button {
+  padding: 6px 14px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.app .order-demo .remote-run .seg button[aria-checked="true"] {
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.app .order-demo .remote-run .remote-run-error {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #fbeceb;
+  color: var(--late);
+}
+
+.app .order-demo .remote-run-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: #f9fafb;
+}
+
+/* PromoField brings its own right alignment and top margin for the order bar */
+.app .order-demo .remote-run-foot > label {
+  margin-top: 0;
+  justify-content: flex-start;
+}
+
+.app .order-demo .remote-run-foot input {
+  background: #fff;
+}
+
+.app .order-demo .remote-run-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Both actions the same height, in the dashboard's button size */
+.app .order-demo .remote-run-actions button {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.app .order-demo .remote-run-actions .btn-s {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+}
+
+.app .order-demo .remote-run-actions .btn-s:hover:not(:disabled) {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.app .order-demo .remote-run-actions .btn[aria-busy="true"]:disabled {
+  background: var(--blue);
+  opacity: 0.7;
+  cursor: progress;
+}
+
+@media (max-width: 600px) {
+  .app .order-demo .remote-run-actions {
+    width: 100%;
+  }
+
+  .app .order-demo .remote-run-actions button {
+    flex: 1;
+  }
+}
