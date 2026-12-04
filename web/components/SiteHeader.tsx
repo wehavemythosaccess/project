@@ -19,7 +19,9 @@ const NAV = [
  */
 export default function SiteHeader({ standalone = false }: { standalone?: boolean }) {
   const [scrolled, setSolid] = useState(false);
-  const solid = standalone || scrolled;
+  // Phones: the links live in a menu under the bar, opened with the menu button.
+  const [open, setOpen] = useState(false);
+  const solid = standalone || scrolled || open;
   const to = (href: string) => (standalone && href.startsWith("#") ? `/${href}` : href);
   const { isSignedIn, user } = useUser();
 
@@ -34,8 +36,20 @@ export default function SiteHeader({ standalone = false }: { standalone?: boolea
     };
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const accountHref = isSignedIn ? "/account" : "/sign-in";
+  const accountText = isSignedIn ? "My orders" : "Sign in";
+
   return (
-    <header className={`site-header${solid ? " solid" : ""}`}>
+    <header className={`site-header${solid ? " solid" : ""}${open ? " open" : ""}`}>
       <a href={standalone ? "/" : "#intro"} className="site-brand">
         Sourcery
       </a>
@@ -46,8 +60,8 @@ export default function SiteHeader({ standalone = false }: { standalone?: boolea
           </a>
         ))}
       </nav>
-      <a href={isSignedIn ? "/account" : "/sign-in"} className="site-account">
-        {isSignedIn ? "My orders" : "Sign in"}
+      <a href={accountHref} className="site-account">
+        {accountText}
       </a>
       <a href="/dashboard" className="site-dashboard">
         {isSignedIn ? (
@@ -62,9 +76,35 @@ export default function SiteHeader({ standalone = false }: { standalone?: boolea
         )}
         Dashboard
       </a>
-      <a href={to("#demo")} className="site-cta">
+      <a href={to("#demo")} className="site-cta" onClick={() => setOpen(false)}>
         Try the demo
       </a>
+      <button
+        type="button"
+        className="site-menu-btn"
+        aria-label={open ? "Close menu" : "Open menu"}
+        aria-expanded={open}
+        aria-controls="site-menu"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <svg viewBox="0 0 24 24" width={24} height={24} aria-hidden="true">
+          {open ? (
+            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" fill="none" />
+          ) : (
+            <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" fill="none" />
+          )}
+        </svg>
+      </button>
+      <div id="site-menu" className="site-menu" hidden={!open}>
+        {NAV.map(([text, href]) => (
+          <a key={href} href={to(href)} onClick={() => setOpen(false)}>
+            {text}
+          </a>
+        ))}
+        <a href={accountHref} onClick={() => setOpen(false)}>
+          {accountText}
+        </a>
+      </div>
     </header>
   );
 }

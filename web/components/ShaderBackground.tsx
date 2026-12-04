@@ -67,6 +67,10 @@ const DIM = 0.2;
 const INTRO_MS = 1800;
 // The field is soft and grainy, so device pixels buy nothing here and cost a lot.
 const MAX_DPR = 1;
+// The field is a function of time and drifts slowly. For its first 30 seconds it is almost
+// all dark, so the page would open on a black hero. From 80 s on, a quarter to a half of the
+// screen is lit for the next minute, on wide and on phone screens alike.
+const TIME_OFFSET = 80;
 
 /**
  * Background behind the whole page: a grainy flowing field, strongest in the
@@ -221,7 +225,7 @@ export default function ShaderBackground() {
       flowmap.update();
 
       const intro = readyAt ? Math.min((now - readyAt) / INTRO_MS, 1) : 0;
-      program.uniforms.uTime.value = now / 1000;
+      program.uniforms.uTime.value = now / 1000 + TIME_OFFSET;
       program.uniforms.uK.value = strength();
       program.uniforms.uIntro.value = still ? 1 : 1 - Math.pow(1 - intro, 3);
       renderer.render({ scene: mesh });

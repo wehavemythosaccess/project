@@ -2423,3 +2423,61 @@
     animation: none;
   }
 }
+
+/* Phone header: brand, demo button and a menu button; the links open in a sheet under the bar */
+
+.site-menu-btn,
+.site-menu {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .site-header {
+    gap: 8px;
+  }
+
+  .site-header .site-account,
+  .site-header .site-dashboard {
+    display: none;
+  }
+
+  .site-cta {
+    margin-left: auto;
+    padding: 9px 14px;
+    white-space: nowrap;
+  }
+
+  .site-menu-btn {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-right: -10px;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .site-menu:not([hidden]) {
+    position: absolute;
+    top: 64px;
+    left: 0;
+    right: 0;
+    display: grid;
+    padding: 8px 16px 16px;
+    border-bottom: 1px solid #e4e7ec;
+    background: #fff;
+    box-shadow: 0 16px 32px rgba(10, 15, 28, 0.12);
+    color: #14161b;
+  }
+
+  .site-menu a {
+    padding: 15px 4px;
+    font-size: 17px;
+  }
+
+  .site-menu a + a {
+    border-top: 1px solid #eef0f3;
+  }
+}
