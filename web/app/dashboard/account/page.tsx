@@ -4,7 +4,7 @@ import { useClerk } from "@clerk/nextjs";
 import { useEffect, useState } from "react";
 import { Card, PageHead, Pending, Tag, send, useApi, type TagKind } from "@/components/workspace/ui";
 import type { Plan, Profile } from "@/lib/account";
-import { COUNTRIES, DEFAULT_COUNTRY } from "@/lib/countries";
+import { COUNTRIES, DEFAULT_COUNTRY, EU } from "@/lib/countries";
 import { cents, day } from "@/lib/format";
 import { PLAN } from "@/lib/plan";
 
@@ -98,9 +98,12 @@ function ProfileForm({ initial }: { initial: Profile }) {
                     </option>
                   ))}
               </select>
-              <span>
-                Every sourcing run prices delivery to this country, including runs your agents start. EU only.
-              </span>
+              <span>Every sourcing run prices delivery to this country, including runs your agents start.</span>
+              {!EU.has(profile.country) && (
+                <span className="ws-warn">
+                  Outside the EU, delivery times and prices leave out customs clearance, duty and import VAT.
+                </span>
+              )}
             </label>
           )}
         </div>

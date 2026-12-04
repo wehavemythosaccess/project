@@ -45,7 +45,7 @@ export async function PATCH(request: Request) {
   const raw = (await request.json().catch(() => null))?.profile ?? {};
   const profile: Profile = { ...EMPTY_PROFILE };
   for (const [key, max] of FIELDS) profile[key] = typeof raw[key] === "string" ? raw[key].trim().slice(0, max) : "";
-  if (!isCountry(raw.country)) return Response.json({ error: "Pick a delivery country in the EU." }, { status: 400 });
+  if (!isCountry(raw.country)) return Response.json({ error: "Pick a delivery country." }, { status: 400 });
   profile.country = raw.country;
   await ensureSchema();
   await db()`

@@ -239,3 +239,7 @@
     grid-column: 1 / -1 !important;
   }
 }
+
+.ws-address label span.ws-warn {
+  color: var(--warn);
+}
