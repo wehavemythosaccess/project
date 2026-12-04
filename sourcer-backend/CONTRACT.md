@@ -31,6 +31,7 @@ repo: keys and tokens come from the environment.
 | `worker/sourcer/stages.py`, `worker/sourcer/sql/*.sql` | stage registry and SQL templates |
 | `worker/sourcer/stdb.py`, `mappers.py` | reducer calls and row mapping |
 | `worker/sourcer/pipeline.py`, `service.py`, `__main__.py`, `config.py` | chain per shard, run queue loop, CLI |
+| `worker/sourcer/alternatives.py` | alternatives on request: phase 3 only, for lines of a finished run |
 | `schema/` | JSON Schema of the run document |
 | `module/src/agent.ts`, `agent_tables.ts`, `sha256.ts` | ordering MCP server for agents (see "Ordering MCP") |
 | `README.md`, `.env.example`, `scripts/` | how to run it |
@@ -91,7 +92,7 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | `S4` | `s4_verdict.sql` | `{{offers}}`, `{{seed}}` | no | `verdict` (stage `S4`) |
 | `S3BR` | `s3b_broker_raw.sql` | `{{verdict}}` (it selects the original lines that are UNAVAILABLE, NO_PRICE or NO_DATA), `{{candidates}}` | search + fetch | – |
 | `S3B` | `s3_offers_norm.sql` again | `{{offers_raw}}` = S3BR output | no | `offer` (stage `S3B`) |
-| `S5S` | `s5_alt_seed.sql` | `{{verdict}}`, `{{prelim}}`, `{{param:build_qty}}` | no | – |
+| `S5S` | `s5_alt_seed.sql` | `{{verdict}}`, `{{prelim}}`, `{{param:build_qty}}`, `{{param:alt_scope}}` (`flagged` in a run, `all` for alternatives on request) | no | – |
 | `S5P` | `s5_alt_pages.sql` | `{{alt_seed}}` | search | – |
 | `S5X` | `s5_alt_extract.sql` | `{{alt_pages}}` (the side result set the server stores for S5P, named in its notes as "Per-row search pages saved as result set rXXXX", not S5P's own id), `{{alt_seed}}` | no (LLM) | – |
 | `S5` | `s5_alt_tag.sql` | `{{alt_extract}}`, `{{alt_seed}}` | no (LLM) | `alternative` |
@@ -362,6 +363,32 @@ alternatives phase for them.
   and the document is rebuilt after every ingested query and after each of the three reducers above.
 - Run document: every line has `alt_search`, the status of the newest request that covers it, or null. A
   request still waiting for its run with no line ids covers every line that is not generic.
+
+Worker (`serve`, `worker/sourcer/alternatives.py`): after the queued runs, while fewer than
+`SOURCER_MAX_CONCURRENT_RUNS` runs and requests are active, it takes the oldest `queued` request. One whose run is
+`queued` or `running` waits; one whose run is `failed`, `cancelled` or gone is finished as `failed`. Otherwise it calls
+`claim_alternatives` and runs only the alternatives phase (`S5S`, `S5P`, `S5X`, `S5`, `S6C`, `S6R`, `S6`, `S6V`, with
+the same retries, rate-limit pauses, key switching and halving as in a run) for the claimed lines:
+
+- Lines are grouped by the shard that holds them (`bom_line.shard_label`, also `CACHE` for replayed lines); every
+  query is written under that shard, on its key when the pool has it, else on a pool key. Per shard `T0` runs at
+  batch 0 (reused when the shard ran it with the same SQL), then the lines go in batches of `SOURCER_BATCH_LINES`,
+  batch numbers `10000000 + b` (the same in every pass, so a pass asked again after a failure reuses the queries
+  that finished with identical SQL).
+- No identification or pricing query is made. `{{verdict}}` (the line's `S4` rows), `{{prelim}}` (its `S1` row;
+  `bom_mpn`, `pins`, `body_mm` from its `extra_json`) and `{{seed}}` (its `bom_line` row) are written into the SQL
+  as `VALUES` cross-joined with the anchor result set, like `S0`. They come from the database instead of the run's
+  result sets because lines replayed from the line cache have no result sets in the run. A line without a prelim
+  row or an original `S4` row is not searched.
+- `S5S` runs with `alt_scope = all`: every original line of the inputs is seeded, `flag_reason` keeps the reasons of
+  a flagged line and is `requested` otherwise. Generic lines are never in a request, and `S5S` keeps only role
+  `original`.
+- New `S5` rows replace the line's earlier `S5` rows (none, since only lines without alternatives are requested);
+  `S6`, `S6V` and `S8` line stages that were `done` become `stale`, as for any newer query of an earlier stage.
+- When every shard ran through, `finish_alternatives(id, 'done')`; with any failed stage `failed`, with the
+  failures in `error` (those lines can be asked for again). A worker that stops leaves the request `running`;
+  the next `serve` runs it again (finished queries are reused), or fails it if it was claimed more than 30
+  minutes earlier.
 
 ## Ordering MCP (`module/src/agent.ts`)
 
