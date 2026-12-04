@@ -18,6 +18,7 @@ import {
   type OrderSession,
 } from "@/lib/session";
 import { cancelRun } from "@/lib/sourcer/orders";
+import { MODES } from "@/lib/sourcer/pricing";
 import { sourceBom } from "@/lib/sourcing";
 import type { BomLine, LineProgress, Mode, Offer, Placement, RunProgress } from "@/lib/types";
 import AlternativesRow, { isObsolete } from "../Alternatives";
@@ -50,6 +51,8 @@ export default function OrderFlow() {
   const [altsOpen, setAltsOpen] = useState<Record<string, boolean>>({});
   const [promo, setPromo] = useState("");
   const [history, setHistory] = useState<OrderSession[]>([]);
+  /** A run in ?run= whose board is not stored in this browser (another device, or an agent's run). */
+  const [remoteRun, setRemoteRun] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
   /** The current session (run) id, for callbacks that outlive a render. */
   const sessionRef = useRef("");
@@ -230,7 +233,7 @@ export default function OrderFlow() {
       if (stale) return;
       const s = pickSession(all, params.get("run"));
       if (s) restore(s).catch((e) => dispatch({ type: "error", error: errorText(e, "Could not restore that board.") }));
-      else if (params.has("run")) setRunParam(null);
+      else if (params.get("run")) setRemoteRun(params.get("run"));
     });
     return () => {
       stale = true;
@@ -319,9 +322,9 @@ export default function OrderFlow() {
    * order's page shows it as unpaid. `stopFirst` ends the run first, so the lines found so far
    * count as final.
    */
-  const placeOrder = async (stopFirst: boolean) => {
-    const runId = sessionRef.current;
+  const placeOrder = async (stopFirst: boolean, runId = sessionRef.current) => {
     if (!runId) return;
+    const local = runId === sessionRef.current;
     dispatch({ type: "busy", busy: true });
     if (stopFirst) await stopRun();
     const picks: Record<string, string> = {};
@@ -345,8 +348,10 @@ export default function OrderFlow() {
       dispatch({ type: "error", error: errorText(e, "The order could not be placed.") });
       return;
     }
-    dispatch({ type: "ordered", orderId: order.id, unpriced });
-    await updateSession(runId, { status: "ordered", orderId: order.id, unpriced, mode });
+    if (local) {
+      dispatch({ type: "ordered", orderId: order.id, unpriced });
+      await updateSession(runId, { status: "ordered", orderId: order.id, unpriced, mode });
+    }
     try {
       const res = await fetch("/api/checkout", {
         method: "POST",
@@ -458,6 +463,46 @@ export default function OrderFlow() {
         return `Sourcing run ${progress.status === "cancelled" ? "stopped" : progress.status === "failed" ? "failed" : "finished"}: ${current.priced} of ${lines.length} lines have offers (${fx}).${gaps}`;
     }
   })();
+
+  if (remoteRun && phase === "idle") {
+    return (
+      <div className="demo">
+        <section className="card">
+          <div className="card-body">
+            <h2>Run {remoteRun}</h2>
+            <p className="dim">
+              Its board is not stored in this browser: it was started on another device or by an agent. You can still
+              order what the run priced. The server prices the order; lines without a price are left out and listed on
+              the order page.
+            </p>
+            <p className="ws-modes">
+              {MODES.map((m) => (
+                <button key={m} className={m === mode ? "btn" : "btn-s"} aria-pressed={m === mode} onClick={() => dispatch({ type: "mode", mode: m })}>
+                  {m[0].toUpperCase() + m.slice(1)}
+                </button>
+              ))}
+            </p>
+            <PromoField value={promo} onChange={setPromo} disabled={state.busy} />
+            {state.error && <p className="dim">{state.error}</p>}
+            <p>
+              <button className="btn" disabled={state.busy} onClick={() => placeOrder(false, remoteRun)}>
+                Order this run
+              </button>{" "}
+              <button
+                className="btn-s"
+                onClick={() => {
+                  setRemoteRun(null);
+                  setRunParam(null);
+                }}
+              >
+                Upload a board instead
+              </button>
+            </p>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="demo">

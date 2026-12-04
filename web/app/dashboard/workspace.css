@@ -194,3 +194,6 @@
     gap: 0;
   }
 }
+
+/* Mode choice of a run ordered from another device (order page). */
+.ws-modes { display: flex; gap: 8px; margin: 12px 0; }
