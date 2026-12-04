@@ -1,10 +1,11 @@
 import { getCustomer, getPlan, unauthorized } from "@/lib/account";
 import { CreemError, createCreditsCheckout, isConfigured } from "@/lib/creem";
+import { grantSignupCredits } from "@/lib/creditPurchase";
 import { BackendError, backendConfigured, getCredits } from "@/lib/sourcer/server";
 
 // Credits of the signed-in customer (one credit = one cent). The sourcing backend keeps the balance
 // and charges it per line when it queues a run.
-//   GET                   { balance, purchased, spent }
+//   GET                   { balance, purchased, spent }; a new account gets its free signup credits first
 //   POST { credits: n }   { url } of a Creem checkout for n credits; the webhook adds them once paid
 
 export async function GET() {
@@ -12,7 +13,7 @@ export async function GET() {
   if (!customer) return unauthorized();
   if (!backendConfigured()) return Response.json({ error: "The sourcing backend is not configured." }, { status: 503 });
   try {
-    return Response.json(await getCredits(customer.id));
+    return Response.json(await grantSignupCredits(customer.id, await getCredits(customer.id)));
   } catch (error) {
     const status = error instanceof BackendError ? error.status : 502;
     return Response.json({ error: error instanceof Error ? error.message : "The sourcing backend could not be reached." }, { status });
