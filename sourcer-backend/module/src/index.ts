@@ -11,6 +11,7 @@ import { makeAgentHandlers } from './agent';
 import { accessTables, grant, revokeAll, backfillGrants, GRANTED_TABLES, grantFilter } from './access';
 import { addEvent, clip, setStatus, orderError, orderJson, ORDER_ID_RE, MAX_CENTS } from './orders';
 import { makeWebHandlers } from './web_routes';
+import { creditTables, chargeRun, refundRun } from './credits';
 
 // ---------------------------------------------------------------- nested types
 const Evidence = t.object('Evidence', { url: t.string(), raw: t.option(t.string()), quote: t.option(t.string()) });
@@ -324,7 +325,7 @@ const runDoc = table(
 );
 
 const spacetimedb = schema(
-  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables, ...cacheTables, ...accessTables },
+  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables, ...cacheTables, ...accessTables, ...creditTables },
   {
     env: {
       INGEST_IDENTITIES: t.string(),
@@ -809,6 +810,8 @@ function queueRun(
     source, csvRows, shardLabels: [], createdAt: ctx.timestamp, updatedAt: ctx.timestamp, finishedAt: undefined,
     costUsd: 0, queriesOk: 0, docVersion: 0, note: '', ownerId,
   });
+  // One credit per customer run (credits.ts); without one the whole call is rolled back.
+  chargeRun(ctx, runId, ownerId);
   // The customer's session sees the run (it is a reducer call); MCP runs are read through the module's routes.
   grant(ctx, runId, ownerId && ctx.sender ? [ctx.sender] : []);
 }
@@ -1015,6 +1018,8 @@ export const finish_shard = spacetimedb.reducer(
 function cancelRun(ctx: any, runId: string, note: string) {
   const r = mustRun(ctx, runId);
   if (r.status !== 'queued' && r.status !== 'running') return;
+  // No worker has touched a queued run: its credit goes back.
+  if (r.status === 'queued') refundRun(ctx, runId, r.ownerId);
   for (const s of ctx.db.shard.runId.filter(runId))
     if (s.status !== 'done' && s.status !== 'failed')
       ctx.db.shard.shardId.update({ ...s, status: 'failed', error: 'cancelled', finishedAt: ctx.timestamp, updatedAt: ctx.timestamp });
@@ -1641,6 +1646,8 @@ export const webRescue = spacetimedb.httpHandler(web.rescue);
 export const webProfile = spacetimedb.httpHandler(web.profile);
 export const webExport = spacetimedb.httpHandler(web.exportData);
 export const webDeleteAccount = spacetimedb.httpHandler(web.deleteAccount);
+export const webCredits = spacetimedb.httpHandler(web.credits);
+export const webCreditsGrant = spacetimedb.httpHandler(web.grantCredits);
 
 // Runs waiting or running, without ids or owners: each customer sees how many are ahead of theirs.
 export const run_queue = spacetimedb.anonymousView(
@@ -1679,4 +1686,6 @@ export const routes = spacetimedb.httpRouter(
     .post('/web/profile', webProfile)
     .get('/web/export', webExport)
     .post('/web/account/delete', webDeleteAccount)
+    .get('/web/credits', webCredits)
+    .post('/web/credits', webCreditsGrant)
 );

@@ -17,7 +17,7 @@ A stage whose template file does not exist is skipped with a warning (and so are
 
 Failures: a query is tried up to `SOURCER_MAX_ATTEMPTS` times (default 4, at least 3). Retried: a response without a matching message, connection reset or timeout, HTTP 429 and 5xx, an error result that names a transient condition, and the rate-limit refusal (HTTP 200, `isError`, text with "reached the rate limit"). The pause between tries is 5, 10, 20 ... seconds (20, 40, 80 ... after a rate limit), at most 90, with a random spread; when another key has a free slot the next try goes to that key after 2 seconds instead. A re-sent query may be charged twice. A stage that still fails fails only the lines of its batch for that stage (`fail_query` marks their `line_stage`); the shard goes on with every stage that can still run on what exists (broker stage failed: verdict, alternatives and re-read run on the standard offers; prelim failed: candidates are the BOM part numbers and no alternatives are searched), and is finished as `done` with the list of failed stages in its error (its lines without a verdict get `NO_DATA`). The batches of a shard run in parallel, each one start to end without waiting for the others: identification (`S1A`, `S1`, `S2`, `S1G`, `S2G`), then offers and verdicts, then alternatives. The raw-offers templates (`s3_offers_raw.sql`, `s3b_broker_raw.sql`) have two branches (search, fetch); the server runs each branch as a pass of its own and stops with "produced 0 rows" when one of them has no input. A raw stage that fails that way is run again one branch at a time (stages `S3RA`, `S3RB`, `S3BRA`, `S3BRB`, `S6RA`, `S6RB`: the same template with one branch cut out at its `BRANCH-x-START` / `BRANCH-x-END` markers, `stages.single_branch`), each of which may be empty, and the non-empty results are used as their union; if nothing is left, the stages that read them are skipped and the lines end with `NO_DATA`. Every line ends with a verdict: a line with no `S4` verdict row when its shard finishes gets a `NO_DATA` one, written without a Keenable query (query stage `S4`, batch 9000000, cost 0, the reason in the query notes).
 
-Silent losses: the server notes of every query are read. A stage that searches, fetches or extracts per row (`S1A`, `S1G`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R`, `S8R`) whose notes report skipped per-row searches or the 2,000-row limit of the LLM functions is run again for the two halves of its lines, every input restricted to the half, and this is repeated down to single lines; the halves' result sets are used as their union (batch numbers `batch + 100000 * (c - 1)`, `c` the binary path 2, 3, 4 ... 7). If a half fails for good the first result stands. What was dropped is added to the query notes as a note starting `sourcer: dropped:` (also for a single line, for skipped per-row fetches, which are mostly dead URLs, and for rows whose extraction timed out on the server after 90 s; neither is run again). Result set paging: every page is a charged query, so `fetch_all(result_set_id, order_by, page, total_rows)` stops at `total_rows` and keeps the page size that worked last. A SEM_* stage whose input is empty makes the server answer "produced 0 rows"; for `S6R` the worker treats that as "no offers for the alternatives" and skips `S6` and `S6V`.
+Silent losses: the server notes of every query are read. A stage of phase 2 or later that searches, fetches or extracts per row (`S3R`, `S3BR`, `S5P`, `S5X`, `S6R`, `S8R`) whose notes report skipped per-row searches or the 2,000-row limit of the LLM functions is run again once for the two halves of its lines, every input restricted to the half (the halves are not split again); the halves' result sets are used as their union (batch numbers `batch + 100000 * (c - 1)`, `c` = 2, 3). The identification stages `S1A` and `S1G` are never run again: their lossy result stands, with the loss in the notes. If a half fails for good the first result stands. What was dropped is added to the query notes as a note starting `sourcer: dropped:` (also for a single line, for skipped per-row fetches, which are mostly dead URLs, and for rows whose extraction timed out on the server after 90 s; neither is run again). Result set paging: every page is a charged query, so `fetch_all(result_set_id, order_by, page, total_rows)` stops at `total_rows` and keeps the page size that worked last. A SEM_* stage whose input is empty makes the server answer "produced 0 rows"; for `S6R` the worker treats that as "no offers for the alternatives" and skips `S6` and `S6V`.
 
 No tests are written for this service. Python is stdlib only (3.11+). No secrets in the
 repo: keys and tokens come from the environment.
@@ -52,7 +52,8 @@ for `keenable.py`; delete it when `keenable.py` exists.
 | `STDB_TOKEN` | bearer token of the worker identity | – |
 | `SOURCER_BUILD_QTY` | boards to build (need = qty_per_board × this) | `10` |
 | `SOURCER_DESTINATION` | ISO country of delivery | `FI` |
-| `SOURCER_BATCH_LINES` | BOM lines per batch query (a batch of 15 can bring `S5P` close to the 2,000-row limit of the LLM functions) | `5` |
+| `SOURCER_BATCH_LINES` | BOM lines per batch query of phase 2 (offers, verdicts, alternatives; a batch of 15 can bring `S5P` close to the 2,000-row limit of the LLM functions) | `5` |
+| `SOURCER_IDENT_BATCH_LINES` | BOM lines per identification batch (`S1A`, `S1`, `S2`, `S1G`, `S2G`); each batch is cut into identification batches of one kind of line, which run in parallel before that batch looks up offers | `2` |
 | `SOURCER_MAX_CONCURRENT_RUNS` | runs worked on at once; the newest queued run is claimed first | `2` |
 | `SOURCER_QUEUE_TTL_S` | queued runs older than this are cancelled (note `expired in queue`) | `1800` |
 | `SOURCER_MAX_GENERIC` | part numbers chosen per generic line (`S2G`) | `3` |
@@ -76,10 +77,10 @@ change on every run, so the worker passes the ids returned by earlier responses.
 | `S1A` | `s1a_prelim_pages.sql` | `{{seed}}` | search | – |
 | `S1` | `s1_prelim.sql` | `{{s1a}}` | no | `prelim` |
 | `S2` | `s2_candidates.sql` | `{{seed}}`, `{{prelim}}` | no | – |
-| `XG` | worker helper query (pure SQL) | `{{seed}}` | no | – (builds `{{generic}}`: `line_id`, `spec` = part number cell plus description, `qty_per_board`, for the generic lines of the batch) |
+| `XG` | inline subquery (no query of its own) | `{{seed}}` | no | – (`{{generic}}`: `line_id`, `spec` = part number cell plus description, `qty_per_board`, for the generic lines of the batch) |
 | `S1G` | `s1g_generic_raw.sql` | `{{generic}}` | search + fetch + LLM | – |
 | `S2G` | `s2g_generic_candidates.sql` | `{{generic}}`, `{{generic_raw}}`, `{{param:max_generic}}` | no | – |
-| `XC` | worker helper query (pure SQL, explicit casts) | S2 and S2G output | no | – (the batch's candidates when it has both kinds of lines) |
+| `XC` | inline subquery (explicit casts, no query of its own) | S2 and S2G output | no | – (the phase-2 batch's candidates when it has both kinds of lines) |
 | `S3R` | `s3_offers_raw.sql` | `{{candidates}}` | search + fetch | – |
 | `S3` | `s3_offers_norm.sql` | `{{offers_raw}}`, `{{candidates}}`, `{{transit}}`, `{{param:build_qty}}` | no | `offer` (stage `S3`) |
 | `S4` | `s4_verdict.sql` | `{{offers}}`, `{{seed}}` | no | `verdict` (stage `S4`) |
@@ -100,7 +101,7 @@ change on every run, so the worker passes the ids returned by earlier responses.
 `S1A`, `S1G`, `S2G`, `S3R`, `S3BR`, `S5P`, `S5X`, `S6R`, `S8R` are intermediate: their queries are recorded in
 the `query` table (stage name as above) but their rows are not ingested.
 
-Generic lines (`kind` = `generic`) go per batch through `XG`, `S1G` and `S2G` instead of `S1A`, `S1`, `S2` (a batch with only generic lines runs none of those three; a batch without generic lines runs none of the three generic queries and no merge). In a batch with both kinds, `S1A` and `S2` read the seed as a subquery that keeps the `mpn` lines; `XC` unions the two candidate sets. From there a generic line is like any other: its candidates (role `generic_match`, `mpn` = the spec, `search_mpn` = a chosen part number, up to `SOURCER_MAX_GENERIC` per line) are priced by `S3R`/`S3` (an offer is kept only when its offered part number matches the `search_mpn` of its own candidate, so several `search_mpn` under one `line_id` do not mix), `S4` keeps one verdict row per generic line (the best part number's: OK, PRICE_CRAZY, NO_PRICE, UNAVAILABLE, NO_DATA in that order, then the lowest extended price; its `mpn` is that part number) and the offers of all chosen part numbers stay under the line. Generic lines are sourced on LCSC only: `S1G` keeps lcsc.com search pages and the szlcsc search page, `S3R` searches a `generic_match` candidate with two LCSC phrasings, keeps only lcsc.com pages and leaves it out of the DigiKey branch (a batch whose candidates are all generic matches runs `S3RA`, the search branch alone), and `S3BR` does not run for them. `S8R`/`S8` re-read the picks as usual. The alternatives branch (`S5S` ... `S6V`) skips generic lines (it selects role `original` and joins the prelim, which a generic line does not have). A generic line has no `prelim` row, so its document line has `identity` null.
+Generic lines (`kind` = `generic`) go per batch through `XG`, `S1G` and `S2G` instead of `S1A`, `S1`, `S2` (a batch with only generic lines runs none of those three; a batch without generic lines runs none of the three generic queries and no merge). Identification batches (`SOURCER_IDENT_BATCH_LINES`) hold one kind of line each; a phase-2 batch reads the union of its identification batches' seeds, prelims and candidates as inline subqueries (`XC` when both kinds are in it). From there a generic line is like any other: its candidates (role `generic_match`, `mpn` = the spec, `search_mpn` = a chosen part number, up to `SOURCER_MAX_GENERIC` per line) are priced by `S3R`/`S3` (an offer is kept only when its offered part number matches the `search_mpn` of its own candidate, so several `search_mpn` under one `line_id` do not mix), `S4` keeps one verdict row per generic line (the best part number's: OK, PRICE_CRAZY, NO_PRICE, UNAVAILABLE, NO_DATA in that order, then the lowest extended price; its `mpn` is that part number) and the offers of all chosen part numbers stay under the line. Generic lines are sourced on LCSC only: `S1G` keeps lcsc.com search pages and the szlcsc search page, `S3R` searches a `generic_match` candidate with two LCSC phrasings, keeps only lcsc.com pages and leaves it out of the DigiKey branch (a batch whose candidates are all generic matches runs `S3RA`, the search branch alone), and `S3BR` does not run for them. `S8R`/`S8` re-read the picks as usual. The alternatives branch (`S5S` ... `S6V`) skips generic lines (it selects role `original` and joins the prelim, which a generic line does not have). After `S2G` a pure-SQL query (stage `S1`, batch `8000000 + identification batch`) ingests one `prelim` row per generic line from its best `S2G` candidate: `orderable_mpn` = the chosen part number, `manufacturer`, `package`, `function` (the product description, else the spec), `lifecycle` null.
 
 Rules every template follows (proven on the live service):
 
@@ -357,15 +358,28 @@ many runs are ahead of theirs. `cancel_run` takes only the caller's own run.
 
 `/v1/database/sourcer/route/web/*`, header `x-sourcery-secret: <SOURCER_MCP_SECRET>`, called by the
 web server for its signed-in customers (it passes their Clerk user id) and admins (`user=*`, checked
-by the web server against `ADMIN_EMAILS`): `GET /web/runs?user=`, `GET /web/run?id=` (run and live
-document), `GET /web/orders?user=`, `GET /web/order?id=` (lines and `events`),
+by the web server against `ADMIN_EMAILS`): `GET /web/runs?user=`, `GET /web/run?id=` (run, live
+document and `cached`: one `{line_id, source_run_id, source_line_id, cached_at, replayed}` per line answered from the line cache), `GET /web/orders?user=`, `GET /web/order?id=` (lines and `events`),
 `POST /web/orders {userId, runId, mode, picks, board, destination}` (the order is priced here from
 the run with `pricing.ts`; lines without a price are left out and listed in `unpriced`),
 `POST /web/order/checkout {id, record}`, `POST /web/order/status {id, status, detail, actor, paidCents?,
 paymentId?, supplierOrderId?, lines?, force?}` (`force` only with `actor: "admin"`), `GET /web/ops`,
 `POST /web/settings`, `POST /web/rescue {keys}` or `{unrescue}`, `POST /web/profile {userId, destination}`,
 `GET /web/export?user=`, `POST /web/account/delete {userId}` (deletes the customer's runs, keys and
-quotes; their orders stay for the books without an owner).
+quotes; their orders stay for the books without an owner), `GET /web/credits?user=`
+(`{balance, purchased, spent}`), `POST /web/credits {userId, credits, eventId, reason}` (books the
+change once per `eventId`, answers `booked: false` for a repeat).
+
+## Run credits (`module/src/credits.ts`)
+
+Every run a customer queues (`upload_bom_csv`, `request_run`, MCP `source_bom`) costs one credit,
+taken from the private `credit_account` (`user_id`, `balance`, `purchased`, `spent`) in the same
+transaction; without one the call fails with `No credits left: ...` and no run is created. Runs
+without an owner (worker, CLI, staff) are free. A run cancelled while still `queued` (`cancel_run`,
+or the worker's `close_run`) gets its credit back. Every change is one row in the private
+`credit_event` (`id` = `creem:<checkout id>`, `run:<run id>` or `refund:<run id>`, `user_id`,
+`delta`, `reason`, `at`), which makes each booking happen once. The web app adds bought credits
+from the Creem webhook through `POST /web/credits`.
 
 ## Run document (what `assemble.ts` returns and `run_doc.json` stores)
 

@@ -1,0 +1,26 @@
+{
+  "name": "bundle-mcp",
+  "version": "0.1.0",
+  "description": "Point it at a website, get an MCP server for the API its JS bundle calls.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "bundle-mcp": "src/cli.ts"
+  },
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "check": "tsc --noEmit && node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "acorn": "^8.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^5.9.3"
+  }
+}

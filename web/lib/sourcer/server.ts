@@ -197,3 +197,17 @@ export const exportAccount = (userId: string) => route<Record<string, unknown>>(
 
 export const deleteAccount = (userId: string) =>
   route<{ runs: number; orders: number }>("web/account/delete", { method: "POST", body: { userId }, timeoutMs: 30_000 });
+
+// ---- run credits (credits.ts in the module) ----------------------------------------------
+
+export interface Credits {
+  balance: number;
+  purchased: number;
+  spent: number;
+}
+
+export const getCredits = (userId: string) => route<Credits>(`web/credits?user=${q(userId)}`);
+
+/** Adds credits once per `eventId` (a Creem checkout id); `booked` is false for a repeat. */
+export const addCredits = (userId: string, credits: number, eventId: string, reason: string) =>
+  route<Credits & { booked: boolean }>("web/credits", { method: "POST", body: { userId, credits, eventId, reason } });

@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { readUpload, toBom } from "@/lib/board";
+import { CREDITS_CHANGED } from "@/app/dashboard/credits/BuyCredits";
 import { DEFAULT_COUNTRY, isCountry } from "@/lib/countries";
+import { RUN_COST } from "@/lib/credits";
 import { dateTime, eur } from "@/lib/format";
 import {
   deleteSession,
@@ -20,12 +22,14 @@ import {
 import { cancelRun } from "@/lib/sourcer/orders";
 import { MODES } from "@/lib/sourcer/pricing";
 import { sourceBom } from "@/lib/sourcing";
+import { usePageRestore } from "@/lib/usePageRestore";
 import type { BomLine, LineProgress, Mode, Offer, Placement, RunProgress } from "@/lib/types";
 import AlternativesRow, { isObsolete } from "../Alternatives";
 import type { PartState } from "../BoardView";
 import { PromoField } from "../CreemPanel";
 import { useAccountSync } from "../useAccountSync";
 import { initialState, orderReducer, type Board, type FeedEvent } from "./orderReducer";
+import PartDetail from "./PartDetail";
 import RunStrip, { FINAL_PHASES, lineStatus, RUN_ACTIVE, RUN_RETRY, runLabel, useClock, type Timing } from "./RunStrip";
 import { ModeTabs, outlineOf, PartsTable, summarize, Viewer, type RowDetail } from "./shared";
 import KicadWindow from "../kicad/KicadWindow";
@@ -40,6 +44,17 @@ const boardOf = (placements: Placement[], name: string, lines?: BomLine[], bomFi
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
+type CheckoutStep = "stopping" | "placing" | "checkout" | "redirect" | "order";
+
+/** What an order button says on its way from the click to Creem's checkout page. */
+const CHECKOUT_LABEL: Record<CheckoutStep, string> = {
+  stopping: "Stopping the run…",
+  placing: "Placing the order…",
+  checkout: "Opening Creem…",
+  redirect: "Redirecting to Creem…",
+  order: "Opening the order…",
+};
+
 /** The 3D export answered with a reason to show instead of the model. */
 class ModelRefused extends Error {}
 
@@ -50,7 +65,10 @@ export default function OrderFlow() {
   const [hover, setHover] = useState<string | null>(null);
   // Lines whose replacement suggestions are all shown. Kept here because a row remounts on progress.
   const [altsOpen, setAltsOpen] = useState<Record<string, boolean>>({});
+  const [detailOf, setDetailOf] = useState<string | null>(null);
   const [promo, setPromo] = useState("");
+  // Which order button is working, and how far it got on the way to the Creem checkout.
+  const [checkout, setCheckout] = useState<{ from: "found" | "all" | "remote"; step: CheckoutStep } | null>(null);
   const [history, setHistory] = useState<OrderSession[]>([]);
   /** A run in ?run= whose board is not stored in this browser (another device, or an agent's run). */
   const [remoteRun, setRemoteRun] = useState<string | null>(null);
@@ -140,7 +158,13 @@ export default function OrderFlow() {
         );
       }
       dispatch({ type: "board", board, phase: "sourcing", sessionId: runId, at: Date.now(), timing: opts.timing, mode: opts.mode, orderId: opts.orderId, unpriced: opts.unpriced });
+      let charged = Boolean(opts.resume);
       const onProgress = (p: RunProgress) => {
+        // The backend took the run and its credit: the side menu reads the balance again.
+        if (!charged && p.status !== "connecting" && p.status !== "no_credits" && p.status !== "unreachable") {
+          charged = true;
+          window.dispatchEvent(new Event(CREDITS_CHANGED));
+        }
         if (run.current === controller) dispatch({ type: "progress", progress: p, events: eventsOf(p, board.lines), at: Date.now(), resumed: Boolean(opts.resume) });
       };
       try {
@@ -327,8 +351,13 @@ export default function OrderFlow() {
   const placeOrder = async (stopFirst: boolean, runId = sessionRef.current) => {
     if (!runId) return;
     const local = runId === sessionRef.current;
+    const from = stopFirst ? "found" : local ? "all" : "remote";
     dispatch({ type: "busy", busy: true });
-    if (stopFirst) await stopRun();
+    if (stopFirst) {
+      setCheckout({ from, step: "stopping" });
+      await stopRun();
+    }
+    setCheckout({ from, step: "placing" });
     const picks: Record<string, string> = {};
     for (const [lineId, alt] of Object.entries(chosen)) {
       const runLine = progress?.lines[lineId]?.runLineId;
@@ -347,6 +376,7 @@ export default function OrderFlow() {
       order = data.order;
       unpriced = Array.isArray(data.unpriced) ? data.unpriced : [];
     } catch (e) {
+      setCheckout(null);
       dispatch({ type: "error", error: errorText(e, "The order could not be placed.") });
       return;
     }
@@ -354,6 +384,7 @@ export default function OrderFlow() {
       dispatch({ type: "ordered", orderId: order.id, unpriced });
       await updateSession(runId, { status: "ordered", orderId: order.id, unpriced, mode });
     }
+    setCheckout({ from, step: "checkout" });
     try {
       const res = await fetch("/api/checkout", {
         method: "POST",
@@ -362,14 +393,23 @@ export default function OrderFlow() {
       });
       const url = res.ok ? (await res.json().catch(() => null))?.url : undefined;
       if (typeof url === "string" && url) {
+        setCheckout({ from, step: "redirect" });
         window.location.assign(url);
         return;
       }
     } catch {
       // The order is stored; its page offers the payment again.
     }
+    setCheckout({ from, step: "order" });
     router.push(`/dashboard/orders/${encodeURIComponent(order.id)}`);
   };
+
+  // Back from Creem with the back button: the page returns as it was left, mid-redirect.
+  usePageRestore(() => {
+    setCheckout(null);
+    dispatch({ type: "busy", busy: false });
+  });
+  const busyOn = (from: "found" | "all" | "remote") => checkout?.from === from;
 
   // A chosen alternative replaces its line's offer in all three plans.
   const offerFor = useCallback(
@@ -424,6 +464,8 @@ export default function OrderFlow() {
           {lp && (prelim || !item || !FINAL_PHASES.has(lp.phase)) && !ordered && <span className="sub state">{lineStatus(lp, runActive)}</span>}
         </>
       ),
+      onOpen: () => setDetailOf(line.id),
+      openLabel: `${line.val}: details and risk analysis`,
       after: obsolete && (
         <AlternativesRow
           part={lp?.orderableMpn ?? line.val}
@@ -442,10 +484,12 @@ export default function OrderFlow() {
     };
   };
 
+  const detailLine = detailOf ? lines.find((l) => l.id === detailOf) : undefined;
+
   // The footnote: what the table shows right now, and where it comes from.
   const note = (() => {
     if (phase === "loaded")
-      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines through Keenable; every search query is paid.`;
+      return `Nothing is sourced yet. Start sourcing to search distributors for all ${lines.length} lines through Keenable, for ${RUN_COST} credit.`;
     if (!progress) return "";
     const fx = "converted to EUR at the day's ECB rate";
     const gaps = unpricedCount
@@ -454,6 +498,8 @@ export default function OrderFlow() {
     switch (progress.status) {
       case "missing":
         return "The sourcing backend no longer has this run (unknown or expired). Start again to source this board in a new run; every search query is paid.";
+      case "no_credits":
+        return `Every sourcing run costs ${RUN_COST} credit and this account has none left, so the run did not start and nothing was charged. Buy credits, then start again.`;
       case "unreachable":
         return "The sourcing backend could not be reached, so there are no prices for this board yet. Nothing is estimated.";
       case "connecting":
@@ -468,30 +514,43 @@ export default function OrderFlow() {
 
   if (remoteRun && phase === "idle") {
     return (
-      <div className="demo">
+      <div className="demo remote-run">
         <section className="card">
-          <div className="card-body">
-            <h2>Run {remoteRun}</h2>
+          <div className="remote-run-head">
+            <span className="label dim">Sourcing run</span>
+            <code className="remote-run-id">{remoteRun}</code>
+          </div>
+          <div className="remote-run-body">
             <p className="dim">
-              Its board is not stored in this browser: it was started on another device or by an agent. You can still
-              order what the run priced. The server prices the order; lines without a price are left out and listed on
-              the order page.
+              This run was started on another device or by an agent, so its board is not in this browser. You can
+              still order what it priced: the server prices the order, and lines without a price are left out and
+              listed on the order page.
             </p>
-            <p className="ws-modes">
-              {MODES.map((m) => (
-                <button key={m} className={m === mode ? "btn" : "btn-s"} aria-pressed={m === mode} onClick={() => dispatch({ type: "mode", mode: m })}>
-                  {m[0].toUpperCase() + m.slice(1)}
-                </button>
-              ))}
-            </p>
+            <div className="remote-run-field">
+              <span className="label dim">Price by</span>
+              <div className="seg" role="radiogroup" aria-label="Price by">
+                {MODES.map((m) => (
+                  <button
+                    key={m}
+                    role="radio"
+                    aria-checked={m === mode}
+                    aria-selected={m === mode}
+                    disabled={state.busy}
+                    onClick={() => dispatch({ type: "mode", mode: m })}
+                  >
+                    {m[0].toUpperCase() + m.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {state.error && <p className="remote-run-error">{state.error}</p>}
+          </div>
+          <div className="remote-run-foot">
             <PromoField value={promo} onChange={setPromo} disabled={state.busy} />
-            {state.error && <p className="dim">{state.error}</p>}
-            <p>
-              <button className="btn" disabled={state.busy} onClick={() => placeOrder(false, remoteRun)}>
-                Order this run
-              </button>{" "}
+            <div className="remote-run-actions">
               <button
                 className="btn-s"
+                disabled={state.busy}
                 onClick={() => {
                   setRemoteRun(null);
                   setRunParam(null);
@@ -499,7 +558,10 @@ export default function OrderFlow() {
               >
                 Upload a board instead
               </button>
-            </p>
+              <button className="btn" disabled={state.busy} aria-busy={busyOn("remote")} onClick={() => placeOrder(false, remoteRun)}>
+                {busyOn("remote") ? CHECKOUT_LABEL[checkout!.step] : "Order this run"}
+              </button>
+            </div>
           </div>
         </section>
       </div>
@@ -612,8 +674,13 @@ export default function OrderFlow() {
                         Cancel
                       </button>
                     )}
+                    {progress.status === "no_credits" && (
+                      <Link className="btn small" href="/dashboard/credits">
+                        Buy credits
+                      </Link>
+                    )}
                     {!runActive && !ordered && RUN_RETRY.has(progress.status) && (
-                      <button className="btn ghost small" onClick={startAgain} title="Starts a new, paid sourcing run for this board">
+                      <button className="btn ghost small" onClick={startAgain} title={`Starts a new sourcing run for this board for ${RUN_COST} credit`}>
                         Start again
                       </button>
                     )}
@@ -626,6 +693,17 @@ export default function OrderFlow() {
             )}
 
             <PartsTable lines={lines} offerFor={offerFor} today={state.today} onHover={setHover} detail={detail} />
+            {detailLine && (
+              <PartDetail
+                key={detailLine.id}
+                line={detailLine}
+                progress={progress?.lines[detailLine.id]}
+                runId={sessionId || undefined}
+                plans={sourced[detailLine.id]?.offers}
+                autoRun
+                onClose={() => setDetailOf(null)}
+              />
+            )}
 
             <div className="orderbar">
               <div>
@@ -644,24 +722,25 @@ export default function OrderFlow() {
                 </p>
               ) : phase === "loaded" ? (
                 <button className="btn big" onClick={() => source({ name, placements, lines, bomFile })}>
-                  Start sourcing · {lines.length} lines
+                  Start sourcing · {lines.length} lines · {RUN_COST} credit
                 </button>
               ) : (
                 <div className="order-actions">
                   {runActive && current.priced > 0 && (
-                    <button className="btn ghost" disabled={state.busy} onClick={() => placeOrder(true)}>
-                      Order what is found so far
+                    <button className="btn ghost" disabled={state.busy} aria-busy={busyOn("found")} onClick={() => placeOrder(true)}>
+                      {busyOn("found") ? CHECKOUT_LABEL[checkout!.step] : "Order what is found so far"}
                     </button>
                   )}
                   <button
                     className="btn big"
                     disabled={phase !== "ready" || state.busy || current.priced === 0}
+                    aria-busy={busyOn("all")}
                     onClick={() => placeOrder(false)}
                   >
-                    {runActive
-                      ? "Sourcing via Keenable…"
-                      : state.busy
-                        ? "Placing the order…"
+                    {busyOn("all")
+                      ? CHECKOUT_LABEL[checkout!.step]
+                      : runActive
+                        ? "Sourcing via Keenable…"
                         : `Order ${current.priced} priced ${current.priced === 1 ? "line" : "lines"} · Creem`}
                   </button>
                 </div>

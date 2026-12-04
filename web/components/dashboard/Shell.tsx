@@ -10,6 +10,7 @@ import { DashboardProvider, useDashboard, type Source } from "./store";
 const ICON = {
   overview: "M2 7l6-5 6 5v7H2z",
   orders: "M2 4.5l6-3 6 3v7l-6 3-6-3zM2 4.5l6 3 6-3M8 7.5v7",
+  purchasing: "M1 2h2l1.5 8h8.5l1.5-5.5H4M6 14a1 1 0 100-2 1 1 0 000 2zM12 14a1 1 0 100-2 1 1 0 000 2z",
   tracking: "M1.5 4h8v7h-8zM9.5 6.5h3l2 2.5v2h-5M4 13a1.3 1.3 0 100-2.6A1.3 1.3 0 004 13zM11.5 13a1.3 1.3 0 100-2.6 1.3 1.3 0 000 2.6z",
   spending: "M2 14V8M6.5 14V2M11 14V6M14 14H1",
   suppliers: "M2 14V6l4 2V6l4 2V3h4v11z",
@@ -30,6 +31,7 @@ const ADMIN: Group[] = [
     items: [
       ["Overview", "/admin", "overview"],
       ["Orders", "/admin/orders", "orders"],
+      ["To order", "/admin/purchasing", "purchasing"],
       ["Tracking", "/admin/tracking", "tracking"],
       ["Customers", "/admin/customers", "customers"],
     ],

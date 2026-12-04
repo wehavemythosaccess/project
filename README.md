@@ -23,6 +23,7 @@ The original idea is in [`kontext/transcript-mvp-hardware-procurement.md`](konte
 | [`web/`](web/) | Next.js 16 app: landing page, `/dashboard`, `/slides`, API routes (Creem checkout and webhooks, Mouser orders, OAuth for agents). Clerk auth, Neon Postgres. Deployed on Vercel. |
 | [`sourcer-backend/`](sourcer-backend/) | SpacetimeDB module plus a Python worker that runs Keenable queries per BOM line and streams results to the browser. Spec in [`CONTRACT.md`](sourcer-backend/CONTRACT.md). Deployed to `sourcer.strau.org` by [`sourcer-deploy.yml`](.github/workflows/sourcer-deploy.yml) on every push to `main`. |
 | [`studio/server/`](studio/server/) | `kicad-cli` as a service: POST a `.kicad_pcb` or project zip, get a GLB back for the 3D view. |
+| [`bundle-mcp/`](bundle-mcp/) | CLI that reads a website's JS bundle, finds the API calls it makes and serves them as an MCP server for agents. |
 | [`test-subject/`](test-subject/) | Demo board: ODRI uDriver v3 (KiCad source, Gerbers, 3D models). |
 | [`kontext/`](kontext/), [`docs/`](docs/) | Product notes and design docs. |
 

@@ -92,8 +92,11 @@ export const GRANTED_TABLES: [string, string][] = [
   ['purchase_order_line', 'order_id'],
   ['rescue', 'order_id'],
 ];
+// access_grant must come first: SpacetimeDB 2.17 only plans an index join when the probed (right)
+// table is a plain scan, and with `tbl` on the right every subscription failed with "Subscriptions
+// require indexes on join columns".
 export const grantFilter = (tbl: string, col: string) =>
-  `SELECT ${tbl}.* FROM ${tbl} JOIN access_grant ON ${tbl}.${col} = access_grant.subject WHERE access_grant.who = :sender`;
+  `SELECT ${tbl}.* FROM access_grant JOIN ${tbl} ON access_grant.subject = ${tbl}.${col} WHERE access_grant.who = :sender`;
 
 /** Delivery country when a customer has set none: the transit model's profile (worker t0_transit.sql). */
 export const DEFAULT_DESTINATION = 'DE';

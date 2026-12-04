@@ -1,0 +1,1 @@
+(self.webpackChunk=self.webpackChunk||[]).push([[77],{3:function(e,t,n){t.cfg={endpoint:"/api/v1/health.json"};t.m=`mutation AddToCart($productId: ID!, $qty: Int!) { addToCart(productId: $productId, qty: $qty) { ok } }`}}]);
