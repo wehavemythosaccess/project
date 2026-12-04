@@ -4418,11 +4418,11 @@
       "bom_mpn": "IRLL2705PBF",
       "datasheet_url": "https://www.digikey.fi/en/products/result?keywords=IRLL2705PBF",
       "function": "HEXFET power MOSFET, N-CH 55 V 3.8 A",
-      "lifecycle": "OBSOLETE",
+      "lifecycle": "ACTIVE",
       "lifecycle_sources": [
        {
-        "ev": "Part status: Obsolete",
-        "raw": "Obsolete",
+        "ev": "Part status: Active",
+        "raw": "Active",
         "u": "https://www.digikey.fi/en/products/result?keywords=IRLL2705PBF"
        }
       ],
@@ -4438,78 +4438,19 @@
      {
       "breaks": [
        {
-        "p": 0.7337,
+        "p": 0.67296,
         "q": 1
        },
        {
-        "p": 0.66033,
+        "p": 0.60566,
         "q": 10
        },
        {
-        "p": 0.54293,
+        "p": 0.49799,
         "q": 100
        },
        {
-        "p": 0.44022,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.tme.eu/en/products/detail/IRLL2705PBF",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "TME",
-      "distributor": "TME",
-      "domain": "tme.eu",
-      "eta_basis": "unknown",
-      "factory_lead_weeks": null,
-      "flags": [],
-      "lead_weeks": null,
-      "line_id": 19,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "IRLL2705PBF",
-      "order_qty": 4,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=0.7337;10=0.66033;100=0.54293;1000=0.44022",
-      "price_breaks_evidence": [
-       "1+: 0.7337 EUR",
-       "100+: 0.54293 EUR"
-      ],
-      "role": "original",
-      "search_mpn": "IRLL2705PBF",
-      "seller_class": "standard",
-      "shipping_basis": "TME dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "PL",
-      "src": "search",
-      "stock": "0",
-      "stock_evidence": [
-       "TME: out of stock"
-      ],
-      "stock_n": 0,
-      "supplier_pn": "TME-9897365",
-      "transit_days_used": 2,
-      "unit_price_at_need": 0.7337,
-      "url": "https://www.tme.eu/en/products/detail/IRLL2705PBF"
-     },
-     {
-      "breaks": [
-       {
-        "p": 0.73411,
-        "q": 1
-       },
-       {
-        "p": 0.6607,
-        "q": 10
-       },
-       {
-        "p": 0.54325,
-        "q": 100
-       },
-       {
-        "p": 0.44047,
+        "p": 0.40378,
         "q": 1000
        }
       ],
@@ -4521,10 +4462,12 @@
       "dist_key": "Farnell",
       "distributor": "Farnell",
       "domain": "de.farnell.com",
-      "eta_basis": "unknown",
-      "factory_lead_weeks": null,
+      "eta_basis": "in_stock",
+      "eta_earliest_in_days": 3,
+      "eta_latest_in_days": 5,
+      "factory_lead_weeks": 14,
       "flags": [],
-      "lead_weeks": null,
+      "lead_weeks": 14,
       "line_id": 19,
       "moq": 1,
       "need_qty": 4,
@@ -4532,10 +4475,10 @@
       "order_qty": 4,
       "outside_eu": false,
       "packaging": "Cut tape",
-      "price_breaks": "1=0.73411;10=0.6607;100=0.54325;1000=0.44047",
+      "price_breaks": "1=0.67296;10=0.60566;100=0.49799;1000=0.40378",
       "price_breaks_evidence": [
-       "1+: 0.73411 EUR",
-       "100+: 0.54325 EUR"
+       "1+: 0.67296 EUR",
+       "100+: 0.49799 EUR"
       ],
       "role": "original",
       "search_mpn": "IRLL2705PBF",
@@ -4543,53 +4486,49 @@
       "shipping_basis": "Farnell dispatch 1 d + transit 2 d (Germany profile)",
       "ships_from": "DE",
       "src": "search",
-      "stock": "0",
+      "stock": "30 in stock",
       "stock_evidence": [
-       "Farnell: out of stock"
+       "Farnell: 30 pcs"
       ],
-      "stock_n": 0,
+      "stock_n": 30,
       "supplier_pn": "FAR-3368866",
       "transit_days_used": 2,
-      "unit_price_at_need": 0.73411,
+      "unit_price_at_need": 0.67296,
       "url": "https://www.de.farnell.com/en/products/detail/IRLL2705PBF"
-     }
-    ],
-    "S3B": [
+     },
      {
       "breaks": [
        {
-        "p": 2.98353,
+        "p": 0.71025,
         "q": 1
        },
        {
-        "p": 2.68518,
+        "p": 0.63923,
         "q": 10
        },
        {
-        "p": 2.20782,
+        "p": 0.52559,
         "q": 100
        },
        {
-        "p": 1.79012,
+        "p": 0.42615,
         "q": 1000
        }
       ],
-      "buy_url": "https://www.lisleapex.com/en/products/detail/IRLL2705PBF",
-      "condition": "new, unverified",
-      "currency": "USD",
-      "dispatch_days": 3,
-      "dispatch_days_used": 3,
-      "dist_key": "Lisleapex",
-      "distributor": "Lisleapex",
-      "domain": "lisleapex.com",
+      "buy_url": "https://www.mouser.fi/en/products/detail/IRLL2705PBF",
+      "condition": "new",
+      "currency": "EUR",
+      "dispatch_days": 1,
+      "dispatch_days_used": 1,
+      "dist_key": "Mouser",
+      "distributor": "Mouser",
+      "domain": "mouser.fi",
       "eta_basis": "in_stock",
-      "eta_earliest_in_days": 9,
-      "eta_latest_in_days": 11,
-      "factory_lead_weeks": null,
-      "flags": [
-       "broker_unverified"
-      ],
-      "lead_weeks": null,
+      "eta_earliest_in_days": 4,
+      "eta_latest_in_days": 6,
+      "factory_lead_weeks": 14,
+      "flags": [],
+      "lead_weeks": 14,
       "line_id": 19,
       "moq": 1,
       "need_qty": 4,
@@ -4597,194 +4536,108 @@
       "order_qty": 4,
       "outside_eu": true,
       "packaging": "Cut tape",
-      "price_breaks": "1=2.98353;10=2.68518;100=2.20782;1000=1.79012",
+      "price_breaks": "1=0.71025;10=0.63923;100=0.52559;1000=0.42615",
       "price_breaks_evidence": [
-       "1+: 2.98353 USD",
-       "100+: 2.20782 USD"
+       "1+: 0.71025 EUR",
+       "100+: 0.52559 EUR"
       ],
       "role": "original",
       "search_mpn": "IRLL2705PBF",
-      "seller_class": "broker",
-      "shipping_basis": "Lisleapex dispatch 3 d + transit 6 d (Germany profile)",
-      "ships_from": "HK",
-      "src": "broker_search",
-      "stock": "32 in stock",
+      "seller_class": "standard",
+      "shipping_basis": "Mouser dispatch 1 d + transit 3 d (Germany profile)",
+      "ships_from": "US",
+      "src": "search",
+      "stock": "38 in stock",
       "stock_evidence": [
-       "Lisleapex: 32 pcs"
+       "Mouser: 38 pcs"
       ],
-      "stock_n": 32,
-      "supplier_pn": null,
-      "transit_days_used": 6,
-      "unit_price_at_need": 2.98353,
-      "url": "https://www.lisleapex.com/en/products/detail/IRLL2705PBF"
+      "stock_n": 38,
+      "supplier_pn": "MOU-2317078",
+      "transit_days_used": 3,
+      "unit_price_at_need": 0.71025,
+      "url": "https://www.mouser.fi/en/products/detail/IRLL2705PBF"
      },
      {
       "breaks": [
        {
-        "p": 2.89281,
+        "p": 0.54256,
         "q": 1
        },
        {
-        "p": 2.60353,
+        "p": 0.48831,
         "q": 10
        },
        {
-        "p": 2.14068,
+        "p": 0.4015,
         "q": 100
        },
        {
-        "p": 1.73568,
+        "p": 0.32554,
         "q": 1000
        }
       ],
-      "buy_url": "https://www.hs-electronic.com/en/products/detail/IRLL2705PBF",
-      "condition": "new, unverified",
-      "currency": "USD",
-      "dispatch_days": 3,
-      "dispatch_days_used": 3,
-      "dist_key": "HS Electronic",
-      "distributor": "HS Electronic",
-      "domain": "hs-electronic.com",
+      "buy_url": "https://www.de.rs-online.com/en/products/detail/IRLL2705PBF",
+      "condition": "new",
+      "currency": "EUR",
+      "dispatch_days": 1,
+      "dispatch_days_used": 1,
+      "dist_key": "RS",
+      "distributor": "RS",
+      "domain": "de.rs-online.com",
       "eta_basis": "in_stock",
-      "eta_earliest_in_days": 9,
-      "eta_latest_in_days": 11,
-      "factory_lead_weeks": null,
-      "flags": [
-       "broker_unverified"
-      ],
-      "lead_weeks": null,
+      "eta_earliest_in_days": 3,
+      "eta_latest_in_days": 5,
+      "factory_lead_weeks": 14,
+      "flags": [],
+      "lead_weeks": 14,
       "line_id": 19,
       "moq": 1,
       "need_qty": 4,
       "offered_mpn": "IRLL2705PBF",
       "order_qty": 4,
-      "outside_eu": true,
+      "outside_eu": false,
       "packaging": "Cut tape",
-      "price_breaks": "1=2.89281;10=2.60353;100=2.14068;1000=1.73568",
+      "price_breaks": "1=0.54256;10=0.48831;100=0.4015;1000=0.32554",
       "price_breaks_evidence": [
-       "1+: 2.89281 USD",
-       "100+: 2.14068 USD"
+       "1+: 0.54256 EUR",
+       "100+: 0.4015 EUR"
       ],
       "role": "original",
       "search_mpn": "IRLL2705PBF",
-      "seller_class": "broker",
-      "shipping_basis": "HS Electronic dispatch 3 d + transit 6 d (Germany profile)",
-      "ships_from": "HK",
-      "src": "broker_search",
-      "stock": "35 in stock",
+      "seller_class": "standard",
+      "shipping_basis": "RS dispatch 1 d + transit 2 d (Germany profile)",
+      "ships_from": "DE",
+      "src": "search",
+      "stock": "40 in stock",
       "stock_evidence": [
-       "HS Electronic: 35 pcs"
+       "RS: 40 pcs"
       ],
-      "stock_n": 35,
-      "supplier_pn": null,
-      "transit_days_used": 6,
-      "unit_price_at_need": 2.89281,
-      "url": "https://www.hs-electronic.com/en/products/detail/IRLL2705PBF"
-     }
-    ],
-    "S4": [
-     {
-      "line_id": 19,
-      "max_broker_stock": null,
-      "min_broker_usd": null,
-      "mpn": "IRLL2705PBF",
-      "n_offers": 2,
-      "need_qty": 4,
-      "ref_price": 0.62,
-      "role": "original",
-      "total_auth_stock": 0,
-      "verdict": "UNAVAILABLE"
-     }
-    ],
-    "S5": [
-     {
-      "alt_manufacturer": "Infineon",
-      "alt_pkg": "SOT-223",
-      "compat": "Same package and pinout.",
-      "diff_class": "minor",
-      "diffs": "Same package and pinout. 55 V, 3.1 A instead of 3.8 A; Rds(on) 65 mOhm instead of 40 mOhm.",
-      "drop_in": "drop_in_check",
-      "evidence": [
-       "Infineon cross-reference: IRLL024N is the successor family of IRLL2705."
-      ],
-      "mpn": "IRLL2705PBF",
-      "n_hosts": 4,
-      "n_pages": 4,
-      "orderable": true,
-      "pkg_match": "yes",
-      "relations": "manufacturer-listed replacement",
-      "search_mpn": "IRLL024NTRPBF",
-      "tag_basis": "datasheet and manufacturer cross-reference",
-      "urls": [
-       "https://www.digikey.fi/en/products/result?keywords=IRLL024NTRPBF"
-      ]
+      "stock_n": 40,
+      "supplier_pn": "RS-4698256",
+      "transit_days_used": 2,
+      "unit_price_at_need": 0.54256,
+      "url": "https://www.de.rs-online.com/en/products/detail/IRLL2705PBF"
      },
-     {
-      "alt_manufacturer": "onsemi",
-      "alt_pkg": "SOT-223",
-      "compat": "Same package and pinout.",
-      "diff_class": "minor",
-      "diffs": "Same package and pinout. 60 V, 3 A, logic-level gate; Rds(on) 120 mOhm.",
-      "drop_in": "drop_in_check",
-      "evidence": [
-       "onsemi lists it as the logic-level SOT-223 NFET for IRLL2705 sockets."
-      ],
-      "mpn": "IRLL2705PBF",
-      "n_hosts": 2,
-      "n_pages": 8,
-      "orderable": true,
-      "pkg_match": "yes",
-      "relations": "manufacturer-listed replacement",
-      "search_mpn": "NTF3055L108T1G",
-      "tag_basis": "datasheet and manufacturer cross-reference",
-      "urls": [
-       "https://www.digikey.fi/en/products/result?keywords=NTF3055L108T1G"
-      ]
-     },
-     {
-      "alt_manufacturer": "Diodes Inc.",
-      "alt_pkg": "SOT-223",
-      "compat": "60 V, 5.",
-      "diff_class": "major",
-      "diffs": "60 V, 5.4 A, Rds(on) 45 mOhm. Gate threshold differs (check drive at 3.3 V).",
-      "drop_in": "not_drop_in",
-      "evidence": [
-       "Diodes Inc. datasheet, SOT-223 pinout G-D-S."
-      ],
-      "mpn": "IRLL2705PBF",
-      "n_hosts": 3,
-      "n_pages": 4,
-      "orderable": true,
-      "pkg_match": "yes",
-      "relations": "manufacturer-listed replacement",
-      "search_mpn": "ZXMN6A09GTA",
-      "tag_basis": "datasheet and manufacturer cross-reference",
-      "urls": [
-       "https://www.digikey.fi/en/products/result?keywords=ZXMN6A09GTA"
-      ]
-     }
-    ],
-    "S6": [
      {
       "breaks": [
        {
-        "p": 0.81728,
+        "p": 0.63282,
         "q": 1
        },
        {
-        "p": 0.73555,
+        "p": 0.56954,
         "q": 10
        },
        {
-        "p": 0.60479,
+        "p": 0.46829,
         "q": 100
        },
        {
-        "p": 0.49037,
+        "p": 0.37969,
         "q": 1000
        }
       ],
-      "buy_url": "https://www.rutronik24.com/en/products/detail/IRLL024NTRPBF",
+      "buy_url": "https://www.rutronik24.com/en/products/detail/IRLL2705PBF",
       "condition": "new",
       "currency": "EUR",
       "dispatch_days": 1,
@@ -4795,594 +4648,80 @@
       "eta_basis": "in_stock",
       "eta_earliest_in_days": 3,
       "eta_latest_in_days": 5,
-      "factory_lead_weeks": 18,
+      "factory_lead_weeks": 14,
       "flags": [],
-      "lead_weeks": 18,
+      "lead_weeks": 14,
       "line_id": 19,
       "moq": 1,
       "need_qty": 4,
-      "offered_mpn": "IRLL024NTRPBF",
+      "offered_mpn": "IRLL2705PBF",
       "order_qty": 4,
       "outside_eu": false,
       "packaging": "Cut tape",
-      "price_breaks": "1=0.81728;10=0.73555;100=0.60479;1000=0.49037",
+      "price_breaks": "1=0.63282;10=0.56954;100=0.46829;1000=0.37969",
       "price_breaks_evidence": [
-       "1+: 0.81728 EUR",
-       "100+: 0.60479 EUR"
+       "1+: 0.63282 EUR",
+       "100+: 0.46829 EUR"
       ],
-      "role": "alternative",
-      "search_mpn": "IRLL024NTRPBF",
+      "role": "original",
+      "search_mpn": "IRLL2705PBF",
       "seller_class": "standard",
       "shipping_basis": "Rutronik dispatch 1 d + transit 2 d (Germany profile)",
       "ships_from": "DE",
       "src": "search",
-      "stock": "87 in stock",
+      "stock": "260 in stock",
       "stock_evidence": [
-       "Rutronik: 87 pcs"
+       "Rutronik: 260 pcs"
       ],
-      "stock_n": 87,
-      "supplier_pn": "RUT-9586823",
+      "stock_n": 260,
+      "supplier_pn": "RUT-8274234",
       "transit_days_used": 2,
-      "unit_price_at_need": 0.81728,
-      "url": "https://www.rutronik24.com/en/products/detail/IRLL024NTRPBF"
-     },
+      "unit_price_at_need": 0.63282,
+      "url": "https://www.rutronik24.com/en/products/detail/IRLL2705PBF"
+     }
+    ],
+    "S4": [
      {
-      "breaks": [
-       {
-        "p": 0.77535,
-        "q": 1
-       },
-       {
-        "p": 0.69781,
-        "q": 10
-       },
-       {
-        "p": 0.57376,
-        "q": 100
-       },
-       {
-        "p": 0.46521,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.tme.eu/en/products/detail/IRLL024NTRPBF",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "TME",
-      "distributor": "TME",
-      "domain": "tme.eu",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 18,
-      "flags": [],
-      "lead_weeks": 18,
+      "auth_lead_weeks_min": 14,
+      "best_auth_dist": "RS",
+      "best_auth_ext_usd": 2.359,
+      "best_auth_mpn": "IRLL2705PBF",
+      "best_auth_unit_usd": 0.58974,
+      "best_auth_url": "https://www.de.rs-online.com/en/products/detail/IRLL2705PBF",
+      "eta_overall_earliest_in_days": 3,
+      "eta_overall_url": "https://www.de.farnell.com/en/products/detail/IRLL2705PBF",
+      "eta_standard_earliest_in_days": 3,
+      "eta_standard_url": "https://www.de.farnell.com/en/products/detail/IRLL2705PBF",
       "line_id": 19,
-      "moq": 1,
+      "max_broker_stock": null,
+      "min_broker_usd": null,
+      "mpn": "IRLL2705PBF",
+      "n_offers": 4,
       "need_qty": 4,
-      "offered_mpn": "IRLL024NTRPBF",
-      "order_qty": 4,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=0.77535;10=0.69781;100=0.57376;1000=0.46521",
-      "price_breaks_evidence": [
-       "1+: 0.77535 EUR",
-       "100+: 0.57376 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "IRLL024NTRPBF",
-      "seller_class": "standard",
-      "shipping_basis": "TME dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "PL",
-      "src": "search",
-      "stock": "241 in stock",
-      "stock_evidence": [
-       "TME: 241 pcs"
-      ],
-      "stock_n": 241,
-      "supplier_pn": "TME-8122632",
-      "transit_days_used": 2,
-      "unit_price_at_need": 0.77535,
-      "url": "https://www.tme.eu/en/products/detail/IRLL024NTRPBF"
-     },
+      "price_ratio": 0.951,
+      "ref_price": 0.62,
+      "role": "original",
+      "total_auth_stock": 368,
+      "verdict": "OK"
+     }
+    ],
+    "S8": [
      {
-      "breaks": [
-       {
-        "p": 0.80639,
-        "q": 1
-       },
-       {
-        "p": 0.72575,
-        "q": 10
-       },
-       {
-        "p": 0.59673,
-        "q": 100
-       },
-       {
-        "p": 0.48384,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.digikey.fi/en/products/detail/IRLL024NTRPBF",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "DigiKey",
-      "distributor": "DigiKey",
-      "domain": "digikey.fi",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 4,
-      "eta_latest_in_days": 6,
-      "factory_lead_weeks": 18,
-      "flags": [],
-      "lead_weeks": 18,
-      "line_id": 19,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "IRLL024NTRPBF",
-      "order_qty": 4,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=0.80639;10=0.72575;100=0.59673;1000=0.48384",
-      "price_breaks_evidence": [
-       "1+: 0.80639 EUR",
-       "100+: 0.59673 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "IRLL024NTRPBF",
-      "seller_class": "standard",
-      "shipping_basis": "DigiKey dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
-      "src": "search",
-      "stock": "3,622 in stock",
-      "stock_evidence": [
-       "DigiKey: 3,622 pcs"
-      ],
-      "stock_n": 3622,
-      "supplier_pn": "DIG-8977956",
-      "transit_days_used": 3,
-      "unit_price_at_need": 0.80639,
-      "url": "https://www.digikey.fi/en/products/detail/IRLL024NTRPBF"
-     },
-     {
-      "breaks": [
-       {
-        "p": 1.40542,
-        "q": 1
-       },
-       {
-        "p": 1.26488,
-        "q": 10
-       },
-       {
-        "p": 1.04001,
-        "q": 100
-       },
-       {
-        "p": 0.84325,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.mouser.fi/en/products/detail/NTF3055L108T1G",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "Mouser",
-      "distributor": "Mouser",
-      "domain": "mouser.fi",
-      "eta_basis": "incoming_stock",
-      "eta_earliest_in_days": 63,
-      "eta_latest_in_days": 65,
-      "factory_lead_weeks": 43,
-      "flags": [],
-      "lead_weeks": 43,
-      "line_id": 19,
-      "moq": 1,
-      "need_qty": 4,
-      "next_incoming_date_in_days": 60,
-      "next_incoming_qty": 80,
-      "offered_mpn": "NTF3055L108T1G",
-      "order_qty": 4,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=1.40542;10=1.26488;100=1.04001;1000=0.84325",
-      "price_breaks_evidence": [
-       "1+: 1.40542 EUR",
-       "100+: 1.04001 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "NTF3055L108T1G",
-      "seller_class": "standard",
-      "shipping_basis": "Mouser dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
-      "src": "search",
-      "stock": "0",
-      "stock_evidence": [
-       "Mouser: out of stock"
-      ],
-      "stock_n": 0,
-      "supplier_pn": "MOU-9312417",
-      "transit_days_used": 3,
-      "unit_price_at_need": 1.40542,
-      "url": "https://www.mouser.fi/en/products/detail/NTF3055L108T1G"
-     },
-     {
-      "breaks": [
-       {
-        "p": 1.37693,
-        "q": 1
-       },
-       {
-        "p": 1.23924,
-        "q": 10
-       },
-       {
-        "p": 1.01893,
-        "q": 100
-       },
-       {
-        "p": 0.82616,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.tme.eu/en/products/detail/NTF3055L108T1G",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "TME",
-      "distributor": "TME",
-      "domain": "tme.eu",
-      "eta_basis": "factory_lead_time",
-      "eta_earliest_in_days": 304,
-      "eta_latest_in_days": 306,
-      "factory_lead_weeks": 43,
-      "flags": [],
-      "lead_weeks": 43,
-      "line_id": 19,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "NTF3055L108T1G",
-      "order_qty": 4,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=1.37693;10=1.23924;100=1.01893;1000=0.82616",
-      "price_breaks_evidence": [
-       "1+: 1.37693 EUR",
-       "100+: 1.01893 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "NTF3055L108T1G",
-      "seller_class": "standard",
-      "shipping_basis": "TME dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "PL",
-      "src": "search",
-      "stock": "0",
-      "stock_evidence": [
-       "TME: out of stock"
-      ],
-      "stock_n": 0,
-      "supplier_pn": "TME-8743574",
-      "transit_days_used": 2,
-      "unit_price_at_need": 1.37693,
-      "url": "https://www.tme.eu/en/products/detail/NTF3055L108T1G"
-     },
-     {
-      "breaks": [
-       {
-        "p": 1.32484,
-        "q": 1
-       },
-       {
-        "p": 1.19235,
-        "q": 10
-       },
-       {
-        "p": 0.98038,
-        "q": 100
-       },
-       {
-        "p": 0.7949,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.de.rs-online.com/en/products/detail/NTF3055L108T1G",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "RS",
+      "check_status": "confirmed",
       "distributor": "RS",
-      "domain": "de.rs-online.com",
-      "eta_basis": "factory_lead_time",
-      "eta_earliest_in_days": 304,
-      "eta_latest_in_days": 306,
-      "factory_lead_weeks": 43,
-      "flags": [],
-      "lead_weeks": 43,
+      "fresh_evidence": [
+       "RS page re-read: 40 pcs"
+      ],
+      "fresh_stock_n": 40,
+      "fresh_unit_price": 0.54256,
       "line_id": 19,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "NTF3055L108T1G",
-      "order_qty": 4,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=1.32484;10=1.19235;100=0.98038;1000=0.7949",
-      "price_breaks_evidence": [
-       "1+: 1.32484 EUR",
-       "100+: 0.98038 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "NTF3055L108T1G",
-      "seller_class": "standard",
-      "shipping_basis": "RS dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "0",
-      "stock_evidence": [
-       "RS: out of stock"
-      ],
-      "stock_n": 0,
-      "supplier_pn": "RS-1499185",
-      "transit_days_used": 2,
-      "unit_price_at_need": 1.32484,
-      "url": "https://www.de.rs-online.com/en/products/detail/NTF3055L108T1G"
-     },
-     {
-      "breaks": [
-       {
-        "p": 1.96768,
-        "q": 1
-       },
-       {
-        "p": 1.77091,
-        "q": 10
-       },
-       {
-        "p": 1.45608,
-        "q": 100
-       },
-       {
-        "p": 1.18061,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.de.farnell.com/en/products/detail/ZXMN6A09GTA",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "Farnell",
-      "distributor": "Farnell",
-      "domain": "de.farnell.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 48,
-      "flags": [],
-      "lead_weeks": 48,
-      "line_id": 19,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "ZXMN6A09GTA",
-      "order_qty": 4,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=1.96768;10=1.77091;100=1.45608;1000=1.18061",
-      "price_breaks_evidence": [
-       "1+: 1.96768 EUR",
-       "100+: 1.45608 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "ZXMN6A09GTA",
-      "seller_class": "standard",
-      "shipping_basis": "Farnell dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "43 in stock",
-      "stock_evidence": [
-       "Farnell: 43 pcs"
-      ],
-      "stock_n": 43,
-      "supplier_pn": "FAR-8502161",
-      "transit_days_used": 2,
-      "unit_price_at_need": 1.96768,
-      "url": "https://www.de.farnell.com/en/products/detail/ZXMN6A09GTA"
-     },
-     {
-      "breaks": [
-       {
-        "p": 1.68096,
-        "q": 1
-       },
-       {
-        "p": 1.51286,
-        "q": 10
-       },
-       {
-        "p": 1.24391,
-        "q": 100
-       },
-       {
-        "p": 1.00858,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.digikey.fi/en/products/detail/ZXMN6A09GTA",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "DigiKey",
-      "distributor": "DigiKey",
-      "domain": "digikey.fi",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 4,
-      "eta_latest_in_days": 6,
-      "factory_lead_weeks": 48,
-      "flags": [],
-      "lead_weeks": 48,
-      "line_id": 19,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "ZXMN6A09GTA",
-      "order_qty": 4,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=1.68096;10=1.51286;100=1.24391;1000=1.00858",
-      "price_breaks_evidence": [
-       "1+: 1.68096 EUR",
-       "100+: 1.24391 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "ZXMN6A09GTA",
-      "seller_class": "standard",
-      "shipping_basis": "DigiKey dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
-      "src": "search",
-      "stock": "17 in stock",
-      "stock_evidence": [
-       "DigiKey: 17 pcs"
-      ],
-      "stock_n": 17,
-      "supplier_pn": "DIG-9904214",
-      "transit_days_used": 3,
-      "unit_price_at_need": 1.68096,
-      "url": "https://www.digikey.fi/en/products/detail/ZXMN6A09GTA"
-     },
-     {
-      "breaks": [
-       {
-        "p": 1.71532,
-        "q": 1
-       },
-       {
-        "p": 1.54379,
-        "q": 10
-       },
-       {
-        "p": 1.26934,
-        "q": 100
-       },
-       {
-        "p": 1.02919,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.mouser.fi/en/products/detail/ZXMN6A09GTA",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "Mouser",
-      "distributor": "Mouser",
-      "domain": "mouser.fi",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 4,
-      "eta_latest_in_days": 6,
-      "factory_lead_weeks": 48,
-      "flags": [],
-      "lead_weeks": 48,
-      "line_id": 19,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "ZXMN6A09GTA",
-      "order_qty": 4,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=1.71532;10=1.54379;100=1.26934;1000=1.02919",
-      "price_breaks_evidence": [
-       "1+: 1.71532 EUR",
-       "100+: 1.26934 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "ZXMN6A09GTA",
-      "seller_class": "standard",
-      "shipping_basis": "Mouser dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
-      "src": "search",
-      "stock": "31 in stock",
-      "stock_evidence": [
-       "Mouser: 31 pcs"
-      ],
-      "stock_n": 31,
-      "supplier_pn": "MOU-0564675",
-      "transit_days_used": 3,
-      "unit_price_at_need": 1.71532,
-      "url": "https://www.mouser.fi/en/products/detail/ZXMN6A09GTA"
+      "prev_stock_n": 40,
+      "prev_unit_price": 0.54256,
+      "role": "original",
+      "search_mpn": "IRLL2705PBF",
+      "url": "https://www.de.rs-online.com/en/products/detail/IRLL2705PBF"
      }
-    ],
-    "S6V": [
-     {
-      "auth_lead_weeks_min": 18,
-      "best_auth_dist": "TME",
-      "best_auth_ext_usd": 3.3711,
-      "best_auth_mpn": "IRLL024NTRPBF",
-      "best_auth_unit_usd": 0.84277,
-      "best_auth_url": "https://www.tme.eu/en/products/detail/IRLL024NTRPBF",
-      "eta_overall_earliest_in_days": 3,
-      "eta_overall_url": "https://www.rutronik24.com/en/products/detail/IRLL024NTRPBF",
-      "eta_standard_earliest_in_days": 3,
-      "eta_standard_url": "https://www.rutronik24.com/en/products/detail/IRLL024NTRPBF",
-      "line_id": 19,
-      "max_broker_stock": null,
-      "min_broker_usd": null,
-      "mpn": "IRLL024NTRPBF",
-      "n_offers": 3,
-      "need_qty": 4,
-      "price_ratio": 0.98,
-      "ref_price": 0.86,
-      "role": "alternative",
-      "total_auth_stock": 3950,
-      "verdict": "OK"
-     },
-     {
-      "auth_lead_weeks_min": 43,
-      "eta_overall_earliest_in_days": 63,
-      "eta_overall_url": "https://www.mouser.fi/en/products/detail/NTF3055L108T1G",
-      "eta_standard_earliest_in_days": 63,
-      "eta_standard_url": "https://www.mouser.fi/en/products/detail/NTF3055L108T1G",
-      "line_id": 19,
-      "max_broker_stock": null,
-      "min_broker_usd": null,
-      "mpn": "NTF3055L108T1G",
-      "n_offers": 3,
-      "need_qty": 4,
-      "ref_price": 1.45,
-      "role": "alternative",
-      "total_auth_stock": 0,
-      "verdict": "UNAVAILABLE"
-     },
-     {
-      "auth_lead_weeks_min": 48,
-      "best_auth_dist": "DigiKey",
-      "best_auth_ext_usd": 7.3085,
-      "best_auth_mpn": "ZXMN6A09GTA",
-      "best_auth_unit_usd": 1.82713,
-      "best_auth_url": "https://www.digikey.fi/en/products/detail/ZXMN6A09GTA",
-      "eta_overall_earliest_in_days": 3,
-      "eta_overall_url": "https://www.de.farnell.com/en/products/detail/ZXMN6A09GTA",
-      "eta_standard_earliest_in_days": 3,
-      "eta_standard_url": "https://www.de.farnell.com/en/products/detail/ZXMN6A09GTA",
-      "line_id": 19,
-      "max_broker_stock": null,
-      "min_broker_usd": null,
-      "mpn": "ZXMN6A09GTA",
-      "n_offers": 3,
-      "need_qty": 4,
-      "price_ratio": 1.068,
-      "ref_price": 1.71,
-      "role": "alternative",
-      "total_auth_stock": 91,
-      "verdict": "OK"
-     }
-    ],
-    "S8": []
+    ]
    }
   },
   {
@@ -5417,19 +4756,19 @@
      {
       "breaks": [
        {
-        "p": 1.23613,
+        "p": 1.17024,
         "q": 1
        },
        {
-        "p": 1.11251,
+        "p": 1.05321,
         "q": 10
        },
        {
-        "p": 0.91473,
+        "p": 0.86598,
         "q": 100
        },
        {
-        "p": 0.74168,
+        "p": 0.70214,
         "q": 1000
        }
       ],
@@ -5441,25 +4780,23 @@
       "dist_key": "Mouser",
       "distributor": "Mouser",
       "domain": "mouser.fi",
-      "eta_basis": "incoming_stock",
-      "eta_earliest_in_days": 63,
-      "eta_latest_in_days": 65,
+      "eta_basis": "in_stock",
+      "eta_earliest_in_days": 4,
+      "eta_latest_in_days": 6,
       "factory_lead_weeks": 52,
       "flags": [],
       "lead_weeks": 52,
       "line_id": 20,
       "moq": 1,
       "need_qty": 4,
-      "next_incoming_date_in_days": 60,
-      "next_incoming_qty": 80,
       "offered_mpn": "MCP2562-E/SN",
       "order_qty": 4,
       "outside_eu": true,
       "packaging": "Cut tape",
-      "price_breaks": "1=1.23613;10=1.11251;100=0.91473;1000=0.74168",
+      "price_breaks": "1=1.17024;10=1.05321;100=0.86598;1000=0.70214",
       "price_breaks_evidence": [
-       "1+: 1.23613 EUR",
-       "100+: 0.91473 EUR"
+       "1+: 1.17024 EUR",
+       "100+: 0.86598 EUR"
       ],
       "role": "original",
       "search_mpn": "MCP2562-E/SN",
@@ -5467,14 +4804,14 @@
       "shipping_basis": "Mouser dispatch 1 d + transit 3 d (Germany profile)",
       "ships_from": "US",
       "src": "search",
-      "stock": "0",
+      "stock": "111 in stock",
       "stock_evidence": [
-       "Mouser: out of stock"
+       "Mouser: 111 pcs"
       ],
-      "stock_n": 0,
+      "stock_n": 111,
       "supplier_pn": "MOU-5033953",
       "transit_days_used": 3,
-      "unit_price_at_need": 1.23613,
+      "unit_price_at_need": 1.17024,
       "url": "https://www.mouser.fi/en/products/detail/MCP2562-E/SN"
      },
      {
@@ -5504,17 +4841,15 @@
       "dist_key": "DigiKey",
       "distributor": "DigiKey",
       "domain": "digikey.fi",
-      "eta_basis": "incoming_stock",
-      "eta_earliest_in_days": 63,
-      "eta_latest_in_days": 65,
+      "eta_basis": "in_stock",
+      "eta_earliest_in_days": 4,
+      "eta_latest_in_days": 6,
       "factory_lead_weeks": 52,
       "flags": [],
       "lead_weeks": 52,
       "line_id": 20,
       "moq": 1,
       "need_qty": 4,
-      "next_incoming_date_in_days": 60,
-      "next_incoming_qty": 80,
       "offered_mpn": "MCP2562-E/SN",
       "order_qty": 4,
       "outside_eu": true,
@@ -5530,11 +4865,11 @@
       "shipping_basis": "DigiKey dispatch 1 d + transit 3 d (Germany profile)",
       "ships_from": "US",
       "src": "search",
-      "stock": "0",
+      "stock": "3,623 in stock",
       "stock_evidence": [
-       "DigiKey: out of stock"
+       "DigiKey: 3,623 pcs"
       ],
-      "stock_n": 0,
+      "stock_n": 3623,
       "supplier_pn": "DIG-7411148",
       "transit_days_used": 3,
       "unit_price_at_need": 1.14237,
@@ -5567,17 +4902,15 @@
       "dist_key": "RS",
       "distributor": "RS",
       "domain": "de.rs-online.com",
-      "eta_basis": "incoming_stock",
-      "eta_earliest_in_days": 92,
-      "eta_latest_in_days": 94,
+      "eta_basis": "in_stock",
+      "eta_earliest_in_days": 3,
+      "eta_latest_in_days": 5,
       "factory_lead_weeks": 52,
       "flags": [],
       "lead_weeks": 52,
       "line_id": 20,
       "moq": 1,
       "need_qty": 4,
-      "next_incoming_date_in_days": 90,
-      "next_incoming_qty": 80,
       "offered_mpn": "MCP2562-E/SN",
       "order_qty": 4,
       "outside_eu": false,
@@ -5593,627 +4926,59 @@
       "shipping_basis": "RS dispatch 1 d + transit 2 d (Germany profile)",
       "ships_from": "DE",
       "src": "search",
-      "stock": "0",
+      "stock": "1,026 in stock",
       "stock_evidence": [
-       "RS: out of stock"
+       "RS: 1,026 pcs"
       ],
-      "stock_n": 0,
+      "stock_n": 1026,
       "supplier_pn": "RS-4788256",
       "transit_days_used": 2,
       "unit_price_at_need": 1.26513,
       "url": "https://www.de.rs-online.com/en/products/detail/MCP2562-E/SN"
      }
     ],
-    "S3B": [
-     {
-      "breaks": [
-       {
-        "p": 4.02305,
-        "q": 1
-       },
-       {
-        "p": 3.62075,
-        "q": 10
-       },
-       {
-        "p": 2.97706,
-        "q": 100
-       },
-       {
-        "p": 2.41383,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.win-source.net/en/products/detail/MCP2562-E/SN",
-      "condition": "new, unverified",
-      "currency": "USD",
-      "dispatch_days": 3,
-      "dispatch_days_used": 3,
-      "dist_key": "Win Source",
-      "distributor": "Win Source",
-      "domain": "win-source.net",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 10,
-      "eta_latest_in_days": 12,
-      "factory_lead_weeks": null,
-      "flags": [
-       "broker_unverified"
-      ],
-      "lead_weeks": null,
-      "line_id": 20,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "MCP2562-E/SN",
-      "order_qty": 4,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=4.02305;10=3.62075;100=2.97706;1000=2.41383",
-      "price_breaks_evidence": [
-       "1+: 4.02305 USD",
-       "100+: 2.97706 USD"
-      ],
-      "role": "original",
-      "search_mpn": "MCP2562-E/SN",
-      "seller_class": "broker",
-      "shipping_basis": "Win Source dispatch 3 d + transit 7 d (Germany profile)",
-      "ships_from": "HK",
-      "src": "broker_search",
-      "stock": "16 in stock",
-      "stock_evidence": [
-       "Win Source: 16 pcs"
-      ],
-      "stock_n": 16,
-      "supplier_pn": null,
-      "transit_days_used": 7,
-      "unit_price_at_need": 4.02305,
-      "url": "https://www.win-source.net/en/products/detail/MCP2562-E/SN"
-     },
-     {
-      "breaks": [
-       {
-        "p": 3.752,
-        "q": 1
-       },
-       {
-        "p": 3.3768,
-        "q": 10
-       },
-       {
-        "p": 2.77648,
-        "q": 100
-       },
-       {
-        "p": 2.2512,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.hs-electronic.com/en/products/detail/MCP2562-E/SN",
-      "condition": "new, unverified",
-      "currency": "USD",
-      "dispatch_days": 3,
-      "dispatch_days_used": 3,
-      "dist_key": "HS Electronic",
-      "distributor": "HS Electronic",
-      "domain": "hs-electronic.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 9,
-      "eta_latest_in_days": 11,
-      "factory_lead_weeks": null,
-      "flags": [
-       "broker_unverified"
-      ],
-      "lead_weeks": null,
-      "line_id": 20,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "MCP2562-E/SN",
-      "order_qty": 4,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=3.752;10=3.3768;100=2.77648;1000=2.2512",
-      "price_breaks_evidence": [
-       "1+: 3.752 USD",
-       "100+: 2.77648 USD"
-      ],
-      "role": "original",
-      "search_mpn": "MCP2562-E/SN",
-      "seller_class": "broker",
-      "shipping_basis": "HS Electronic dispatch 3 d + transit 6 d (Germany profile)",
-      "ships_from": "HK",
-      "src": "broker_search",
-      "stock": "36 in stock",
-      "stock_evidence": [
-       "HS Electronic: 36 pcs"
-      ],
-      "stock_n": 36,
-      "supplier_pn": null,
-      "transit_days_used": 6,
-      "unit_price_at_need": 3.752,
-      "url": "https://www.hs-electronic.com/en/products/detail/MCP2562-E/SN"
-     }
-    ],
     "S4": [
      {
       "auth_lead_weeks_min": 52,
-      "eta_overall_earliest_in_days": 63,
-      "eta_overall_url": "https://www.mouser.fi/en/products/detail/MCP2562-E/SN",
-      "eta_standard_earliest_in_days": 63,
-      "eta_standard_url": "https://www.mouser.fi/en/products/detail/MCP2562-E/SN",
+      "best_auth_dist": "DigiKey",
+      "best_auth_ext_usd": 4.9668,
+      "best_auth_mpn": "MCP2562-E/SN",
+      "best_auth_unit_usd": 1.24171,
+      "best_auth_url": "https://www.digikey.fi/en/products/detail/MCP2562-E/SN",
+      "eta_overall_earliest_in_days": 3,
+      "eta_overall_url": "https://www.de.rs-online.com/en/products/detail/MCP2562-E/SN",
+      "eta_standard_earliest_in_days": 3,
+      "eta_standard_url": "https://www.de.rs-online.com/en/products/detail/MCP2562-E/SN",
       "line_id": 20,
       "max_broker_stock": null,
       "min_broker_usd": null,
       "mpn": "MCP2562-E/SN",
       "n_offers": 3,
       "need_qty": 4,
+      "price_ratio": 1.026,
       "ref_price": 1.21,
       "role": "original",
-      "total_auth_stock": 0,
-      "verdict": "UNAVAILABLE"
-     }
-    ],
-    "S5": [
-     {
-      "alt_manufacturer": "Texas Instruments",
-      "alt_pkg": "SOIC-8",
-      "compat": "Same SOIC-8 pinout as MCP2562 (TXD, GND, VCC, RXD, Vio/NC, CANL, CANH, STB).",
-      "diff_class": "minor",
-      "diffs": "Same SOIC-8 pinout as MCP2562 (TXD, GND, VCC, RXD, Vio/NC, CANL, CANH, STB). Check the Vio pin.",
-      "drop_in": "drop_in_check",
-      "evidence": [
-       "TI TCAN1042 datasheet pin table."
-      ],
-      "mpn": "MCP2562-E/SN",
-      "n_hosts": 3,
-      "n_pages": 7,
-      "orderable": true,
-      "pkg_match": "yes",
-      "relations": "manufacturer-listed replacement",
-      "search_mpn": "TCAN1042HGVDRQ1",
-      "tag_basis": "datasheet and manufacturer cross-reference",
-      "urls": [
-       "https://www.digikey.fi/en/products/result?keywords=TCAN1042HGVDRQ1"
-      ]
-     },
-     {
-      "alt_manufacturer": "onsemi",
-      "alt_pkg": "SOIC-8",
-      "compat": "SOIC-8, standby pin in place of Vio; 5 V.",
-      "diff_class": "minor",
-      "diffs": "SOIC-8, standby pin in place of Vio; 5 V.",
-      "drop_in": "drop_in_check",
-      "evidence": [
-       "onsemi NCV7342 datasheet."
-      ],
-      "mpn": "MCP2562-E/SN",
-      "n_hosts": 4,
-      "n_pages": 3,
-      "orderable": true,
-      "pkg_match": "yes",
-      "relations": "manufacturer-listed replacement",
-      "search_mpn": "NCV7342D13R2G",
-      "tag_basis": "datasheet and manufacturer cross-reference",
-      "urls": [
-       "https://www.digikey.fi/en/products/result?keywords=NCV7342D13R2G"
-      ]
-     }
-    ],
-    "S6": [
-     {
-      "breaks": [
-       {
-        "p": 3.01849,
-        "q": 1
-       },
-       {
-        "p": 2.71664,
-        "q": 10
-       },
-       {
-        "p": 2.23368,
-        "q": 100
-       },
-       {
-        "p": 1.81109,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.de.rs-online.com/en/products/detail/TCAN1042HGVDRQ1",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "RS",
-      "distributor": "RS",
-      "domain": "de.rs-online.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 26,
-      "flags": [],
-      "lead_weeks": 26,
-      "line_id": 20,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "TCAN1042HGVDRQ1",
-      "order_qty": 4,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=3.01849;10=2.71664;100=2.23368;1000=1.81109",
-      "price_breaks_evidence": [
-       "1+: 3.01849 EUR",
-       "100+: 2.23368 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "TCAN1042HGVDRQ1",
-      "seller_class": "standard",
-      "shipping_basis": "RS dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "3,625 in stock",
-      "stock_evidence": [
-       "RS: 3,625 pcs"
-      ],
-      "stock_n": 3625,
-      "supplier_pn": "RS-6029877",
-      "transit_days_used": 2,
-      "unit_price_at_need": 3.01849,
-      "url": "https://www.de.rs-online.com/en/products/detail/TCAN1042HGVDRQ1"
-     },
-     {
-      "breaks": [
-       {
-        "p": 2.89552,
-        "q": 1
-       },
-       {
-        "p": 2.60597,
-        "q": 10
-       },
-       {
-        "p": 2.14268,
-        "q": 100
-       },
-       {
-        "p": 1.73731,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.digikey.fi/en/products/detail/TCAN1042HGVDRQ1",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "DigiKey",
-      "distributor": "DigiKey",
-      "domain": "digikey.fi",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 4,
-      "eta_latest_in_days": 6,
-      "factory_lead_weeks": 26,
-      "flags": [],
-      "lead_weeks": 26,
-      "line_id": 20,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "TCAN1042HGVDRQ1",
-      "order_qty": 4,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=2.89552;10=2.60597;100=2.14268;1000=1.73731",
-      "price_breaks_evidence": [
-       "1+: 2.89552 EUR",
-       "100+: 2.14268 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "TCAN1042HGVDRQ1",
-      "seller_class": "standard",
-      "shipping_basis": "DigiKey dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
-      "src": "search",
-      "stock": "268 in stock",
-      "stock_evidence": [
-       "DigiKey: 268 pcs"
-      ],
-      "stock_n": 268,
-      "supplier_pn": "DIG-8137942",
-      "transit_days_used": 3,
-      "unit_price_at_need": 2.89552,
-      "url": "https://www.digikey.fi/en/products/detail/TCAN1042HGVDRQ1"
-     },
-     {
-      "breaks": [
-       {
-        "p": 2.28463,
-        "q": 1
-       },
-       {
-        "p": 2.05617,
-        "q": 10
-       },
-       {
-        "p": 1.69063,
-        "q": 100
-       },
-       {
-        "p": 1.37078,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.de.farnell.com/en/products/detail/TCAN1042HGVDRQ1",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "Farnell",
-      "distributor": "Farnell",
-      "domain": "de.farnell.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 26,
-      "flags": [],
-      "lead_weeks": 26,
-      "line_id": 20,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "TCAN1042HGVDRQ1",
-      "order_qty": 4,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=2.28463;10=2.05617;100=1.69063;1000=1.37078",
-      "price_breaks_evidence": [
-       "1+: 2.28463 EUR",
-       "100+: 1.69063 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "TCAN1042HGVDRQ1",
-      "seller_class": "standard",
-      "shipping_basis": "Farnell dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "276 in stock",
-      "stock_evidence": [
-       "Farnell: 276 pcs"
-      ],
-      "stock_n": 276,
-      "supplier_pn": "FAR-2647057",
-      "transit_days_used": 2,
-      "unit_price_at_need": 2.28463,
-      "url": "https://www.de.farnell.com/en/products/detail/TCAN1042HGVDRQ1"
-     },
-     {
-      "breaks": [
-       {
-        "p": 0.81244,
-        "q": 1
-       },
-       {
-        "p": 0.7312,
-        "q": 10
-       },
-       {
-        "p": 0.60121,
-        "q": 100
-       },
-       {
-        "p": 0.48747,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.rutronik24.com/en/products/detail/NCV7342D13R2G",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "Rutronik",
-      "distributor": "Rutronik",
-      "domain": "rutronik24.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 36,
-      "flags": [],
-      "lead_weeks": 36,
-      "line_id": 20,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "NCV7342D13R2G",
-      "order_qty": 4,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=0.81244;10=0.7312;100=0.60121;1000=0.48747",
-      "price_breaks_evidence": [
-       "1+: 0.81244 EUR",
-       "100+: 0.60121 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "NCV7342D13R2G",
-      "seller_class": "standard",
-      "shipping_basis": "Rutronik dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "31 in stock",
-      "stock_evidence": [
-       "Rutronik: 31 pcs"
-      ],
-      "stock_n": 31,
-      "supplier_pn": "RUT-8441441",
-      "transit_days_used": 2,
-      "unit_price_at_need": 0.81244,
-      "url": "https://www.rutronik24.com/en/products/detail/NCV7342D13R2G"
-     },
-     {
-      "breaks": [
-       {
-        "p": 0.82744,
-        "q": 1
-       },
-       {
-        "p": 0.7447,
-        "q": 10
-       },
-       {
-        "p": 0.61231,
-        "q": 100
-       },
-       {
-        "p": 0.49646,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.de.rs-online.com/en/products/detail/NCV7342D13R2G",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "RS",
-      "distributor": "RS",
-      "domain": "de.rs-online.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 36,
-      "flags": [],
-      "lead_weeks": 36,
-      "line_id": 20,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "NCV7342D13R2G",
-      "order_qty": 4,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=0.82744;10=0.7447;100=0.61231;1000=0.49646",
-      "price_breaks_evidence": [
-       "1+: 0.82744 EUR",
-       "100+: 0.61231 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "NCV7342D13R2G",
-      "seller_class": "standard",
-      "shipping_basis": "RS dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "3,639 in stock",
-      "stock_evidence": [
-       "RS: 3,639 pcs"
-      ],
-      "stock_n": 3639,
-      "supplier_pn": "RS-4323878",
-      "transit_days_used": 2,
-      "unit_price_at_need": 0.82744,
-      "url": "https://www.de.rs-online.com/en/products/detail/NCV7342D13R2G"
-     },
-     {
-      "breaks": [
-       {
-        "p": 0.68585,
-        "q": 1
-       },
-       {
-        "p": 0.61726,
-        "q": 10
-       },
-       {
-        "p": 0.50753,
-        "q": 100
-       },
-       {
-        "p": 0.41151,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.digikey.fi/en/products/detail/NCV7342D13R2G",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "DigiKey",
-      "distributor": "DigiKey",
-      "domain": "digikey.fi",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 4,
-      "eta_latest_in_days": 6,
-      "factory_lead_weeks": 36,
-      "flags": [],
-      "lead_weeks": 36,
-      "line_id": 20,
-      "moq": 1,
-      "need_qty": 4,
-      "offered_mpn": "NCV7342D13R2G",
-      "order_qty": 4,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=0.68585;10=0.61726;100=0.50753;1000=0.41151",
-      "price_breaks_evidence": [
-       "1+: 0.68585 EUR",
-       "100+: 0.50753 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "NCV7342D13R2G",
-      "seller_class": "standard",
-      "shipping_basis": "DigiKey dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
-      "src": "search",
-      "stock": "259 in stock",
-      "stock_evidence": [
-       "DigiKey: 259 pcs"
-      ],
-      "stock_n": 259,
-      "supplier_pn": "DIG-6977406",
-      "transit_days_used": 3,
-      "unit_price_at_need": 0.68585,
-      "url": "https://www.digikey.fi/en/products/detail/NCV7342D13R2G"
-     }
-    ],
-    "S6V": [
-     {
-      "auth_lead_weeks_min": 26,
-      "best_auth_dist": "Farnell",
-      "best_auth_ext_usd": 9.9332,
-      "best_auth_mpn": "TCAN1042HGVDRQ1",
-      "best_auth_unit_usd": 2.48329,
-      "best_auth_url": "https://www.de.farnell.com/en/products/detail/TCAN1042HGVDRQ1",
-      "eta_overall_earliest_in_days": 3,
-      "eta_overall_url": "https://www.de.rs-online.com/en/products/detail/TCAN1042HGVDRQ1",
-      "eta_standard_earliest_in_days": 3,
-      "eta_standard_url": "https://www.de.rs-online.com/en/products/detail/TCAN1042HGVDRQ1",
-      "line_id": 20,
-      "max_broker_stock": null,
-      "min_broker_usd": null,
-      "mpn": "TCAN1042HGVDRQ1",
-      "n_offers": 3,
-      "need_qty": 4,
-      "price_ratio": 0.959,
-      "ref_price": 2.59,
-      "role": "alternative",
-      "total_auth_stock": 4169,
-      "verdict": "OK"
-     },
-     {
-      "auth_lead_weeks_min": 36,
-      "best_auth_dist": "DigiKey",
-      "best_auth_ext_usd": 2.982,
-      "best_auth_mpn": "NCV7342D13R2G",
-      "best_auth_unit_usd": 0.74549,
-      "best_auth_url": "https://www.digikey.fi/en/products/detail/NCV7342D13R2G",
-      "eta_overall_earliest_in_days": 3,
-      "eta_overall_url": "https://www.rutronik24.com/en/products/detail/NCV7342D13R2G",
-      "eta_standard_earliest_in_days": 3,
-      "eta_standard_url": "https://www.rutronik24.com/en/products/detail/NCV7342D13R2G",
-      "line_id": 20,
-      "max_broker_stock": null,
-      "min_broker_usd": null,
-      "mpn": "NCV7342D13R2G",
-      "n_offers": 3,
-      "need_qty": 4,
-      "price_ratio": 0.981,
-      "ref_price": 0.76,
-      "role": "alternative",
-      "total_auth_stock": 3929,
+      "total_auth_stock": 4760,
       "verdict": "OK"
      }
     ],
-    "S8": []
+    "S8": [
+     {
+      "check_status": "confirmed",
+      "distributor": "DigiKey",
+      "fresh_evidence": [
+       "DigiKey page re-read: 3,623 pcs"
+      ],
+      "fresh_stock_n": 3623,
+      "fresh_unit_price": 1.14237,
+      "line_id": 20,
+      "prev_stock_n": 3623,
+      "prev_unit_price": 1.14237,
+      "role": "original",
+      "search_mpn": "MCP2562-E/SN",
+      "url": "https://www.digikey.fi/en/products/detail/MCP2562-E/SN"
+     }
+    ]
    }
   },
   {
@@ -10893,11 +9658,11 @@
       "bom_mpn": "AMIS-42770",
       "datasheet_url": "https://www.digikey.fi/en/products/result?keywords=AMIS-42770",
       "function": "Dual high-speed CAN transceiver",
-      "lifecycle": "OBSOLETE",
+      "lifecycle": "ACTIVE",
       "lifecycle_sources": [
        {
-        "ev": "Part status: Obsolete",
-        "raw": "Obsolete",
+        "ev": "Part status: Active",
+        "raw": "Active",
         "u": "https://www.digikey.fi/en/products/result?keywords=AMIS-42770"
        }
       ],
@@ -10910,65 +9675,6 @@
      }
     ],
     "S3": [
-     {
-      "breaks": [
-       {
-        "p": 2.37931,
-        "q": 1
-       },
-       {
-        "p": 2.14138,
-        "q": 10
-       },
-       {
-        "p": 1.76069,
-        "q": 100
-       },
-       {
-        "p": 1.42759,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.de.rs-online.com/en/products/detail/AMIS-42770",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "RS",
-      "distributor": "RS",
-      "domain": "de.rs-online.com",
-      "eta_basis": "unknown",
-      "factory_lead_weeks": null,
-      "flags": [],
-      "lead_weeks": null,
-      "line_id": 39,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "AMIS-42770",
-      "order_qty": 2,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=2.37931;10=2.14138;100=1.76069;1000=1.42759",
-      "price_breaks_evidence": [
-       "1+: 2.37931 EUR",
-       "100+: 1.76069 EUR"
-      ],
-      "role": "original",
-      "search_mpn": "AMIS-42770",
-      "seller_class": "standard",
-      "shipping_basis": "RS dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "0",
-      "stock_evidence": [
-       "RS: out of stock"
-      ],
-      "stock_n": 0,
-      "supplier_pn": "RS-0360725",
-      "transit_days_used": 2,
-      "unit_price_at_need": 2.37931,
-      "url": "https://www.de.rs-online.com/en/products/detail/AMIS-42770"
-     },
      {
       "breaks": [
        {
@@ -10988,24 +9694,26 @@
         "q": 1000
        }
       ],
-      "buy_url": "https://www.digikey.fi/en/products/detail/AMIS-42770",
+      "buy_url": "https://www.rutronik24.com/en/products/detail/AMIS-42770",
       "condition": "new",
       "currency": "EUR",
       "dispatch_days": 1,
       "dispatch_days_used": 1,
-      "dist_key": "DigiKey",
-      "distributor": "DigiKey",
-      "domain": "digikey.fi",
-      "eta_basis": "unknown",
-      "factory_lead_weeks": null,
+      "dist_key": "Rutronik",
+      "distributor": "Rutronik",
+      "domain": "rutronik24.com",
+      "eta_basis": "in_stock",
+      "eta_earliest_in_days": 3,
+      "eta_latest_in_days": 5,
+      "factory_lead_weeks": 14,
       "flags": [],
-      "lead_weeks": null,
+      "lead_weeks": 14,
       "line_id": 39,
       "moq": 1,
       "need_qty": 2,
       "offered_mpn": "AMIS-42770",
       "order_qty": 2,
-      "outside_eu": true,
+      "outside_eu": false,
       "packaging": "Cut tape",
       "price_breaks": "1=2.73484;10=2.46136;100=2.02378;1000=1.6409",
       "price_breaks_evidence": [
@@ -11015,229 +9723,39 @@
       "role": "original",
       "search_mpn": "AMIS-42770",
       "seller_class": "standard",
-      "shipping_basis": "DigiKey dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
+      "shipping_basis": "Rutronik dispatch 1 d + transit 2 d (Germany profile)",
+      "ships_from": "DE",
       "src": "search",
-      "stock": "0",
+      "stock": "57 in stock",
       "stock_evidence": [
-       "DigiKey: out of stock"
+       "Rutronik: 57 pcs"
       ],
-      "stock_n": 0,
-      "supplier_pn": "DIG-0752960",
-      "transit_days_used": 3,
+      "stock_n": 57,
+      "supplier_pn": "RUT-8950929",
+      "transit_days_used": 2,
       "unit_price_at_need": 2.73484,
-      "url": "https://www.digikey.fi/en/products/detail/AMIS-42770"
-     }
-    ],
-    "S3B": [
-     {
-      "breaks": [
-       {
-        "p": 10.57979,
-        "q": 1
-       },
-       {
-        "p": 9.52181,
-        "q": 10
-       },
-       {
-        "p": 7.82904,
-        "q": 100
-       },
-       {
-        "p": 6.34787,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.lisleapex.com/en/products/detail/AMIS-42770",
-      "condition": "new, unverified",
-      "currency": "USD",
-      "dispatch_days": 3,
-      "dispatch_days_used": 3,
-      "dist_key": "Lisleapex",
-      "distributor": "Lisleapex",
-      "domain": "lisleapex.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 9,
-      "eta_latest_in_days": 11,
-      "factory_lead_weeks": null,
-      "flags": [
-       "broker_unverified"
-      ],
-      "lead_weeks": null,
-      "line_id": 39,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "AMIS-42770",
-      "order_qty": 2,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=10.57979;10=9.52181;100=7.82904;1000=6.34787",
-      "price_breaks_evidence": [
-       "1+: 10.57979 USD",
-       "100+: 7.82904 USD"
-      ],
-      "role": "original",
-      "search_mpn": "AMIS-42770",
-      "seller_class": "broker",
-      "shipping_basis": "Lisleapex dispatch 3 d + transit 6 d (Germany profile)",
-      "ships_from": "HK",
-      "src": "broker_search",
-      "stock": "46 in stock",
-      "stock_evidence": [
-       "Lisleapex: 46 pcs"
-      ],
-      "stock_n": 46,
-      "supplier_pn": null,
-      "transit_days_used": 6,
-      "unit_price_at_need": 10.57979,
-      "url": "https://www.lisleapex.com/en/products/detail/AMIS-42770"
+      "url": "https://www.rutronik24.com/en/products/detail/AMIS-42770"
      },
      {
       "breaks": [
        {
-        "p": 10.36136,
+        "p": 2.35903,
         "q": 1
        },
        {
-        "p": 9.32522,
+        "p": 2.12313,
         "q": 10
        },
        {
-        "p": 7.66741,
+        "p": 1.74568,
         "q": 100
        },
        {
-        "p": 6.21682,
+        "p": 1.41542,
         "q": 1000
        }
       ],
-      "buy_url": "https://www.win-source.net/en/products/detail/AMIS-42770",
-      "condition": "new, unverified",
-      "currency": "USD",
-      "dispatch_days": 3,
-      "dispatch_days_used": 3,
-      "dist_key": "Win Source",
-      "distributor": "Win Source",
-      "domain": "win-source.net",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 10,
-      "eta_latest_in_days": 12,
-      "factory_lead_weeks": null,
-      "flags": [
-       "broker_unverified"
-      ],
-      "lead_weeks": null,
-      "line_id": 39,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "AMIS-42770",
-      "order_qty": 2,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=10.36136;10=9.32522;100=7.66741;1000=6.21682",
-      "price_breaks_evidence": [
-       "1+: 10.36136 USD",
-       "100+: 7.66741 USD"
-      ],
-      "role": "original",
-      "search_mpn": "AMIS-42770",
-      "seller_class": "broker",
-      "shipping_basis": "Win Source dispatch 3 d + transit 7 d (Germany profile)",
-      "ships_from": "HK",
-      "src": "broker_search",
-      "stock": "41 in stock",
-      "stock_evidence": [
-       "Win Source: 41 pcs"
-      ],
-      "stock_n": 41,
-      "supplier_pn": null,
-      "transit_days_used": 7,
-      "unit_price_at_need": 10.36136,
-      "url": "https://www.win-source.net/en/products/detail/AMIS-42770"
-     }
-    ],
-    "S4": [
-     {
-      "line_id": 39,
-      "max_broker_stock": null,
-      "min_broker_usd": null,
-      "mpn": "AMIS-42770",
-      "n_offers": 2,
-      "need_qty": 2,
-      "ref_price": 2.4,
-      "role": "original",
-      "total_auth_stock": 0,
-      "verdict": "UNAVAILABLE"
-     }
-    ],
-    "S5": [
-     {
-      "alt_manufacturer": "onsemi",
-      "alt_pkg": "SOIC-8",
-      "compat": "Single channel in SOIC-8: two parts and a new footprint replace the dual SOIC-20W.",
-      "diff_class": "major",
-      "diffs": "Single channel in SOIC-8: two parts and a new footprint replace the dual SOIC-20W.",
-      "drop_in": "not_drop_in",
-      "evidence": [
-       "onsemi product page: NCV7342 is the CAN transceiver recommended after AMIS-42770 end of life."
-      ],
-      "mpn": "AMIS-42770",
-      "n_hosts": 4,
-      "n_pages": 5,
-      "orderable": true,
-      "pkg_match": "no",
-      "relations": "manufacturer-listed replacement",
-      "search_mpn": "NCV7342D13R2G",
-      "tag_basis": "datasheet and manufacturer cross-reference",
-      "urls": [
-       "https://www.digikey.fi/en/products/result?keywords=NCV7342D13R2G"
-      ]
-     },
-     {
-      "alt_manufacturer": "Texas Instruments",
-      "alt_pkg": "SOIC-8",
-      "compat": "Single channel CAN FD transceiver in SOIC-8, 5 V.",
-      "diff_class": "major",
-      "diffs": "Single channel CAN FD transceiver in SOIC-8, 5 V. Two parts and a new footprint.",
-      "drop_in": "not_drop_in",
-      "evidence": [
-       "TI datasheet SLLSEV7."
-      ],
-      "mpn": "AMIS-42770",
-      "n_hosts": 2,
-      "n_pages": 4,
-      "orderable": true,
-      "pkg_match": "no",
-      "relations": "manufacturer-listed replacement",
-      "search_mpn": "TCAN1042HGVDRQ1",
-      "tag_basis": "datasheet and manufacturer cross-reference",
-      "urls": [
-       "https://www.digikey.fi/en/products/result?keywords=TCAN1042HGVDRQ1"
-      ]
-     }
-    ],
-    "S6": [
-     {
-      "breaks": [
-       {
-        "p": 0.81761,
-        "q": 1
-       },
-       {
-        "p": 0.73585,
-        "q": 10
-       },
-       {
-        "p": 0.60503,
-        "q": 100
-       },
-       {
-        "p": 0.49057,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.digikey.fi/en/products/detail/NCV7342D13R2G",
+      "buy_url": "https://www.digikey.fi/en/products/detail/AMIS-42770",
       "condition": "new",
       "currency": "EUR",
       "dispatch_days": 1,
@@ -11248,118 +9766,57 @@
       "eta_basis": "in_stock",
       "eta_earliest_in_days": 4,
       "eta_latest_in_days": 6,
-      "factory_lead_weeks": 36,
+      "factory_lead_weeks": 14,
       "flags": [],
-      "lead_weeks": 36,
+      "lead_weeks": 14,
       "line_id": 39,
       "moq": 1,
       "need_qty": 2,
-      "offered_mpn": "NCV7342D13R2G",
+      "offered_mpn": "AMIS-42770",
       "order_qty": 2,
       "outside_eu": true,
       "packaging": "Cut tape",
-      "price_breaks": "1=0.81761;10=0.73585;100=0.60503;1000=0.49057",
+      "price_breaks": "1=2.35903;10=2.12313;100=1.74568;1000=1.41542",
       "price_breaks_evidence": [
-       "1+: 0.81761 EUR",
-       "100+: 0.60503 EUR"
+       "1+: 2.35903 EUR",
+       "100+: 1.74568 EUR"
       ],
-      "role": "alternative",
-      "search_mpn": "NCV7342D13R2G",
+      "role": "original",
+      "search_mpn": "AMIS-42770",
       "seller_class": "standard",
       "shipping_basis": "DigiKey dispatch 1 d + transit 3 d (Germany profile)",
       "ships_from": "US",
       "src": "search",
-      "stock": "76 in stock",
+      "stock": "16 in stock",
       "stock_evidence": [
-       "DigiKey: 76 pcs"
+       "DigiKey: 16 pcs"
       ],
-      "stock_n": 76,
-      "supplier_pn": "DIG-6977406",
+      "stock_n": 16,
+      "supplier_pn": "DIG-0752960",
       "transit_days_used": 3,
-      "unit_price_at_need": 0.81761,
-      "url": "https://www.digikey.fi/en/products/detail/NCV7342D13R2G"
+      "unit_price_at_need": 2.35903,
+      "url": "https://www.digikey.fi/en/products/detail/AMIS-42770"
      },
      {
       "breaks": [
        {
-        "p": 0.85535,
+        "p": 2.52379,
         "q": 1
        },
        {
-        "p": 0.76982,
+        "p": 2.27141,
         "q": 10
        },
        {
-        "p": 0.63296,
+        "p": 1.86761,
         "q": 100
        },
        {
-        "p": 0.51321,
+        "p": 1.51427,
         "q": 1000
        }
       ],
-      "buy_url": "https://www.de.farnell.com/en/products/detail/NCV7342D13R2G",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "Farnell",
-      "distributor": "Farnell",
-      "domain": "de.farnell.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 36,
-      "flags": [],
-      "lead_weeks": 36,
-      "line_id": 39,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "NCV7342D13R2G",
-      "order_qty": 2,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=0.85535;10=0.76982;100=0.63296;1000=0.51321",
-      "price_breaks_evidence": [
-       "1+: 0.85535 EUR",
-       "100+: 0.63296 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "NCV7342D13R2G",
-      "seller_class": "standard",
-      "shipping_basis": "Farnell dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "144 in stock",
-      "stock_evidence": [
-       "Farnell: 144 pcs"
-      ],
-      "stock_n": 144,
-      "supplier_pn": "FAR-4117945",
-      "transit_days_used": 2,
-      "unit_price_at_need": 0.85535,
-      "url": "https://www.de.farnell.com/en/products/detail/NCV7342D13R2G"
-     },
-     {
-      "breaks": [
-       {
-        "p": 0.7892,
-        "q": 1
-       },
-       {
-        "p": 0.71028,
-        "q": 10
-       },
-       {
-        "p": 0.58401,
-        "q": 100
-       },
-       {
-        "p": 0.47352,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.tme.eu/en/products/detail/NCV7342D13R2G",
+      "buy_url": "https://www.tme.eu/en/products/detail/AMIS-42770",
       "condition": "new",
       "currency": "EUR",
       "dispatch_days": 1,
@@ -11370,57 +9827,57 @@
       "eta_basis": "in_stock",
       "eta_earliest_in_days": 3,
       "eta_latest_in_days": 5,
-      "factory_lead_weeks": 36,
+      "factory_lead_weeks": 14,
       "flags": [],
-      "lead_weeks": 36,
+      "lead_weeks": 14,
       "line_id": 39,
       "moq": 1,
       "need_qty": 2,
-      "offered_mpn": "NCV7342D13R2G",
+      "offered_mpn": "AMIS-42770",
       "order_qty": 2,
       "outside_eu": false,
       "packaging": "Cut tape",
-      "price_breaks": "1=0.7892;10=0.71028;100=0.58401;1000=0.47352",
+      "price_breaks": "1=2.52379;10=2.27141;100=1.86761;1000=1.51427",
       "price_breaks_evidence": [
-       "1+: 0.7892 EUR",
-       "100+: 0.58401 EUR"
+       "1+: 2.52379 EUR",
+       "100+: 1.86761 EUR"
       ],
-      "role": "alternative",
-      "search_mpn": "NCV7342D13R2G",
+      "role": "original",
+      "search_mpn": "AMIS-42770",
       "seller_class": "standard",
       "shipping_basis": "TME dispatch 1 d + transit 2 d (Germany profile)",
       "ships_from": "PL",
       "src": "search",
-      "stock": "500 in stock",
+      "stock": "16 in stock",
       "stock_evidence": [
-       "TME: 500 pcs"
+       "TME: 16 pcs"
       ],
-      "stock_n": 500,
-      "supplier_pn": "TME-0182927",
+      "stock_n": 16,
+      "supplier_pn": "TME-2389055",
       "transit_days_used": 2,
-      "unit_price_at_need": 0.7892,
-      "url": "https://www.tme.eu/en/products/detail/NCV7342D13R2G"
+      "unit_price_at_need": 2.52379,
+      "url": "https://www.tme.eu/en/products/detail/AMIS-42770"
      },
      {
       "breaks": [
        {
-        "p": 2.68351,
+        "p": 2.75346,
         "q": 1
        },
        {
-        "p": 2.41516,
+        "p": 2.47811,
         "q": 10
        },
        {
-        "p": 1.9858,
+        "p": 2.03756,
         "q": 100
        },
        {
-        "p": 1.61011,
+        "p": 1.65208,
         "q": 1000
        }
       ],
-      "buy_url": "https://www.de.rs-online.com/en/products/detail/TCAN1042HGVDRQ1",
+      "buy_url": "https://www.de.rs-online.com/en/products/detail/AMIS-42770",
       "condition": "new",
       "currency": "EUR",
       "dispatch_days": 1,
@@ -11431,209 +9888,141 @@
       "eta_basis": "in_stock",
       "eta_earliest_in_days": 3,
       "eta_latest_in_days": 5,
-      "factory_lead_weeks": 26,
+      "factory_lead_weeks": 14,
       "flags": [],
-      "lead_weeks": 26,
+      "lead_weeks": 14,
       "line_id": 39,
       "moq": 1,
       "need_qty": 2,
-      "offered_mpn": "TCAN1042HGVDRQ1",
+      "offered_mpn": "AMIS-42770",
       "order_qty": 2,
       "outside_eu": false,
       "packaging": "Cut tape",
-      "price_breaks": "1=2.68351;10=2.41516;100=1.9858;1000=1.61011",
+      "price_breaks": "1=2.75346;10=2.47811;100=2.03756;1000=1.65208",
       "price_breaks_evidence": [
-       "1+: 2.68351 EUR",
-       "100+: 1.9858 EUR"
+       "1+: 2.75346 EUR",
+       "100+: 2.03756 EUR"
       ],
-      "role": "alternative",
-      "search_mpn": "TCAN1042HGVDRQ1",
+      "role": "original",
+      "search_mpn": "AMIS-42770",
       "seller_class": "standard",
       "shipping_basis": "RS dispatch 1 d + transit 2 d (Germany profile)",
       "ships_from": "DE",
       "src": "search",
-      "stock": "68 in stock",
+      "stock": "72 in stock",
       "stock_evidence": [
-       "RS: 68 pcs"
+       "RS: 72 pcs"
       ],
-      "stock_n": 68,
-      "supplier_pn": "RS-6029877",
+      "stock_n": 72,
+      "supplier_pn": "RS-0360725",
       "transit_days_used": 2,
-      "unit_price_at_need": 2.68351,
-      "url": "https://www.de.rs-online.com/en/products/detail/TCAN1042HGVDRQ1"
+      "unit_price_at_need": 2.75346,
+      "url": "https://www.de.rs-online.com/en/products/detail/AMIS-42770"
      },
      {
       "breaks": [
        {
-        "p": 2.80517,
+        "p": 2.20246,
         "q": 1
        },
        {
-        "p": 2.52465,
+        "p": 1.98222,
         "q": 10
        },
        {
-        "p": 2.07583,
+        "p": 1.62982,
         "q": 100
        },
        {
-        "p": 1.6831,
+        "p": 1.32148,
         "q": 1000
        }
       ],
-      "buy_url": "https://www.digikey.fi/en/products/detail/TCAN1042HGVDRQ1",
+      "buy_url": "https://www.de.farnell.com/en/products/detail/AMIS-42770",
       "condition": "new",
       "currency": "EUR",
       "dispatch_days": 1,
       "dispatch_days_used": 1,
-      "dist_key": "DigiKey",
-      "distributor": "DigiKey",
-      "domain": "digikey.fi",
+      "dist_key": "Farnell",
+      "distributor": "Farnell",
+      "domain": "de.farnell.com",
       "eta_basis": "in_stock",
-      "eta_earliest_in_days": 4,
-      "eta_latest_in_days": 6,
-      "factory_lead_weeks": 26,
+      "eta_earliest_in_days": 3,
+      "eta_latest_in_days": 5,
+      "factory_lead_weeks": 14,
       "flags": [],
-      "lead_weeks": 26,
+      "lead_weeks": 14,
       "line_id": 39,
       "moq": 1,
       "need_qty": 2,
-      "offered_mpn": "TCAN1042HGVDRQ1",
+      "offered_mpn": "AMIS-42770",
       "order_qty": 2,
-      "outside_eu": true,
+      "outside_eu": false,
       "packaging": "Cut tape",
-      "price_breaks": "1=2.80517;10=2.52465;100=2.07583;1000=1.6831",
+      "price_breaks": "1=2.20246;10=1.98222;100=1.62982;1000=1.32148",
       "price_breaks_evidence": [
-       "1+: 2.80517 EUR",
-       "100+: 2.07583 EUR"
+       "1+: 2.20246 EUR",
+       "100+: 1.62982 EUR"
       ],
-      "role": "alternative",
-      "search_mpn": "TCAN1042HGVDRQ1",
+      "role": "original",
+      "search_mpn": "AMIS-42770",
       "seller_class": "standard",
-      "shipping_basis": "DigiKey dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
+      "shipping_basis": "Farnell dispatch 1 d + transit 2 d (Germany profile)",
+      "ships_from": "DE",
       "src": "search",
-      "stock": "26 in stock",
+      "stock": "66 in stock",
       "stock_evidence": [
-       "DigiKey: 26 pcs"
+       "Farnell: 66 pcs"
       ],
-      "stock_n": 26,
-      "supplier_pn": "DIG-8137942",
-      "transit_days_used": 3,
-      "unit_price_at_need": 2.80517,
-      "url": "https://www.digikey.fi/en/products/detail/TCAN1042HGVDRQ1"
-     },
-     {
-      "breaks": [
-       {
-        "p": 2.36858,
-        "q": 1
-       },
-       {
-        "p": 2.13172,
-        "q": 10
-       },
-       {
-        "p": 1.75275,
-        "q": 100
-       },
-       {
-        "p": 1.42115,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.mouser.fi/en/products/detail/TCAN1042HGVDRQ1",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "Mouser",
-      "distributor": "Mouser",
-      "domain": "mouser.fi",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 4,
-      "eta_latest_in_days": 6,
-      "factory_lead_weeks": 26,
-      "flags": [],
-      "lead_weeks": 26,
-      "line_id": 39,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "TCAN1042HGVDRQ1",
-      "order_qty": 2,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=2.36858;10=2.13172;100=1.75275;1000=1.42115",
-      "price_breaks_evidence": [
-       "1+: 2.36858 EUR",
-       "100+: 1.75275 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "TCAN1042HGVDRQ1",
-      "seller_class": "standard",
-      "shipping_basis": "Mouser dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
-      "src": "search",
-      "stock": "1,816 in stock",
-      "stock_evidence": [
-       "Mouser: 1,816 pcs"
-      ],
-      "stock_n": 1816,
-      "supplier_pn": "MOU-4411202",
-      "transit_days_used": 3,
-      "unit_price_at_need": 2.36858,
-      "url": "https://www.mouser.fi/en/products/detail/TCAN1042HGVDRQ1"
+      "stock_n": 66,
+      "supplier_pn": "FAR-8249735",
+      "transit_days_used": 2,
+      "unit_price_at_need": 2.20246,
+      "url": "https://www.de.farnell.com/en/products/detail/AMIS-42770"
      }
     ],
-    "S6V": [
+    "S4": [
      {
-      "auth_lead_weeks_min": 36,
-      "best_auth_dist": "TME",
-      "best_auth_ext_usd": 1.7157,
-      "best_auth_mpn": "NCV7342D13R2G",
-      "best_auth_unit_usd": 0.85783,
-      "best_auth_url": "https://www.tme.eu/en/products/detail/NCV7342D13R2G",
+      "auth_lead_weeks_min": 14,
+      "best_auth_dist": "Farnell",
+      "best_auth_ext_usd": 4.788,
+      "best_auth_mpn": "AMIS-42770",
+      "best_auth_unit_usd": 2.39398,
+      "best_auth_url": "https://www.de.farnell.com/en/products/detail/AMIS-42770",
       "eta_overall_earliest_in_days": 3,
-      "eta_overall_url": "https://www.de.farnell.com/en/products/detail/NCV7342D13R2G",
+      "eta_overall_url": "https://www.rutronik24.com/en/products/detail/AMIS-42770",
       "eta_standard_earliest_in_days": 3,
-      "eta_standard_url": "https://www.de.farnell.com/en/products/detail/NCV7342D13R2G",
+      "eta_standard_url": "https://www.rutronik24.com/en/products/detail/AMIS-42770",
       "line_id": 39,
       "max_broker_stock": null,
       "min_broker_usd": null,
-      "mpn": "NCV7342D13R2G",
-      "n_offers": 3,
+      "mpn": "AMIS-42770",
+      "n_offers": 5,
       "need_qty": 2,
-      "price_ratio": 1.129,
-      "ref_price": 0.76,
-      "role": "alternative",
-      "total_auth_stock": 720,
-      "verdict": "OK"
-     },
-     {
-      "auth_lead_weeks_min": 26,
-      "best_auth_dist": "Mouser",
-      "best_auth_ext_usd": 5.1491,
-      "best_auth_mpn": "TCAN1042HGVDRQ1",
-      "best_auth_unit_usd": 2.57454,
-      "best_auth_url": "https://www.mouser.fi/en/products/detail/TCAN1042HGVDRQ1",
-      "eta_overall_earliest_in_days": 3,
-      "eta_overall_url": "https://www.de.rs-online.com/en/products/detail/TCAN1042HGVDRQ1",
-      "eta_standard_earliest_in_days": 3,
-      "eta_standard_url": "https://www.de.rs-online.com/en/products/detail/TCAN1042HGVDRQ1",
-      "line_id": 39,
-      "max_broker_stock": null,
-      "min_broker_usd": null,
-      "mpn": "TCAN1042HGVDRQ1",
-      "n_offers": 3,
-      "need_qty": 2,
-      "price_ratio": 0.994,
-      "ref_price": 2.59,
-      "role": "alternative",
-      "total_auth_stock": 1910,
+      "price_ratio": 0.997,
+      "ref_price": 2.4,
+      "role": "original",
+      "total_auth_stock": 227,
       "verdict": "OK"
      }
     ],
-    "S8": []
+    "S8": [
+     {
+      "check_status": "confirmed",
+      "distributor": "Farnell",
+      "fresh_evidence": [
+       "Farnell page re-read: 66 pcs"
+      ],
+      "fresh_stock_n": 66,
+      "fresh_unit_price": 2.20246,
+      "line_id": 39,
+      "prev_stock_n": 66,
+      "prev_unit_price": 2.20246,
+      "role": "original",
+      "search_mpn": "AMIS-42770",
+      "url": "https://www.de.farnell.com/en/products/detail/AMIS-42770"
+     }
+    ]
    }
   },
   {
@@ -11668,19 +10057,19 @@
      {
       "breaks": [
        {
-        "p": 1.43313,
+        "p": 1.32751,
         "q": 1
        },
        {
-        "p": 1.28982,
+        "p": 1.19476,
         "q": 10
        },
        {
-        "p": 1.06052,
+        "p": 0.98236,
         "q": 100
        },
        {
-        "p": 0.85988,
+        "p": 0.79651,
         "q": 1000
        }
       ],
@@ -11692,9 +10081,9 @@
       "dist_key": "Farnell",
       "distributor": "Farnell",
       "domain": "de.farnell.com",
-      "eta_basis": "factory_lead_time",
-      "eta_earliest_in_days": 157,
-      "eta_latest_in_days": 159,
+      "eta_basis": "in_stock",
+      "eta_earliest_in_days": 3,
+      "eta_latest_in_days": 5,
       "factory_lead_weeks": 22,
       "flags": [],
       "lead_weeks": 22,
@@ -11705,10 +10094,10 @@
       "order_qty": 2,
       "outside_eu": false,
       "packaging": "Cut tape",
-      "price_breaks": "1=1.43313;10=1.28982;100=1.06052;1000=0.85988",
+      "price_breaks": "1=1.32751;10=1.19476;100=0.98236;1000=0.79651",
       "price_breaks_evidence": [
-       "1+: 1.43313 EUR",
-       "100+: 1.06052 EUR"
+       "1+: 1.32751 EUR",
+       "100+: 0.98236 EUR"
       ],
       "role": "original",
       "search_mpn": "53398-1071",
@@ -11716,32 +10105,32 @@
       "shipping_basis": "Farnell dispatch 1 d + transit 2 d (Germany profile)",
       "ships_from": "DE",
       "src": "search",
-      "stock": "0",
+      "stock": "24 in stock",
       "stock_evidence": [
-       "Farnell: out of stock"
+       "Farnell: 24 pcs"
       ],
-      "stock_n": 0,
+      "stock_n": 24,
       "supplier_pn": "FAR-7165039",
       "transit_days_used": 2,
-      "unit_price_at_need": 1.43313,
+      "unit_price_at_need": 1.32751,
       "url": "https://www.de.farnell.com/en/products/detail/53398-1071"
      },
      {
       "breaks": [
        {
-        "p": 1.37367,
+        "p": 1.21544,
         "q": 1
        },
        {
-        "p": 1.2363,
+        "p": 1.09389,
         "q": 10
        },
        {
-        "p": 1.01652,
+        "p": 0.89942,
         "q": 100
        },
        {
-        "p": 0.8242,
+        "p": 0.72926,
         "q": 1000
        }
       ],
@@ -11753,25 +10142,23 @@
       "dist_key": "DigiKey",
       "distributor": "DigiKey",
       "domain": "digikey.fi",
-      "eta_basis": "incoming_stock",
-      "eta_earliest_in_days": 63,
-      "eta_latest_in_days": 65,
+      "eta_basis": "in_stock",
+      "eta_earliest_in_days": 4,
+      "eta_latest_in_days": 6,
       "factory_lead_weeks": 22,
       "flags": [],
       "lead_weeks": 22,
       "line_id": 40,
       "moq": 1,
       "need_qty": 2,
-      "next_incoming_date_in_days": 60,
-      "next_incoming_qty": 40,
       "offered_mpn": "53398-1071",
       "order_qty": 2,
       "outside_eu": true,
       "packaging": "Cut tape",
-      "price_breaks": "1=1.37367;10=1.2363;100=1.01652;1000=0.8242",
+      "price_breaks": "1=1.21544;10=1.09389;100=0.89942;1000=0.72926",
       "price_breaks_evidence": [
-       "1+: 1.37367 EUR",
-       "100+: 1.01652 EUR"
+       "1+: 1.21544 EUR",
+       "100+: 0.89942 EUR"
       ],
       "role": "original",
       "search_mpn": "53398-1071",
@@ -11779,32 +10166,32 @@
       "shipping_basis": "DigiKey dispatch 1 d + transit 3 d (Germany profile)",
       "ships_from": "US",
       "src": "search",
-      "stock": "0",
+      "stock": "124 in stock",
       "stock_evidence": [
-       "DigiKey: out of stock"
+       "DigiKey: 124 pcs"
       ],
-      "stock_n": 0,
+      "stock_n": 124,
       "supplier_pn": "DIG-2448168",
       "transit_days_used": 3,
-      "unit_price_at_need": 1.37367,
+      "unit_price_at_need": 1.21544,
       "url": "https://www.digikey.fi/en/products/detail/53398-1071"
      },
      {
       "breaks": [
        {
-        "p": 1.40837,
+        "p": 1.13781,
         "q": 1
        },
        {
-        "p": 1.26753,
+        "p": 1.02403,
         "q": 10
        },
        {
-        "p": 1.04219,
+        "p": 0.84198,
         "q": 100
        },
        {
-        "p": 0.84502,
+        "p": 0.68269,
         "q": 1000
        }
       ],
@@ -11816,25 +10203,23 @@
       "dist_key": "TME",
       "distributor": "TME",
       "domain": "tme.eu",
-      "eta_basis": "incoming_stock",
-      "eta_earliest_in_days": 92,
-      "eta_latest_in_days": 94,
+      "eta_basis": "in_stock",
+      "eta_earliest_in_days": 3,
+      "eta_latest_in_days": 5,
       "factory_lead_weeks": 22,
       "flags": [],
       "lead_weeks": 22,
       "line_id": 40,
       "moq": 1,
       "need_qty": 2,
-      "next_incoming_date_in_days": 90,
-      "next_incoming_qty": 40,
       "offered_mpn": "53398-1071",
       "order_qty": 2,
       "outside_eu": false,
       "packaging": "Cut tape",
-      "price_breaks": "1=1.40837;10=1.26753;100=1.04219;1000=0.84502",
+      "price_breaks": "1=1.13781;10=1.02403;100=0.84198;1000=0.68269",
       "price_breaks_evidence": [
-       "1+: 1.40837 EUR",
-       "100+: 1.04219 EUR"
+       "1+: 1.13781 EUR",
+       "100+: 0.84198 EUR"
       ],
       "role": "original",
       "search_mpn": "53398-1071",
@@ -11842,32 +10227,32 @@
       "shipping_basis": "TME dispatch 1 d + transit 2 d (Germany profile)",
       "ships_from": "PL",
       "src": "search",
-      "stock": "0",
+      "stock": "514 in stock",
       "stock_evidence": [
-       "TME: out of stock"
+       "TME: 514 pcs"
       ],
-      "stock_n": 0,
+      "stock_n": 514,
       "supplier_pn": "TME-2596007",
       "transit_days_used": 2,
-      "unit_price_at_need": 1.40837,
+      "unit_price_at_need": 1.13781,
       "url": "https://www.tme.eu/en/products/detail/53398-1071"
      },
      {
       "breaks": [
        {
-        "p": 1.31259,
+        "p": 1.36113,
         "q": 1
        },
        {
-        "p": 1.18133,
+        "p": 1.22502,
         "q": 10
        },
        {
-        "p": 0.97131,
+        "p": 1.00724,
         "q": 100
        },
        {
-        "p": 0.78755,
+        "p": 0.81668,
         "q": 1000
        }
       ],
@@ -11879,25 +10264,23 @@
       "dist_key": "RS",
       "distributor": "RS",
       "domain": "de.rs-online.com",
-      "eta_basis": "incoming_stock",
-      "eta_earliest_in_days": 92,
-      "eta_latest_in_days": 94,
+      "eta_basis": "in_stock",
+      "eta_earliest_in_days": 3,
+      "eta_latest_in_days": 5,
       "factory_lead_weeks": 22,
       "flags": [],
       "lead_weeks": 22,
       "line_id": 40,
       "moq": 1,
       "need_qty": 2,
-      "next_incoming_date_in_days": 90,
-      "next_incoming_qty": 40,
       "offered_mpn": "53398-1071",
       "order_qty": 2,
       "outside_eu": false,
       "packaging": "Cut tape",
-      "price_breaks": "1=1.31259;10=1.18133;100=0.97131;1000=0.78755",
+      "price_breaks": "1=1.36113;10=1.22502;100=1.00724;1000=0.81668",
       "price_breaks_evidence": [
-       "1+: 1.31259 EUR",
-       "100+: 0.97131 EUR"
+       "1+: 1.36113 EUR",
+       "100+: 1.00724 EUR"
       ],
       "role": "original",
       "search_mpn": "53398-1071",
@@ -11905,32 +10288,32 @@
       "shipping_basis": "RS dispatch 1 d + transit 2 d (Germany profile)",
       "ships_from": "DE",
       "src": "search",
-      "stock": "0",
+      "stock": "1,829 in stock",
       "stock_evidence": [
-       "RS: out of stock"
+       "RS: 1,829 pcs"
       ],
-      "stock_n": 0,
+      "stock_n": 1829,
       "supplier_pn": "RS-3541725",
       "transit_days_used": 2,
-      "unit_price_at_need": 1.31259,
+      "unit_price_at_need": 1.36113,
       "url": "https://www.de.rs-online.com/en/products/detail/53398-1071"
      },
      {
       "breaks": [
        {
-        "p": 1.09486,
+        "p": 1.1457,
         "q": 1
        },
        {
-        "p": 0.98538,
+        "p": 1.03113,
         "q": 10
        },
        {
-        "p": 0.8102,
+        "p": 0.84782,
         "q": 100
        },
        {
-        "p": 0.65692,
+        "p": 0.68742,
         "q": 1000
        }
       ],
@@ -11942,9 +10325,9 @@
       "dist_key": "Mouser",
       "distributor": "Mouser",
       "domain": "mouser.fi",
-      "eta_basis": "factory_lead_time",
-      "eta_earliest_in_days": 158,
-      "eta_latest_in_days": 160,
+      "eta_basis": "in_stock",
+      "eta_earliest_in_days": 4,
+      "eta_latest_in_days": 6,
       "factory_lead_weeks": 22,
       "flags": [],
       "lead_weeks": 22,
@@ -11955,10 +10338,10 @@
       "order_qty": 2,
       "outside_eu": true,
       "packaging": "Cut tape",
-      "price_breaks": "1=1.09486;10=0.98538;100=0.8102;1000=0.65692",
+      "price_breaks": "1=1.1457;10=1.03113;100=0.84782;1000=0.68742",
       "price_breaks_evidence": [
-       "1+: 1.09486 EUR",
-       "100+: 0.8102 EUR"
+       "1+: 1.1457 EUR",
+       "100+: 0.84782 EUR"
       ],
       "role": "original",
       "search_mpn": "53398-1071",
@@ -11966,627 +10349,59 @@
       "shipping_basis": "Mouser dispatch 1 d + transit 3 d (Germany profile)",
       "ships_from": "US",
       "src": "search",
-      "stock": "0",
+      "stock": "1,828 in stock",
       "stock_evidence": [
-       "Mouser: out of stock"
+       "Mouser: 1,828 pcs"
       ],
-      "stock_n": 0,
+      "stock_n": 1828,
       "supplier_pn": "MOU-7219223",
       "transit_days_used": 3,
-      "unit_price_at_need": 1.09486,
+      "unit_price_at_need": 1.1457,
       "url": "https://www.mouser.fi/en/products/detail/53398-1071"
-     }
-    ],
-    "S3B": [
-     {
-      "breaks": [
-       {
-        "p": 5.55033,
-        "q": 1
-       },
-       {
-        "p": 4.99529,
-        "q": 10
-       },
-       {
-        "p": 4.10724,
-        "q": 100
-       },
-       {
-        "p": 3.3302,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.win-source.net/en/products/detail/53398-1071",
-      "condition": "new, unverified",
-      "currency": "USD",
-      "dispatch_days": 3,
-      "dispatch_days_used": 3,
-      "dist_key": "Win Source",
-      "distributor": "Win Source",
-      "domain": "win-source.net",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 10,
-      "eta_latest_in_days": 12,
-      "factory_lead_weeks": null,
-      "flags": [
-       "broker_unverified"
-      ],
-      "lead_weeks": null,
-      "line_id": 40,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "53398-1071",
-      "order_qty": 2,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=5.55033;10=4.99529;100=4.10724;1000=3.3302",
-      "price_breaks_evidence": [
-       "1+: 5.55033 USD",
-       "100+: 4.10724 USD"
-      ],
-      "role": "original",
-      "search_mpn": "53398-1071",
-      "seller_class": "broker",
-      "shipping_basis": "Win Source dispatch 3 d + transit 7 d (Germany profile)",
-      "ships_from": "HK",
-      "src": "broker_search",
-      "stock": "14 in stock",
-      "stock_evidence": [
-       "Win Source: 14 pcs"
-      ],
-      "stock_n": 14,
-      "supplier_pn": null,
-      "transit_days_used": 7,
-      "unit_price_at_need": 5.55033,
-      "url": "https://www.win-source.net/en/products/detail/53398-1071"
-     },
-     {
-      "breaks": [
-       {
-        "p": 3.66765,
-        "q": 1
-       },
-       {
-        "p": 3.30088,
-        "q": 10
-       },
-       {
-        "p": 2.71406,
-        "q": 100
-       },
-       {
-        "p": 2.20059,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.lisleapex.com/en/products/detail/53398-1071",
-      "condition": "new, unverified",
-      "currency": "USD",
-      "dispatch_days": 3,
-      "dispatch_days_used": 3,
-      "dist_key": "Lisleapex",
-      "distributor": "Lisleapex",
-      "domain": "lisleapex.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 9,
-      "eta_latest_in_days": 11,
-      "factory_lead_weeks": null,
-      "flags": [
-       "broker_unverified"
-      ],
-      "lead_weeks": null,
-      "line_id": 40,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "53398-1071",
-      "order_qty": 2,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=3.66765;10=3.30088;100=2.71406;1000=2.20059",
-      "price_breaks_evidence": [
-       "1+: 3.66765 USD",
-       "100+: 2.71406 USD"
-      ],
-      "role": "original",
-      "search_mpn": "53398-1071",
-      "seller_class": "broker",
-      "shipping_basis": "Lisleapex dispatch 3 d + transit 6 d (Germany profile)",
-      "ships_from": "HK",
-      "src": "broker_search",
-      "stock": "13 in stock",
-      "stock_evidence": [
-       "Lisleapex: 13 pcs"
-      ],
-      "stock_n": 13,
-      "supplier_pn": null,
-      "transit_days_used": 6,
-      "unit_price_at_need": 3.66765,
-      "url": "https://www.lisleapex.com/en/products/detail/53398-1071"
      }
     ],
     "S4": [
      {
       "auth_lead_weeks_min": 22,
-      "eta_overall_earliest_in_days": 63,
-      "eta_overall_url": "https://www.digikey.fi/en/products/detail/53398-1071",
-      "eta_standard_earliest_in_days": 63,
-      "eta_standard_url": "https://www.digikey.fi/en/products/detail/53398-1071",
+      "best_auth_dist": "TME",
+      "best_auth_ext_usd": 2.4735,
+      "best_auth_mpn": "53398-1071",
+      "best_auth_unit_usd": 1.23675,
+      "best_auth_url": "https://www.tme.eu/en/products/detail/53398-1071",
+      "eta_overall_earliest_in_days": 3,
+      "eta_overall_url": "https://www.de.farnell.com/en/products/detail/53398-1071",
+      "eta_standard_earliest_in_days": 3,
+      "eta_standard_url": "https://www.de.farnell.com/en/products/detail/53398-1071",
       "line_id": 40,
       "max_broker_stock": null,
       "min_broker_usd": null,
       "mpn": "53398-1071",
       "n_offers": 5,
       "need_qty": 2,
+      "price_ratio": 1.031,
       "ref_price": 1.2,
       "role": "original",
-      "total_auth_stock": 0,
-      "verdict": "UNAVAILABLE"
+      "total_auth_stock": 4319,
+      "verdict": "OK"
      }
     ],
-    "S5": [
+    "S8": [
      {
-      "alt_manufacturer": "Adam Tech",
-      "alt_pkg": "SMD 1.25mm 10 pos",
-      "compat": "1.",
-      "diff_class": "minor",
-      "diffs": "1.25 mm pitch, 10 positions, mates with PicoBlade housings; check the mounting-lug footprint.",
-      "drop_in": "drop_in_check",
-      "evidence": [
-       "Adam Tech datasheet, listed by DigiKey as a similar substitute."
-      ],
-      "mpn": "53398-1071",
-      "n_hosts": 3,
-      "n_pages": 6,
-      "orderable": true,
-      "pkg_match": "yes",
-      "relations": "manufacturer-listed replacement",
-      "search_mpn": "125SH-B-10-TS-SMT-T/R",
-      "tag_basis": "datasheet and manufacturer cross-reference",
-      "urls": [
-       "https://www.digikey.fi/en/products/result?keywords=125SH-B-10-TS-SMT-T/R"
-      ]
-     },
-     {
-      "alt_manufacturer": "Aces",
-      "alt_pkg": "SMD 1.25mm 10 pos",
-      "compat": "Different lock and lug geometry; only the contact pitch matches.",
-      "diff_class": "major",
-      "diffs": "Different lock and lug geometry; only the contact pitch matches.",
-      "drop_in": "not_drop_in",
-      "evidence": [
-       "Aces datasheet."
-      ],
-      "mpn": "53398-1071",
-      "n_hosts": 4,
-      "n_pages": 8,
-      "orderable": true,
-      "pkg_match": "no",
-      "relations": "manufacturer-listed replacement",
-      "search_mpn": "50273-0107N-002",
-      "tag_basis": "datasheet and manufacturer cross-reference",
-      "urls": [
-       "https://www.digikey.fi/en/products/result?keywords=50273-0107N-002"
-      ]
-     }
-    ],
-    "S6": [
-     {
-      "breaks": [
-       {
-        "p": 1.42799,
-        "q": 1
-       },
-       {
-        "p": 1.28519,
-        "q": 10
-       },
-       {
-        "p": 1.05671,
-        "q": 100
-       },
-       {
-        "p": 0.8568,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.digikey.fi/en/products/detail/125SH-B-10-TS-SMT-T/R",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "DigiKey",
-      "distributor": "DigiKey",
-      "domain": "digikey.fi",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 4,
-      "eta_latest_in_days": 6,
-      "factory_lead_weeks": 12,
-      "flags": [],
-      "lead_weeks": 12,
-      "line_id": 40,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "125SH-B-10-TS-SMT-T/R",
-      "order_qty": 2,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=1.42799;10=1.28519;100=1.05671;1000=0.8568",
-      "price_breaks_evidence": [
-       "1+: 1.42799 EUR",
-       "100+: 1.05671 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "125SH-B-10-TS-SMT-T/R",
-      "seller_class": "standard",
-      "shipping_basis": "DigiKey dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
-      "src": "search",
-      "stock": "513 in stock",
-      "stock_evidence": [
-       "DigiKey: 513 pcs"
-      ],
-      "stock_n": 513,
-      "supplier_pn": "DIG-7817149",
-      "transit_days_used": 3,
-      "unit_price_at_need": 1.42799,
-      "url": "https://www.digikey.fi/en/products/detail/125SH-B-10-TS-SMT-T/R"
-     },
-     {
-      "breaks": [
-       {
-        "p": 1.14249,
-        "q": 1
-       },
-       {
-        "p": 1.02824,
-        "q": 10
-       },
-       {
-        "p": 0.84544,
-        "q": 100
-       },
-       {
-        "p": 0.68549,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.mouser.fi/en/products/detail/125SH-B-10-TS-SMT-T/R",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "Mouser",
-      "distributor": "Mouser",
-      "domain": "mouser.fi",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 4,
-      "eta_latest_in_days": 6,
-      "factory_lead_weeks": 12,
-      "flags": [],
-      "lead_weeks": 12,
-      "line_id": 40,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "125SH-B-10-TS-SMT-T/R",
-      "order_qty": 2,
-      "outside_eu": true,
-      "packaging": "Cut tape",
-      "price_breaks": "1=1.14249;10=1.02824;100=0.84544;1000=0.68549",
-      "price_breaks_evidence": [
-       "1+: 1.14249 EUR",
-       "100+: 0.84544 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "125SH-B-10-TS-SMT-T/R",
-      "seller_class": "standard",
-      "shipping_basis": "Mouser dispatch 1 d + transit 3 d (Germany profile)",
-      "ships_from": "US",
-      "src": "search",
-      "stock": "1,836 in stock",
-      "stock_evidence": [
-       "Mouser: 1,836 pcs"
-      ],
-      "stock_n": 1836,
-      "supplier_pn": "MOU-2843011",
-      "transit_days_used": 3,
-      "unit_price_at_need": 1.14249,
-      "url": "https://www.mouser.fi/en/products/detail/125SH-B-10-TS-SMT-T/R"
-     },
-     {
-      "breaks": [
-       {
-        "p": 1.41944,
-        "q": 1
-       },
-       {
-        "p": 1.27749,
-        "q": 10
-       },
-       {
-        "p": 1.05038,
-        "q": 100
-       },
-       {
-        "p": 0.85166,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.de.rs-online.com/en/products/detail/125SH-B-10-TS-SMT-T/R",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "RS",
-      "distributor": "RS",
-      "domain": "de.rs-online.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 12,
-      "flags": [],
-      "lead_weeks": 12,
-      "line_id": 40,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "125SH-B-10-TS-SMT-T/R",
-      "order_qty": 2,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=1.41944;10=1.27749;100=1.05038;1000=0.85166",
-      "price_breaks_evidence": [
-       "1+: 1.41944 EUR",
-       "100+: 1.05038 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "125SH-B-10-TS-SMT-T/R",
-      "seller_class": "standard",
-      "shipping_basis": "RS dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "504 in stock",
-      "stock_evidence": [
-       "RS: 504 pcs"
-      ],
-      "stock_n": 504,
-      "supplier_pn": "RS-1385188",
-      "transit_days_used": 2,
-      "unit_price_at_need": 1.41944,
-      "url": "https://www.de.rs-online.com/en/products/detail/125SH-B-10-TS-SMT-T/R"
-     },
-     {
-      "breaks": [
-       {
-        "p": 0.15497,
-        "q": 1
-       },
-       {
-        "p": 0.13948,
-        "q": 10
-       },
-       {
-        "p": 0.11468,
-        "q": 100
-       },
-       {
-        "p": 0.09298,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.tme.eu/en/products/detail/50273-0107N-002",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "TME",
+      "check_status": "confirmed",
       "distributor": "TME",
-      "domain": "tme.eu",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 10,
-      "flags": [],
-      "lead_weeks": 10,
+      "fresh_evidence": [
+       "TME page re-read: 514 pcs"
+      ],
+      "fresh_stock_n": 514,
+      "fresh_unit_price": 1.13781,
       "line_id": 40,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "50273-0107N-002",
-      "order_qty": 2,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=0.15497;10=0.13948;100=0.11468;1000=0.09298",
-      "price_breaks_evidence": [
-       "1+: 0.15497 EUR",
-       "100+: 0.11468 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "50273-0107N-002",
-      "seller_class": "standard",
-      "shipping_basis": "TME dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "PL",
-      "src": "search",
-      "stock": "1,833 in stock",
-      "stock_evidence": [
-       "TME: 1,833 pcs"
-      ],
-      "stock_n": 1833,
-      "supplier_pn": "TME-8563603",
-      "transit_days_used": 2,
-      "unit_price_at_need": 0.15497,
-      "url": "https://www.tme.eu/en/products/detail/50273-0107N-002"
-     },
-     {
-      "breaks": [
-       {
-        "p": 0.12461,
-        "q": 1
-       },
-       {
-        "p": 0.11215,
-        "q": 10
-       },
-       {
-        "p": 0.09221,
-        "q": 100
-       },
-       {
-        "p": 0.07477,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.de.farnell.com/en/products/detail/50273-0107N-002",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "Farnell",
-      "distributor": "Farnell",
-      "domain": "de.farnell.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 10,
-      "flags": [],
-      "lead_weeks": 10,
-      "line_id": 40,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "50273-0107N-002",
-      "order_qty": 2,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=0.12461;10=0.11215;100=0.09221;1000=0.07477",
-      "price_breaks_evidence": [
-       "1+: 0.12461 EUR",
-       "100+: 0.09221 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "50273-0107N-002",
-      "seller_class": "standard",
-      "shipping_basis": "Farnell dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "34 in stock",
-      "stock_evidence": [
-       "Farnell: 34 pcs"
-      ],
-      "stock_n": 34,
-      "supplier_pn": "FAR-3341455",
-      "transit_days_used": 2,
-      "unit_price_at_need": 0.12461,
-      "url": "https://www.de.farnell.com/en/products/detail/50273-0107N-002"
-     },
-     {
-      "breaks": [
-       {
-        "p": 0.14486,
-        "q": 1
-       },
-       {
-        "p": 0.13038,
-        "q": 10
-       },
-       {
-        "p": 0.1072,
-        "q": 100
-       },
-       {
-        "p": 0.08692,
-        "q": 1000
-       }
-      ],
-      "buy_url": "https://www.rutronik24.com/en/products/detail/50273-0107N-002",
-      "condition": "new",
-      "currency": "EUR",
-      "dispatch_days": 1,
-      "dispatch_days_used": 1,
-      "dist_key": "Rutronik",
-      "distributor": "Rutronik",
-      "domain": "rutronik24.com",
-      "eta_basis": "in_stock",
-      "eta_earliest_in_days": 3,
-      "eta_latest_in_days": 5,
-      "factory_lead_weeks": 10,
-      "flags": [],
-      "lead_weeks": 10,
-      "line_id": 40,
-      "moq": 1,
-      "need_qty": 2,
-      "offered_mpn": "50273-0107N-002",
-      "order_qty": 2,
-      "outside_eu": false,
-      "packaging": "Cut tape",
-      "price_breaks": "1=0.14486;10=0.13038;100=0.1072;1000=0.08692",
-      "price_breaks_evidence": [
-       "1+: 0.14486 EUR",
-       "100+: 0.1072 EUR"
-      ],
-      "role": "alternative",
-      "search_mpn": "50273-0107N-002",
-      "seller_class": "standard",
-      "shipping_basis": "Rutronik dispatch 1 d + transit 2 d (Germany profile)",
-      "ships_from": "DE",
-      "src": "search",
-      "stock": "529 in stock",
-      "stock_evidence": [
-       "Rutronik: 529 pcs"
-      ],
-      "stock_n": 529,
-      "supplier_pn": "RUT-3461638",
-      "transit_days_used": 2,
-      "unit_price_at_need": 0.14486,
-      "url": "https://www.rutronik24.com/en/products/detail/50273-0107N-002"
+      "prev_stock_n": 514,
+      "prev_unit_price": 1.13781,
+      "role": "original",
+      "search_mpn": "53398-1071",
+      "url": "https://www.tme.eu/en/products/detail/53398-1071"
      }
-    ],
-    "S6V": [
-     {
-      "auth_lead_weeks_min": 12,
-      "best_auth_dist": "Mouser",
-      "best_auth_ext_usd": 2.4837,
-      "best_auth_mpn": "125SH-B-10-TS-SMT-T/R",
-      "best_auth_unit_usd": 1.24184,
-      "best_auth_url": "https://www.mouser.fi/en/products/detail/125SH-B-10-TS-SMT-T/R",
-      "eta_overall_earliest_in_days": 3,
-      "eta_overall_url": "https://www.de.rs-online.com/en/products/detail/125SH-B-10-TS-SMT-T/R",
-      "eta_standard_earliest_in_days": 3,
-      "eta_standard_url": "https://www.de.rs-online.com/en/products/detail/125SH-B-10-TS-SMT-T/R",
-      "line_id": 40,
-      "max_broker_stock": null,
-      "min_broker_usd": null,
-      "mpn": "125SH-B-10-TS-SMT-T/R",
-      "n_offers": 3,
-      "need_qty": 2,
-      "price_ratio": 0.963,
-      "ref_price": 1.29,
-      "role": "alternative",
-      "total_auth_stock": 2853,
-      "verdict": "OK"
-     },
-     {
-      "auth_lead_weeks_min": 10,
-      "best_auth_dist": "Farnell",
-      "best_auth_ext_usd": 0.2709,
-      "best_auth_mpn": "50273-0107N-002",
-      "best_auth_unit_usd": 0.13545,
-      "best_auth_url": "https://www.de.farnell.com/en/products/detail/50273-0107N-002",
-      "eta_overall_earliest_in_days": 3,
-      "eta_overall_url": "https://www.tme.eu/en/products/detail/50273-0107N-002",
-      "eta_standard_earliest_in_days": 3,
-      "eta_standard_url": "https://www.tme.eu/en/products/detail/50273-0107N-002",
-      "line_id": 40,
-      "max_broker_stock": null,
-      "min_broker_usd": null,
-      "mpn": "50273-0107N-002",
-      "n_offers": 3,
-      "need_qty": 2,
-      "price_ratio": 0.967,
-      "ref_price": 0.14,
-      "role": "alternative",
-      "total_auth_stock": 2396,
-      "verdict": "OK"
-     }
-    ],
-    "S8": []
+    ]
    }
   },
   {
@@ -22090,25 +19905,25 @@
     "title": "120R R_0603_1608Metric"
    },
    {
-    "action": "Switch to one of the proposed replacements and re-check the footprint.",
-    "category": "lifecycle",
-    "detail": "The manufacturer has ended production; only brokers hold stock, at several times the list price.",
-    "headline": "IRLL2705PBF is obsolete",
-    "needs_attention": true,
+    "action": "Order with the rest of the board.",
+    "category": "single_source",
+    "detail": "Scored 65 of 100 on stock depth, seller count and lead time.",
+    "headline": "IRLL2705PBF: few standard sellers",
+    "needs_attention": false,
     "ref_line": 19,
-    "score": 95,
-    "severity": "high",
+    "score": 65,
+    "severity": "medium",
     "title": "IRLL2705PBF"
    },
    {
-    "action": "Order early or take a drop-in alternative.",
-    "category": "lead_time",
-    "detail": "No standard seller has stock; the earliest delivery is the factory lead time.",
-    "headline": "MCP2562-E/SN: no stock, long factory lead time",
-    "needs_attention": true,
+    "action": "Order with the rest of the board.",
+    "category": "single_source",
+    "detail": "Scored 65 of 100 on stock depth, seller count and lead time.",
+    "headline": "MCP2562-E/SN: few standard sellers",
+    "needs_attention": false,
     "ref_line": 20,
-    "score": 80,
-    "severity": "high",
+    "score": 65,
+    "severity": "medium",
     "title": "MCP2562-E/SN"
    },
    {
@@ -22310,21 +20125,21 @@
     "title": "39-28-1063"
    },
    {
-    "action": "Switch to one of the proposed replacements and re-check the footprint.",
-    "category": "lifecycle",
-    "detail": "The manufacturer has ended production; only brokers hold stock, at several times the list price.",
-    "headline": "AMIS-42770 is obsolete",
-    "needs_attention": true,
+    "action": "Order with the rest of the board.",
+    "category": "single_source",
+    "detail": "Scored 65 of 100 on stock depth, seller count and lead time.",
+    "headline": "AMIS-42770: few standard sellers",
+    "needs_attention": false,
     "ref_line": 39,
-    "score": 95,
-    "severity": "high",
+    "score": 65,
+    "severity": "medium",
     "title": "AMIS-42770"
    },
    {
-    "action": "Order early or take a drop-in alternative.",
+    "action": "Place the order early.",
     "category": "lead_time",
-    "detail": "No standard seller has stock; the earliest delivery is the factory lead time.",
-    "headline": "53398-1071: no stock, long factory lead time",
+    "detail": "Scored 80 of 100 on stock depth, seller count and lead time.",
+    "headline": "53398-1071: long factory lead time",
     "needs_attention": true,
     "ref_line": 40,
     "score": 80,
@@ -22695,6 +20510,6 @@
     "title": "150R R_0603_1608Metric"
    }
   ],
-  "summary": "73 lines scored. 22 are red: obsolete parts, parts with no stock at standard sellers and a single-source module. Most other lines sit at medium-high risk because stock depth and seller counts are thin."
+  "summary": "73 lines scored. 19 are red: obsolete parts, parts with no stock at standard sellers and a single-source module. Most other lines sit at medium-high risk because stock depth and seller counts are thin."
  }
 }
