@@ -99,6 +99,7 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
   const feedId = useRef(0);
   const country = useRef<Promise<string> | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
   /** The delivery country picked on this page for the next run ("" until the account's is known). */
   const [deliverTo, setDeliverTo] = useState("");
   const deliverRef = useRef("");
@@ -758,30 +759,32 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
           actions={
             !runPage && (
             <>
-              <BoardsField value={boards} onChange={setBoards} disabled={runActive} />
-              <label className="deliver-to" title="Delivery dates (transit and customs) of the next sourcing run are computed for this country">
-                <span className="label dim">Deliver to</span>
-                <select
-                  value={deliverTo}
-                  disabled={runActive || !deliverTo}
-                  onChange={(e) => setDeliverTo(e.target.value)}
-                  autoComplete="country"
-                >
-                  {!deliverTo && <option value="">…</option>}
-                  {COUNTRY_OPTIONS.map(([code, label]) => (
-                    <option key={code} value={code}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <UploadFormat />
-              <button className="btn" onClick={loadDemo} title="Run the 3486 CI main board (KiCad, Gerbers, 3D) as if it was uploaded">
-                Demo PCB
-              </button>
-              <button className="btn" onClick={() => fileRef.current?.click()}>
-                Upload file
-              </button>
+              <div className="run-settings">
+                <BoardsField value={boards} onChange={setBoards} disabled={runActive} />
+                <label className="deliver-to" title="Delivery dates (transit and customs) of the next sourcing run are computed for this country">
+                  <span className="label dim">Deliver to</span>
+                  <select
+                    id="deliver-to"
+                    name="deliverTo"
+                    value={deliverTo}
+                    disabled={runActive || !deliverTo}
+                    onChange={(e) => setDeliverTo(e.target.value)}
+                    autoComplete="country"
+                  >
+                    {!deliverTo && <option value="">…</option>}
+                    {COUNTRY_OPTIONS.map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {placements.length > 0 && (
+                <button className="btn ghost upload-again" onClick={() => fileRef.current?.click()}>
+                  Upload another board
+                </button>
+              )}
               <input
                 ref={fileRef}
                 type="file"
@@ -805,9 +808,39 @@ export default function OrderFlow({ runId: runPage }: { runId?: string } = {}) {
                 </p>
               </div>
             ) : (
-              <div className="dropzone">
-                <p className="display-s">Drop a board</p>
-                <p className="label dim">KiCad board (.kicad_pcb), placement file (*-pos.csv), or a zip of the project or the Gerbers</p>
+              <div
+                className={`dropzone upload-drop${dragging ? " dragging" : ""}`}
+                onDragEnter={() => setDragging(true)}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+                }}
+                onDrop={() => setDragging(false)}
+              >
+                <div className="upload-card">
+                  <svg className="upload-icon" viewBox="0 0 24 24" aria-hidden>
+                    <path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+                  </svg>
+                  <p className="display-s">{dragging ? "Release to load the board" : "Drop your board here"}</p>
+                  <p className="upload-types">
+                    <code>.kicad_pcb</code>
+                    <code>*-pos.csv</code>
+                    <code>.zip</code>
+                    <span>with BOM and Gerbers</span>
+                  </p>
+                  <div className="upload-cta">
+                    <button className="btn" onClick={() => fileRef.current?.click()}>
+                      Choose file
+                    </button>
+                    <button
+                      className="btn ghost"
+                      onClick={loadDemo}
+                      title="Run the 3486 CI main board (KiCad, Gerbers, 3D) as if it was uploaded"
+                    >
+                      Try the demo board
+                    </button>
+                  </div>
+                  <UploadFormat className="upload-format-link">What goes in the zip?</UploadFormat>
+                </div>
               </div>
             )
           }
@@ -976,6 +1009,8 @@ function BoardsField({ value, onChange, disabled }: { value: number; onChange: (
     <label className="build-qty" title="How many boards to build: each part is bought once for all of them, before the run starts">
       <span className="label dim">Boards</span>
       <input
+        id="build-qty"
+        name="buildQty"
         type="number"
         inputMode="numeric"
         min={1}
