@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import UserShell from "@/components/workspace/UserShell";
 import { getCustomer, isTeam } from "@/lib/account";
+import { grantSignupCredits } from "@/lib/creditPurchase";
 import { backendConfigured, getCredits } from "@/lib/sourcer/server";
 import "./dashboard.css";
 import "./workspace.css";
@@ -28,7 +29,13 @@ async function Workspace({ children }: { children: React.ReactNode }) {
   if (!customer) redirect("/sign-in?redirect_url=/dashboard");
   // The run credits (null when the backend cannot say): without one, most pages show the credits offer
   // instead (UserShell). The backend charges every run itself; this is only the front door.
-  const credits = backendConfigured() ? await getCredits(customer.id).then((c) => c.balance).catch(() => null) : null;
+  // A new account gets its free signup credits here, on its first visit.
+  const credits = backendConfigured()
+    ? await getCredits(customer.id)
+        .then((c) => grantSignupCredits(customer.id, c))
+        .then((c) => c.balance)
+        .catch(() => null)
+    : null;
   return (
     <UserShell isAdmin={isTeam(customer)} credits={credits}>
       {children}

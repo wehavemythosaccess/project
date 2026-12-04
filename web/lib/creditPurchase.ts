@@ -1,6 +1,6 @@
 import { saveCreemCustomer } from "@/lib/account";
-import { CREDIT, MAX_CREDITS } from "@/lib/credits";
-import { addCredits } from "@/lib/sourcer/server";
+import { CREDIT, MAX_CREDITS, SIGNUP_CREDITS } from "@/lib/credits";
+import { addCredits, type Credits } from "@/lib/sourcer/server";
 
 // Books a paid Creem checkout of run credits (metadata.kind = "credits"). Called by the webhook
 // (checkout.completed) and by the credits page on the return from Creem (/api/account/credits/confirm),
@@ -44,4 +44,16 @@ export async function bookCreditsCheckout(checkout: CreemCheckout): Promise<Cred
   await saveCreemCustomer(userId, idOf(checkout.customer)).catch((e) => console.warn("Creem customer not stored", e));
   log("credits_added", { checkout: checkout.id, userId, credits, new: booked.booked, balance: booked.balance });
   return { credited: booked.booked, balance: booked.balance, credits };
+}
+
+/**
+ * Gives a new account its SIGNUP_CREDITS once. Only an account that has never held a credit
+ * qualifies; the `signup:<user id>` key keeps a repeat (two tabs, a reload) from adding twice.
+ * Returns the credits after the grant, or the ones passed in when nothing was booked.
+ */
+export async function grantSignupCredits(userId: string, now: Credits): Promise<Credits> {
+  if (now.balance !== 0 || now.purchased !== 0 || now.spent !== 0) return now;
+  const booked = await addCredits(userId, SIGNUP_CREDITS, `signup:${userId}`, "signup");
+  if (booked.booked) log("signup_credits", { userId, credits: SIGNUP_CREDITS });
+  return { balance: booked.balance, purchased: booked.purchased, spent: booked.spent };
 }

@@ -11,6 +11,9 @@ export const CREDIT = {
 /** Credits one sourcing run costs. Keep equal to RUN_COST in the module. */
 export const RUN_COST = 1;
 
+/** Free credits a new account gets once, on its first visit to the workspace (lib/creditPurchase.ts). */
+export const SIGNUP_CREDITS = 3;
+
 /** Start of the backend's error when a run is refused for want of a credit (module credits.ts). */
 export const NO_CREDITS = "No credits left";
 
