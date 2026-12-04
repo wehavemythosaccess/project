@@ -689,3 +689,42 @@ subscription. `creem_event` itself is private and only readable by the database 
 - A run whose every line is cached from one `demo-` run (so: the demo board, no other BOM) is not replayed in one step but performed: `serve` claims it with the usual shards (one per key, labels `k0` ...) and `demo.perform` writes every stage query of the pipeline (`S0`, `T0`, `S1A`, `S1`, `S2`/`XG`/`S1G`/`S2G`, `S3R`, `S3`, `S4`, broker pass and second `S4`, `S5S`..`S6V` for the lines with alternatives, `S8R`, `S8`) through `begin_query` and the ingest reducers, with a pause per query, so the page shows the loading bar, the phases and a query count (about 190, 0.10 USD each as on a real run) although nothing is queried. Every shard takes `SOURCER_DEMO_SECONDS` (default 10); the first 20 percent of it is reading the BOM and identifying the first batch, and the lines with alternatives are first in their shard, so the obsolete parts show up after about 3 s. The run is not indexed in `line_cache` (its `cached_line` rows exist), so the next upload is performed again. A run interrupted by a restart is performed again.
 - Its risk findings (refs moved to the run) are stored at the start, so the risk worker needs no inference call for it.
 - Any other BOM, even one that shares lines with the demo board, ignores the demo rows and is sourced as usual (`cache.whole_demo_only`).
+
+## Part chat (`module/src/chat_tables.ts`, `worker/sourcer/part_chat.py`)
+
+The schematic page's part chat (web `app/api/part-chat`) asks the model through this service; the
+web app holds no Verda key. One row of the private table `part_chat_turn` is one question and its
+answer. Turns are free (no credits).
+
+| Column | Meaning |
+|---|---|
+| `id` | `pc-<uuid>`, made by the module |
+| `owner_id` | the customer's Clerk user id, passed by the web server (indexed) |
+| `status` | `queued` → `running` → `done` \| `failed` (indexed) |
+| `request_json` | `{context, messages}` as posted; emptied when the turn ends |
+| `answer_json` | the model's turn, one JSON object `{say, questions, spec, pick?}` |
+| `error`, `model`, `created_at`, `updated_at` | text shown to the customer on failure, model id that answered |
+
+Web routes (secret header as for every `/web/*` route):
+
+- `POST /route/web/part-chat {owner_id, context, messages}` → `{id}`. 400 with `{error}` for the limits
+  of the old web route: `context` a JSON object of at most 20,000 characters, at most 30 messages,
+  each `{role: user|assistant, content}` of at most 6,000 characters, the last one from the user (an
+  empty list starts the chat). 409 `{error}` while the owner has a turn queued or running; 503 when
+  100 turns are open in all. Turns created more than 24 h ago are deleted on every insert.
+- `GET /route/web/part-chat?id=&owner_id=` → `{status}`, `{status: "done", answer}` or
+  `{status: "failed", error}`; 404 for an unknown id or another owner. A turn open for more than
+  180 s is failed here (and no longer blocks the owner's next turn).
+
+Worker (`python -m sourcer chat`, started by `deploy/entrypoint.sh` when `VERDA_INFERENCE_API_KEY`
+is set, its own process next to the risk worker): polls the view `part_chat_queue` (the queued turns,
+rows only for the `INGEST_IDENTITIES` caller) every `PART_CHAT_POLL_INTERVAL_S` (1 s), answers up to
+`PART_CHAT_WORKERS` (4) turns at once and fails a turn after `PART_CHAT_TIMEOUT_S` (120 s). The model
+is the risk worker's (`VERDA_INFERENCE_MODEL` or `pick_model`), with JSON mode and
+`PART_CHAT_MAX_TOKENS` (6000). Reducers, writer identity only:
+
+- `claim_part_chat(id, model)`: queued → running (a running turn older than 180 s may be claimed again).
+- `finish_part_chat(id, answer_json)`: running → done; `answer_json` must be a JSON object of at most 60,000 characters.
+- `fail_part_chat(id, error)`: → failed; a no-op on a finished turn.
+
+It reports `part_chat` in `integration_status`.

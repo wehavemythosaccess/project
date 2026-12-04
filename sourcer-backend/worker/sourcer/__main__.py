@@ -1,4 +1,4 @@
-"""python -m sourcer serve | run --bom FILE [--run-id ID] [--name NAME] | risk | demo --file FILE [--dry-run]"""
+"""python -m sourcer serve | run --bom FILE [--run-id ID] [--name NAME] | risk | chat | demo --file FILE [--dry-run]"""
 from __future__ import annotations
 
 import argparse
@@ -74,6 +74,34 @@ def _risk() -> int:
     return 0
 
 
+def _chat() -> int:
+    """Part chat worker: needs only the database token and the Verda inference key."""
+    missing = [n for n in ("STDB_TOKEN", "VERDA_INFERENCE_API_KEY") if not os.environ.get(n, "").strip()]
+    if missing:
+        _die("missing required environment variables: " + ", ".join(missing))
+    from .part_chat import ChatWorker
+    from .stdb import Stdb
+    from .verda import Verda
+    try:
+        poll = float(os.environ.get("PART_CHAT_POLL_INTERVAL_S", "").strip() or 1)
+        workers = int(os.environ.get("PART_CHAT_WORKERS", "").strip() or 4)
+        timeout = float(os.environ.get("PART_CHAT_TIMEOUT_S", "").strip() or 120)
+        max_tokens = int(os.environ.get("PART_CHAT_MAX_TOKENS", "").strip() or 6000)
+    except ValueError as e:
+        _die(f"PART_CHAT_POLL_INTERVAL_S, PART_CHAT_WORKERS, PART_CHAT_TIMEOUT_S and PART_CHAT_MAX_TOKENS "
+             f"must be numbers: {e}")
+    stdb = Stdb(base=os.environ.get("STDB_URL", "").strip() or "http://127.0.0.1:3000",
+                db=os.environ.get("STDB_DB", "").strip() or "sourcer",
+                token=os.environ["STDB_TOKEN"].strip())
+    worker = ChatWorker(stdb, Verda(timeout=timeout), poll_interval=max(poll, 0.5), workers=max(workers, 1),
+                        timeout=timeout, max_tokens=max_tokens)
+    try:
+        worker.serve()
+    except KeyboardInterrupt:
+        log.info("stopping")
+    return 0
+
+
 def _demo(args) -> int:
     """Load a recorded demo run (demo.py). Needs only the database token: no Keenable key, no query is made."""
     from datetime import datetime, timezone
@@ -136,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="poll the database for queued runs and run them")
     sub.add_parser("risk", help="analyse runs, order lines and suppliers with Verda inference")
+    sub.add_parser("chat", help="answer the schematic part chat with Verda inference")
     d = sub.add_parser("demo", help="load a recorded demo run into the database, and so into the line cache")
     d.add_argument("--file", required=True, help="demo dataset (.json), see CONTRACT.md, 'Demo data'")
     d.add_argument("--run-id", help="default: demo-<file name>")
@@ -158,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "risk":
         return _risk()
+    if args.command == "chat":
+        return _chat()
     if args.command == "demo":
         return _demo(args)
     if args.command == "resolve":

@@ -13,6 +13,7 @@ import { addEvent, clip, setStatus, orderError, orderJson, ORDER_ID_RE, MAX_CENT
 import { makeWebHandlers } from './web_routes';
 import { creditTables, chargeRun, refundCachedLine, refundRun, rescaleCredits, bookCredits } from './credits';
 import { altTables, altLines, ALT_PASS_CREDITS, ALT_PENDING } from './alt_tables';
+import { chatTables, partChatTurn, CHAT_MAX_ANSWER_CHARS, CHAT_STALE_MS } from './chat_tables';
 
 // ---------------------------------------------------------------- nested types
 const Evidence = t.object('Evidence', { url: t.string(), raw: t.option(t.string()), quote: t.option(t.string()) });
@@ -329,7 +330,7 @@ const runDoc = table(
 );
 
 const spacetimedb = schema(
-  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables, ...cacheTables, ...accessTables, ...creditTables, ...altTables },
+  { run, runRequestLine, shard, query, lineStage, bomLine, prelim, offer, offerCheck, verdict, alternative, runDoc, ...opsTables, ...orderTables, ...agentTables, ...cacheTables, ...accessTables, ...creditTables, ...altTables, ...chatTables },
   {
     env: {
       INGEST_IDENTITIES: t.string(),
@@ -1425,6 +1426,57 @@ export const report_status = spacetimedb.reducer(
   }
 );
 
+// ---------------------------------------------------------------- part chat (chat_tables.ts)
+// The web server queues turns over `POST /route/web/part-chat`; the chat worker reads the queued
+// ones from the view `part_chat_queue` and answers them with these three reducers.
+function mustTurn(ctx: any, id: string) {
+  const r = ctx.db.partChatTurn.id.find(id);
+  if (!r) throw new SenderError(`unknown part chat turn ${clip(id, 60)}`);
+  return r;
+}
+
+// Worker: take a queued turn. Fails unless it is queued, so two workers cannot both take it; a
+// running turn older than CHAT_STALE_MS (the worker died) can be taken again.
+export const claim_part_chat = spacetimedb.reducer({ id: t.string(), model: t.string() }, (ctx, { id, model }) => {
+  requireWriter(ctx);
+  const r = mustTurn(ctx, id);
+  const stale = r.status === 'running' && Number(ctx.timestamp.toMillis()) - Number(r.updatedAt.toMillis()) > CHAT_STALE_MS;
+  if (r.status !== 'queued' && !stale) throw new SenderError(`part chat turn ${id} is ${r.status}, not queued`);
+  ctx.db.partChatTurn.id.update({ ...r, status: 'running', model: clip(model, 120), error: '', updatedAt: ctx.timestamp });
+});
+
+// Worker: the model's answer, one JSON object. Fails unless the turn is running.
+export const finish_part_chat = spacetimedb.reducer({ id: t.string(), answerJson: t.string() }, (ctx, { id, answerJson }) => {
+  requireWriter(ctx);
+  const r = mustTurn(ctx, id);
+  if (r.status !== 'running') throw new SenderError(`part chat turn ${id} is ${r.status}, not running`);
+  if (answerJson.length > CHAT_MAX_ANSWER_CHARS) throw new SenderError(`answer_json is longer than ${CHAT_MAX_ANSWER_CHARS} characters`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(answerJson);
+  } catch {
+    throw new SenderError('answer_json is not JSON');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new SenderError('answer_json is not a JSON object');
+  ctx.db.partChatTurn.id.update({ ...r, status: 'done', answerJson, error: '', requestJson: '', updatedAt: ctx.timestamp });
+});
+
+// Worker: the turn could not be answered. `error` is shown to the customer.
+export const fail_part_chat = spacetimedb.reducer({ id: t.string(), error: t.string() }, (ctx, { id, error }) => {
+  requireWriter(ctx);
+  const r = mustTurn(ctx, id);
+  if (r.status === 'done' || r.status === 'failed') return;
+  ctx.db.partChatTurn.id.update({ ...r, status: 'failed', error: clip(error, 400), requestJson: '', updatedAt: ctx.timestamp });
+});
+
+// Queued part chat turns, for the worker identity only (every other identity sees no rows). The
+// worker reads it like a table: `SELECT * FROM part_chat_queue` over /sql.
+export const part_chat_queue = spacetimedb.view(
+  { name: 'part_chat_queue', public: true },
+  t.array(partChatTurn.rowType),
+  (ctx) => (isWriter(ctx) ? [...ctx.db.partChatTurn.status.filter('queued')] : [])
+);
+
 // Everything the dashboard needs in one document, for consumers that poll instead of subscribing.
 // Optional `?run=<id>` limits the run findings to that run.
 function opsJson(db: any, runId: string | null): string {
@@ -1720,6 +1772,8 @@ export const webExport = spacetimedb.httpHandler(web.exportData);
 export const webDeleteAccount = spacetimedb.httpHandler(web.deleteAccount);
 export const webCredits = spacetimedb.httpHandler(web.credits);
 export const webCreditsGrant = spacetimedb.httpHandler(web.grantCredits);
+export const webPartChatAsk = spacetimedb.httpHandler(web.chatAsk);
+export const webPartChatTurn = spacetimedb.httpHandler(web.chatTurn);
 
 // Runs waiting or running, without ids or owners: each customer sees how many are ahead of theirs.
 export const run_queue = spacetimedb.anonymousView(
@@ -1760,4 +1814,6 @@ export const routes = spacetimedb.httpRouter(
     .post('/web/account/delete', webDeleteAccount)
     .get('/web/credits', webCredits)
     .post('/web/credits', webCreditsGrant)
+    .post('/web/part-chat', webPartChatAsk)
+    .get('/web/part-chat', webPartChatTurn)
 );
