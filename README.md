@@ -2,9 +2,9 @@
 
 **Hardware shipped like software.** Upload a PCB design or a BOM, watch every part get sourced live on a 3D model of the board, and order the whole build with one click.
 
-- **Web app:** https://mnemos-gamma.vercel.app
+- **Web app:** https://sourcery.ch
 - **Sourcing backend (SpacetimeDB):** https://sourcer.strau.org
-- **Agent MCP:** `https://sourcer.strau.org/v1/database/sourcer/route/mcp`, setup at [/dashboard/mcp](https://mnemos-gamma.vercel.app/dashboard/mcp)
+- **Agent MCP:** `https://sourcer.strau.org/v1/database/sourcer/route/mcp`, setup at [/dashboard/mcp](https://sourcery.ch/dashboard/mcp)
 
 ## What it does
 
