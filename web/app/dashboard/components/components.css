@@ -1,0 +1,31 @@
+/* /dashboard/components. The detail panel brings its own styles (order.css). */
+
+.cmp-host {
+  display: contents;
+}
+
+.cmp-search {
+  min-width: 240px;
+  padding: 7px 10px;
+  font: inherit;
+  border: 1px solid var(--line, #d9dde3);
+  border-radius: 6px;
+}
+
+.app .cmp-table tr.clickable:hover td,
+.app .cmp-table tr.clickable:focus-visible td {
+  background: var(--accent-soft, #eef3fe);
+}
+
+.app .cmp-table tr.clickable:focus-visible {
+  outline: 2px solid var(--accent, #2f6bf0);
+  outline-offset: -2px;
+}
+
+.app .cmp-table a.cmp-run {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

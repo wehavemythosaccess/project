@@ -7,7 +7,8 @@ import type { BomLine, LineProgress, Mode, Offer } from "@/lib/types";
 // The detail view of one part on /dashboard/order: everything the run knows about it (identity,
 // datasheet, every offer across sellers, replacements) and a risk analysis by an agent on Verda
 // that searches the web and reads datasheets (POST /api/part-risk). Analyses live in a module
-// store, so closing the dialog does not lose one that is still running.
+// store, so closing the dialog does not lose one that is still running. The server keeps the last
+// result per customer and part, which GET /api/part-risk answers as `stored`: shown with its date.
 
 interface Analysis {
   status: "running" | "done" | "error";
@@ -19,6 +20,8 @@ interface Analysis {
   startedAt: number;
   result?: PartRiskResult;
   error?: string;
+  /** When the shown result was made. */
+  doneAt?: number;
 }
 
 const analyses = new Map<string, Analysis>();
@@ -36,7 +39,10 @@ const set = (key: string, patch: Partial<Analysis>) => {
 
 async function startAnalysis(key: string, body: PartRiskRequest) {
   const now = Date.now();
-  analyses.set(key, { status: "running", step: 0, of: 10, label: "Starting the analysis", stepAt: now, startedAt: now });
+  const prev = analyses.get(key);
+  if (prev?.status === "running") return; // one run per part at a time
+  // The last result stays on screen until the new one replaces it.
+  analyses.set(key, { status: "running", step: 0, of: 10, label: "Starting the analysis", stepAt: now, startedAt: now, result: prev?.result, doneAt: prev?.doneAt });
   emit();
   try {
     const res = await fetch("/api/part-risk", {
@@ -62,7 +68,7 @@ async function startAnalysis(key: string, body: PartRiskRequest) {
         if (!line) continue;
         const event = JSON.parse(line) as PartRiskEvent;
         if (event.type === "step") set(key, { step: event.step, of: event.of, label: event.label, stepAt: Date.now() });
-        else if (event.type === "result") set(key, { status: "done", result: event.result, step: analyses.get(key)!.of });
+        else if (event.type === "result") set(key, { status: "done", result: event.result, step: analyses.get(key)!.of, doneAt: Date.now() });
         else if (event.type === "error") throw new Error(event.error);
       }
     }
@@ -92,6 +98,7 @@ export default function PartDetail({
   progress,
   runId,
   plans,
+  autoRun,
   onClose,
 }: {
   line: BomLine;
@@ -99,6 +106,8 @@ export default function PartDetail({
   runId?: string;
   /** The offer each pricing mode picked, shown when the run's full offer list cannot be read. */
   plans?: Partial<Record<Mode, Offer>>;
+  /** Start a fresh analysis when the panel opens (unless one for this part is already running). */
+  autoRun?: boolean;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -128,13 +137,22 @@ export default function PartDetail({
         if (!live) return;
         setFacts(data?.facts ?? null);
         setFactsState(data?.facts ? "ok" : "none");
+        const stored = data?.stored as { result: PartRiskResult; at: string } | null | undefined;
+        const at = stored ? Date.parse(stored.at) : NaN;
+        const cur = analyses.get(key);
+        if (stored?.result && Number.isFinite(at)) {
+          if (!cur) {
+            analyses.set(key, { status: "done", step: 1, of: 1, label: "", stepAt: at, startedAt: at, result: stored.result, doneAt: at });
+            emit();
+          } else if (!cur.result) set(key, { result: stored.result, doneAt: at }); // shown while a new run streams
+        }
       })
       .catch(() => live && setFactsState("none"));
     return () => {
       live = false;
     };
     // A newer runLineId or offers count reloads the facts while the run is still going.
-  }, [runId, line.val, line.pkg, line.category, progress?.runLineId, progress?.nOffers]);
+  }, [key, runId, line.val, line.pkg, line.category, progress?.runLineId, progress?.nOffers]);
 
   const running = analysis?.status === "running";
   useEffect(() => {
@@ -144,12 +162,21 @@ export default function PartDetail({
   }, [running]);
 
   const analyze = () =>
-    startAnalysis(key, {
+    void startAnalysis(key, {
       runId: runId || undefined,
       runLineId: progress?.runLineId,
       line: { val: line.val, pkg: line.pkg, category: line.category, qty: line.qty, refs: line.refs },
       progress,
     });
+
+  // Once per opening; the module store ignores a second start for a part still running.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!autoRun || autoStarted.current) return;
+    autoStarted.current = true;
+    analyze();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRun]);
 
   const ident = {
     manufacturer: facts?.manufacturer ?? progress?.manufacturer,
@@ -241,6 +268,12 @@ export default function PartDetail({
         <section className="pd-sec pd-risk">
           <div className="pd-sec-head">
             <h3>Risk analysis</h3>
+            {analysis?.result && analysis.doneAt && (
+              <span className="dim">
+                {analysis.status === "done" ? "Analyzed" : "Showing the result of"}{" "}
+                {new Date(analysis.doneAt).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+              </span>
+            )}
             {analysis?.status !== "running" && (
               <button className="btn-s" onClick={analyze}>
                 {analysis ? "Run again" : "Analyze risk"}
