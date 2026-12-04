@@ -1,6 +1,8 @@
 # Sourcery
 
-**Hardware shipped like software.** Upload a PCB design or a BOM, watch every part get sourced live on a 3D model of the board, and order the whole build with one click.
+**Hardware shipped like software.** Connect a KiCad schematic and an agent walks you through choosing every part. Then watch each one get sourced live on a 3D model of the board and order the whole build with one click.
+
+Finding the right "10k resistor" means a parametric search with hundreds of filters, and a real board has hundreds of parts. Sourcery takes that off your hands, from part selection in the design phase to the final order.
 
 - **Web app:** https://sourcery.ch
 - **Sourcing backend (SpacetimeDB):** https://sourcer.strau.org
@@ -8,9 +10,12 @@
 
 ## What it does
 
+- **Part selection from the schematic.** Upload a KiCad project on the schematic page. Inference on Verda reads the schematic and pulls out the value, package and specs of each part. A chat agent asks about the parts still open, feeds your answers into a Keenable search and offers three candidates per part.
+- **Credits for part selection.** Selection queries run on prepaid credits, so you pay a small fee per query while designing instead of a markup on the order later.
 - **One-click BOM ordering.** Every line gets suppliers, prices and delivery dates (LCSC, Mouser, DigiKey, Farnell, RS, Rutronik and more). Pay for the whole build through Creem.
 - **Live sourcing on the board.** The 3D view (KiCad → GLB) fades parts in as they are sourced; the table below fills up line by line.
 - **Supply chain risk.** Keenable web search flags obsolete and backordered parts and suggests drop-in replacements the customer can pick.
+- **Onboarding.** A guided onboarding flow takes new users from sign-up to their first sourced board.
 - **Control center.** `/dashboard` tracks orders, spending, suppliers and delivery status after ordering.
 - **For agents.** Codex, Claude Code and other MCP clients sign in over OAuth (Clerk) and can quote and order boards.
 
