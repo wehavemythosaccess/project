@@ -1,12 +1,18 @@
 // The risk agent: a JSON-mode loop on Verda. Each turn the model answers one action:
-//   {"action":"search","query":"..."}   web search, answers titles, URLs and snippets
+//   {"action":"search","queries":[...]} web search, 1-3 phrases; answers titles, URLs and excerpts
 //   {"action":"fetch","url":"..."}      reads a page or PDF (datasheets) as text
 //   {"action":"final", ...result}       the assessment (PartRiskResult fields)
 // JSON actions instead of native tool calls, so it works with any model Verda serves.
+//
+// Search backend: Brave when BRAVE_SEARCH_API_KEY is set, else Keenable SELECT when KEENABLE_API_KEYS
+// is set (all phrases of one search in one query, at most QUERY_BUDGET queries per analysis,
+// 0.10 USD each; page text comes with each hit), else the keyless DuckDuckGo/Wikipedia path.
+// Pages are read with our own fetch; when a site refuses it, through Keenable if budget is left.
 
 import { chatJson, parseJsonObject, type ChatMessage } from "./inference";
 import { factsPrompt } from "./facts";
-import { fetchUrl, mouserConfigured, mouserLookup, webSearch } from "./tools";
+import { keenableConfigured, keenableFetch, keenableSearch, QUERY_BUDGET, QUERY_COST_USD } from "./keenable";
+import { BlockedUrl, fetchUrl, mouserConfigured, mouserLookup, webSearch } from "./tools";
 import { RISK_CATEGORIES, type LineFacts, type PartRiskResult, type RiskFinding, type RiskSeverity } from "./types";
 
 export const MAX_TOOL_STEPS = 8;
@@ -14,6 +20,9 @@ export const MAX_TOOL_STEPS = 8;
 export const TOTAL_STEPS = MAX_TOOL_STEPS + 2;
 const DEADLINE_MS = 220_000;
 const RESULT_CHARS = 7_000;
+/** Search actions per analysis, whatever the backend. */
+const MAX_SEARCHES = 4;
+const EXCERPT_CHARS = 500;
 
 const SYSTEM = `You are a supply-chain risk analyst for electronic components. You assess one part of a customer's bill of materials before they order a small batch of boards.
 
@@ -24,14 +33,23 @@ Assess:
 Use the web to check what the facts do not tell you: the datasheet and product page (lifecycle, ordering codes), distributor pages, PCN/EOL notices, news about the maker.
 
 Reply with exactly one JSON object per turn and nothing else. Choose one action:
-{"action":"search","query":"<web search query>"}
+{"action":"search","queries":["<phrase>", "<optional second phrase>", "<optional third phrase>"]}   at most __SEARCHES__ searches in total, so put related phrases into one search
 {"action":"fetch","url":"<http(s) URL to read; PDFs work>"}
 __MOUSER__{"action":"final","verdict":"low|medium|high","score":0-100,"summary":"<2-3 sentences>","availability":"<1-3 sentences>","stockOutRisk":"<1-3 sentences>","makerTrackRecord":"<1-3 sentences>","findings":[{"category":"${RISK_CATEGORIES.join("|")}","severity":"high|medium|low","score":0-100,"headline":"<short>","detail":"<1-2 sentences with the evidence>","action":"<what the buyer should do>"}],"sources":[{"title":"...","url":"..."}]}
 
-Rules: score is risk, 100 = certain trouble. Base every claim on the facts or on pages you read; say when something is unknown instead of guessing. List in sources only URLs you actually read or that search results showed. Do not repeat a search or fetch you already made. Prefer the datasheet URL from the facts when there is one. Be efficient: usually 3-6 tool steps are enough.`;
+Rules: score is risk, 100 = certain trouble. Base every claim on the facts or on pages you read; say when something is unknown instead of guessing. List in sources only URLs you actually read or that search results showed. Do not repeat a search or fetch you already made. Search results include an excerpt of each page; fetch a page only when you need more of it. Prefer the datasheet URL from the facts when there is one. Be efficient: usually 3-6 tool steps are enough.`;
 
 const MOUSER_ACTION = `{"action":"mouser","mpn":"<manufacturer part number>"}   live stock, lifecycle, factory lead time and on-order quantities at Mouser
 `;
+
+/** The page text around the first phrase word that holds a digit (a part number), else its start. */
+function excerpt(content: string, phrases: string[]): string {
+  const terms = phrases.flatMap((p) => p.split(/\s+/)).filter((t) => /\d/.test(t) && t.length >= 3);
+  const lower = content.toLowerCase();
+  const at = terms.map((t) => lower.indexOf(t.toLowerCase())).filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? 0;
+  const start = Math.max(0, at - EXCERPT_CHARS / 4);
+  return (start ? "…" : "") + content.slice(start, start + EXCERPT_CHARS) + (start + EXCERPT_CHARS < content.length ? "…" : "");
+}
 
 export type StepFn = (step: number, label: string) => void;
 
@@ -85,7 +103,7 @@ function toResult(raw: Record<string, unknown>, seen: Map<string, string>, model
 export async function analyzePart(facts: LineFacts, onStep: StepFn, signal?: AbortSignal): Promise<PartRiskResult> {
   const started = Date.now();
   const messages: ChatMessage[] = [
-    { role: "system", content: SYSTEM.replace("__MOUSER__", mouserConfigured() ? MOUSER_ACTION : "") },
+    { role: "system", content: SYSTEM.replace("__MOUSER__", mouserConfigured() ? MOUSER_ACTION : "").replace("__SEARCHES__", String(MAX_SEARCHES)) },
     {
       role: "user",
       content: `Facts from our sourcing run (${new Date().toISOString().slice(0, 10)}):\n${factsPrompt(facts)}\n\nYou have at most ${MAX_TOOL_STEPS} tool steps. Start.`,
@@ -94,6 +112,11 @@ export async function analyzePart(facts: LineFacts, onStep: StepFn, signal?: Abo
   /** URL -> title of every page read or search result shown; only these may be cited. */
   const seen = new Map<string, string>();
   const done = new Set<string>();
+  /** Page text that came with search hits, by URL: the fallback when a fetch fails. */
+  const pages = new Map<string, string>();
+  const keenable = !process.env.BRAVE_SEARCH_API_KEY && keenableConfigured();
+  let searches = 0;
+  let keenableQueries = 0;
   let model = "";
   onStep(1, "Reading the offers and the part's identity");
 
@@ -115,19 +138,42 @@ export async function analyzePart(facts: LineFacts, onStep: StepFn, signal?: Abo
     if (action.action === "final" || last) {
       if (action.action !== "final" && !("findings" in action)) throw new Error("The model did not answer with an assessment.");
       onStep(TOTAL_STEPS, "Writing the assessment");
+      if (keenableQueries) console.info(`part-risk: ${keenableQueries} Keenable queries, ${(keenableQueries * QUERY_COST_USD).toFixed(2)} USD`);
       return toResult(action, seen, model);
     }
-    const key = `${action.action}:${String(action.query ?? action.url ?? action.mpn ?? "")}`;
+    const phrases = (Array.isArray(action.queries) ? action.queries : [action.query])
+      .filter((q): q is string => typeof q === "string" && Boolean(q.trim()))
+      .map((q) => q.trim().slice(0, 200))
+      .slice(0, 3);
+    const key = `${action.action}:${action.action === "search" ? phrases.join("|") : String(action.url ?? action.mpn ?? "")}`;
     let result: string;
     if (done.has(key)) {
       result = "You already did that. Choose something else or give the final answer.";
-    } else if (action.action === "search" && typeof action.query === "string" && action.query.trim()) {
+    } else if (action.action === "search" && phrases.length && (searches >= MAX_SEARCHES || (keenable && keenableQueries >= QUERY_BUDGET))) {
+      result = "The search budget is used up. Fetch a known URL or give the final answer.";
+    } else if (action.action === "search" && phrases.length) {
       done.add(key);
-      onStep(step + 2, `Searching the web: ${action.query.slice(0, 80)}`);
+      searches++;
+      onStep(step + 2, `Searching the web: ${phrases.join(" · ").slice(0, 90)}`);
       try {
-        const hits = await webSearch(action.query, signal);
-        for (const h of hits) if (!seen.has(h.url)) seen.set(h.url, h.title);
-        result = hits.length ? hits.map((h, i) => `${i + 1}. ${h.title}\n   ${h.url}\n   ${h.snippet}`).join("\n") : "No results.";
+        let hits: { title: string; url: string; snippet?: string; content?: string }[];
+        if (keenable) {
+          keenableQueries++;
+          hits = await keenableSearch(phrases, signal);
+        } else {
+          hits = [];
+          for (const q of phrases) for (const h of await webSearch(q, signal)) if (!hits.some((x) => x.url === h.url)) hits.push(h);
+        }
+        hits = hits.slice(0, 15);
+        for (const h of hits) {
+          if (!seen.has(h.url)) seen.set(h.url, h.title);
+          if (h.content) pages.set(h.url, h.content);
+        }
+        result = hits.length
+          ? hits.map((h, i) => `${i + 1}. ${h.title}\n   ${h.url}\n   ${h.content ? excerpt(h.content, phrases) : h.snippet}`).join("\n")
+          : "No results.";
+        const left = Math.min(MAX_SEARCHES - searches, keenable ? QUERY_BUDGET - keenableQueries : Infinity);
+        result += `\n(${left} searches left)`;
       } catch (e) {
         result = `Search failed: ${e instanceof Error ? e.message : e}. Try fetching a known URL instead (e.g. the datasheet or a distributor search page).`;
       }
@@ -141,6 +187,16 @@ export async function analyzePart(facts: LineFacts, onStep: StepFn, signal?: Abo
         result = `${page.kind.toUpperCase()} ${page.url}${page.title ? ` "${page.title}"` : ""}\n${page.text.slice(0, RESULT_CHARS)}`;
       } catch (e) {
         result = `Fetch failed: ${e instanceof Error ? e.message : e}.`;
+        const cached = pages.get(action.url);
+        if (keenable && keenableQueries < QUERY_BUDGET && !(e instanceof BlockedUrl)) {
+          keenableQueries++;
+          const text = await keenableFetch(action.url, signal).catch(() => "");
+          if (text) {
+            seen.set(action.url, seen.get(action.url) ?? host(action.url));
+            result = `PAGE ${action.url} (read through Keenable)\n${text.slice(0, RESULT_CHARS)}`;
+          }
+        }
+        if (result.startsWith("Fetch failed") && cached) result += ` The search showed this much of the page:\n${cached}`;
       }
     } else if (action.action === "mouser" && mouserConfigured() && typeof action.mpn === "string" && action.mpn.trim()) {
       done.add(key);
