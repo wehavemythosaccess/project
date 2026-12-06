@@ -1,8 +1,5 @@
-import Link from "next/link";
-import ArcticPromo from "@/components/ArcticPromo";
 import Chrome from "@/components/Chrome";
 import Compare from "@/components/Compare";
-import ControlPreview from "@/components/ControlPreview";
 import LandingDemo from "@/components/LandingDemo";
 import HowItWorks from "@/components/HowItWorks";
 import ShaderBackground from "@/components/ShaderBackground";
@@ -52,9 +49,6 @@ export default function Page() {
         </section>
 
         <div className="pro">
-          <div className="arctic-landing">
-            <ArcticPromo logo cta={{ href: "/onboarding", label: "Get credits" }} />
-          </div>
           <section className="pro-section pro-lead">
             <p className="lead reveal">
               Software ships in minutes. Hardware waits for the one part that went out of stock or
@@ -84,7 +78,7 @@ export default function Page() {
             <h2>See a real board sourced.</h2>
             <p className="body">
               The sample is an open-source motor driver. Its parts are real; suppliers, prices and
-              dates in this example are simulated. Sign in to source and order your own board.
+              dates in this example are simulated.
             </p>
             <div id="demo">
               <LandingDemo />
@@ -115,13 +109,10 @@ export default function Page() {
               <p className="eyebrow">For agents</p>
               <h2>Let your agent order the board.</h2>
               <p className="body">
-                Sourcery is an MCP server. Codex, Claude Code or Cursor sign in once with your
-                account, send the bill of materials, compare the plans and place the order. You
-                confirm the plan and pay the checkout yourself.
+                Sourcery also ran as an MCP server. Codex, Claude Code or Cursor signed in once,
+                sent the bill of materials, compared the plans and placed the order. The plan and
+                the payment stayed with the person.
               </p>
-              <Link className="pro-btn" href="/dashboard/mcp">
-                Connect your agent
-              </Link>
             </div>
             <div className="agents-term" aria-label="An agent ordering a board through Sourcery">
               <p className="agents-cmd">
@@ -136,22 +127,21 @@ export default function Page() {
             </div>
           </section>
 
-          <section className="pro-section pinned">
-            <ControlPreview />
-          </section>
-
           <section id="why" className="pro-section">
             <Compare />
           </section>
 
           <section id="contact" className="band closing">
             <div className="pro-section">
-              <h2>Send us your next board.</h2>
-              <p className="band-note">Upload it on the order page and watch every part get a price.</p>
+              <h2>A hackathon project.</h2>
+              <p className="band-note">
+                Sourcery was built at the Arctic Express Hackathon in December 2026. The service is
+                no longer running; this page shows what we built.
+              </p>
               <div className="closing-actions">
-                <Link className="pro-btn" href="/dashboard/order">
-                  Upload a board
-                </Link>
+                <a className="pro-btn" href="https://github.com/wehavemythosaccess/project">
+                  See the code
+                </a>
               </div>
             </div>
             <SiteFooter top="intro" home />

@@ -455,35 +455,6 @@
   }
 }
 
-/* Control center preview: the real page in a frame */
-
-.frame {
-  display: block;
-  position: relative;
-  height: 620px;
-  margin-top: 48px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
-  background: #f6f7f9;
-  box-shadow: 0 30px 80px rgba(20, 22, 27, 0.12);
-}
-
-.frame iframe {
-  width: 125%;
-  height: 125%;
-  border: 0;
-  transform: scale(0.8);
-  transform-origin: 0 0;
-  pointer-events: none;
-}
-
-.frame-note {
-  margin-top: 14px;
-  color: var(--muted);
-  font-size: 14px;
-}
-
 /* Comparison */
 
 .compare {
@@ -809,10 +780,6 @@
     border-left: 0;
   }
 
-  .frame {
-    height: 420px;
-  }
-
   .compare-row {
     grid-template-columns: 1fr;
     gap: 6px;
@@ -887,8 +854,7 @@
 }
 
 /* The underline of the active step fills as you scroll through it */
-.how-steps li.on::after,
-.preview-tabs .on::after {
+.how-steps li.on::after {
   content: "";
   position: absolute;
   left: 0;
@@ -900,71 +866,6 @@
   transform-origin: left;
 }
 
-.preview-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 24px;
-}
-
-.preview-head .pro-btn {
-  margin: 0;
-  white-space: nowrap;
-}
-
-.preview-tabs {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 24px;
-  margin-top: clamp(16px, 3vh, 32px);
-}
-
-.preview-tabs button {
-  position: relative;
-  display: grid;
-  gap: 4px;
-  padding: 0 0 14px;
-  border-bottom: 1px solid var(--line);
-  color: #a3a9b3;
-  font-size: 14px;
-  text-align: left;
-  transition: color 0.3s;
-}
-
-.preview-tabs strong {
-  font-size: 18px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-.preview-tabs .on {
-  color: var(--muted);
-}
-
-.preview-tabs .on strong {
-  color: var(--ink);
-}
-
-.pin .frame {
-  flex: 1;
-  min-height: 0;
-  height: auto;
-  margin-top: 20px;
-}
-
-.pin .frame-note {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  margin: 0;
-  padding: 3px 9px;
-  border-radius: 20px;
-  background: rgba(20, 22, 27, 0.8);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 500;
-}
-
 @media (max-width: 900px) {
   .pin-track {
     height: auto;
@@ -974,20 +875,6 @@
     position: static;
     height: auto;
     padding: 72px 0;
-  }
-
-  .preview-head {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-
-  .preview-tabs {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .pin .frame {
-    flex: none;
-    height: 420px;
   }
 }
 
@@ -1262,42 +1149,6 @@
     position: static;
     margin-top: 16px;
   }
-}
-
-/* Account link in the header */
-.site-account {
-  opacity: 0.85;
-  white-space: nowrap;
-}
-
-.site-account:hover {
-  opacity: 1;
-}
-
-/* Dashboard pill with the signed-in user's avatar, next to the demo button */
-.site-dashboard {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-right: -20px;
-  padding: 5px 14px 5px 5px;
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  white-space: nowrap;
-  transition: background 0.15s;
-}
-
-.site-dashboard:hover {
-  background: rgba(127, 127, 127, 0.15);
-}
-
-.site-dashboard img,
-.site-dashboard svg {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  object-fit: cover;
-  flex: none;
 }
 
 /* Comparison rows fade in one after another */
@@ -1712,11 +1563,6 @@
 @media (max-width: 900px) {
   .site-header {
     gap: 8px;
-  }
-
-  .site-header .site-account,
-  .site-header .site-dashboard {
-    display: none;
   }
 
   .site-cta {
