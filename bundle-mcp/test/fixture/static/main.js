@@ -5,4 +5,4 @@ function i(e,t){return fetch("/api/users/".concat(e,"/notes"),{method:"POST",hea
 function a(e){return n.delete("/api/users/"+e.id)}
 function s(e){var t=new XMLHttpRequest;t.open("PUT","/api/settings/"+e);t.send()}
 var c={router:[{path:"/users/:id"},{path:"/about"}],logo:"/static/logo.svg",docs:"https://reactjs.org/link/foo"};
-eval("function d(e){return fetch(\"/api/dev/\"+e,{method:\"PATCH\"})}");window.app={o:o,i:i,a:a,s:s,c:c}}();
+function q(e){return fetch("/api/pricing"+e.qs)}eval("function d(e){return fetch(\"/api/dev/\"+e,{method:\"PATCH\"})}");window.app={q:q,o:o,i:i,a:a,s:s,c:c}}();

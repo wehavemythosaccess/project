@@ -1,6 +1,8 @@
 // Find and download every JS file a page loads: <script> tags, preloads,
 // inline scripts, and the lazy chunks those scripts reference.
 
+import { execFile } from "node:child_process";
+
 export interface Asset {
   url: string;
   code: string;
@@ -28,14 +30,24 @@ const STATIC_EXT = /\.(css|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|eot|mp
 export async function crawl(start: string, opts: CrawlOptions = {}): Promise<CrawlResult> {
   const maxFiles = opts.maxFiles ?? 400;
   const log = opts.log ?? (() => {});
-  const headers = { "user-agent": UA, ...opts.headers };
+  // Bot walls (Akamai) reject requests that lack the headers every browser sends.
+  const headers = { "user-agent": UA, accept: "text/html,application/xhtml+xml,*/*;q=0.8", "accept-language": "en-US,en;q=0.9", ...opts.headers };
 
-  const res = await retry(() => fetch(start, { headers, redirect: "follow", signal: AbortSignal.timeout(30_000) }));
-  if (!res.ok) throw new Error(`GET ${start} -> HTTP ${res.status}`);
+  const useCurl = { on: false };
+  const res = await httpGet(start, headers, 30_000, useCurl);
+  if (useCurl.on) log("node fetch was blocked (bot wall?), crawling with curl");
+  if (res.status >= 400) {
+    const wall = res.status === 403 || res.status === 429 ? ` (bot wall${res.server ? ` by ${res.server}` : ""}?). Save the Network tab as a HAR in your browser and run: bundle-mcp scan --har <file>` : "";
+    throw new Error(`GET ${start} -> HTTP ${res.status}${wall}`);
+  }
   const pageUrl = res.url || start;
   const origin = new URL(pageUrl).origin;
-  const html = await res.text();
+  const html = res.text;
   log(`page ${pageUrl} (${html.length} bytes)`);
+  const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1].trim() ?? "";
+  if (/access (to this page )?(has been )?denied|just a moment|attention required|are you a (human|robot)|captcha|pardon our interruption/i.test(title)) {
+    throw new Error(`${pageUrl} answered with a bot-wall page ("${title}"). Open the site in your browser, save the Network tab as a HAR with content, then run: bundle-mcp scan --har <file>`);
+  }
 
   const assets: Asset[] = [];
   const seen = new Set<string>();
@@ -88,7 +100,7 @@ export async function crawl(start: string, opts: CrawlOptions = {}): Promise<Cra
   const concurrency = 8;
   while (queue.length && assets.length < maxFiles) {
     const batch = queue.splice(0, Math.min(concurrency, maxFiles - assets.length));
-    const got = await Promise.all(batch.map((u) => get(u, headers)));
+    const got = await Promise.all(batch.map((u) => get(u, headers, useCurl)));
     for (let i = 0; i < batch.length; i++) {
       const code = got[i];
       if (code == null) continue;
@@ -103,16 +115,65 @@ export async function crawl(start: string, opts: CrawlOptions = {}): Promise<Cra
   return { pageUrl, origin, assets };
 }
 
-async function get(url: string, headers: Record<string, string>): Promise<string | null> {
+async function get(url: string, headers: Record<string, string>, useCurl: { on: boolean }): Promise<string | null> {
   try {
-    const res = await retry(() => fetch(url, { headers, signal: AbortSignal.timeout(20_000) }));
-    if (!res.ok) return null;
-    const type = res.headers.get("content-type") ?? "";
-    if (type && !/javascript|ecmascript|text\/plain|octet-stream/.test(type)) return null;
-    return await res.text();
+    const res = await httpGet(url, { ...headers, accept: "*/*" }, 20_000, useCurl);
+    if (res.status >= 400) return null;
+    if (res.type && !/javascript|ecmascript|text\/plain|octet-stream/.test(res.type)) return null;
+    return res.text;
   } catch {
     return null;
   }
+}
+
+interface Got {
+  status: number;
+  url: string;
+  type: string;
+  server: string;
+  text: string;
+}
+
+/**
+ * GET with Node's fetch; on 403/429 switch to curl for the rest of the crawl.
+ * Akamai and similar walls fingerprint the TLS handshake, and curl's passes
+ * where Node's does not.
+ */
+async function httpGet(url: string, headers: Record<string, string>, timeout: number, useCurl: { on: boolean }): Promise<Got> {
+  if (!useCurl.on) {
+    const res = await retry(() => fetch(url, { headers, redirect: "follow", signal: AbortSignal.timeout(timeout) }));
+    const got = { status: res.status, url: res.url || url, type: res.headers.get("content-type") ?? "", server: res.headers.get("server") ?? "", text: await res.text() };
+    if (got.status !== 403 && got.status !== 429) return got;
+    const viaCurl = await curl(url, headers, timeout).catch(() => null);
+    if (!viaCurl || viaCurl.status >= 400) return got;
+    useCurl.on = true;
+    return viaCurl;
+  }
+  return retry(() => curl(url, headers, timeout));
+}
+
+const MARK = "\n@@bundle-mcp@@";
+
+async function curl(url: string, headers: Record<string, string>, timeout: number): Promise<Got> {
+  const args = ["-sSL", "--compressed", "--max-time", String(Math.ceil(timeout / 1000)), "-D", "-", "-w", `${MARK}%{http_code} %{url_effective}`];
+  for (const [k, v] of Object.entries(headers)) args.push("-H", `${k}: ${v}`);
+  args.push("--", url);
+  const out = await new Promise<string>((ok, fail) =>
+    execFile("curl", args, { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }, (err, stdout) => (err ? fail(err) : ok(stdout))),
+  );
+  const at = out.lastIndexOf(MARK);
+  const [code, effective] = out.slice(at + MARK.length).split(" ");
+  let rest = out.slice(0, at);
+  // -D - prints every header block (one per redirect); the body follows the last one.
+  let head = "";
+  while (/^HTTP\/[\d.]+ \d+/.test(rest)) {
+    const end = rest.search(/\r?\n\r?\n/);
+    if (end < 0) break;
+    head = rest.slice(0, end);
+    rest = rest.slice(end).replace(/^\r?\n\r?\n/, "");
+  }
+  const header = (name: string) => head.match(new RegExp(`^${name}:\\s*(.*)$`, "im"))?.[1].trim() ?? "";
+  return { status: Number(code), url: effective || url, type: header("content-type"), server: header("server"), text: rest };
 }
 
 /** GETs are safe to repeat: one retry on connection errors. */
