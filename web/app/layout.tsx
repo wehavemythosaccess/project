@@ -1,4 +1,3 @@
-import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import { IBM_Plex_Sans, Inter } from "next/font/google";
 import "./globals.css";
@@ -11,16 +10,14 @@ const plex = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], 
 export const metadata: Metadata = {
   title: "Sourcery · Hardware shipped like software",
   description:
-    "Upload a board, watch every part get sourced in 3D, and order the whole bill of materials with one click.",
+    "A hackathon project: upload a board, watch every part get sourced in 3D, and order the whole bill of materials with one click.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body className={`${font.className} ${plex.variable}`}>
-        <ClerkProvider signInUrl="/sign-in" signUpUrl="/sign-in" afterSignOutUrl="/">
-          {children}
-        </ClerkProvider>
+        {children}
       </body>
     </html>
   );

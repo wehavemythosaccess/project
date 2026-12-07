@@ -1,16 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parsePlacements, toBom } from "@/lib/board";
 import { eur } from "@/lib/format";
-import { simulateBom } from "@/lib/sourcing";
+import { simulateBom } from "@/lib/simulate";
 import type { BomLine, Mode, Placement, SourcedItem } from "@/lib/types";
 import type { PartState } from "./BoardView";
 import { ModeTabs, PartsTable, SAMPLE_ART, SAMPLE_NAME, SAMPLE_URL, summarize, Viewer } from "./order/shared";
 
 // The landing page's example: the sample board plays by itself on simulated offers. Nothing is
-// uploaded, sourced or ordered here; the real flow is /dashboard/order (./order/OrderFlow.tsx).
+// uploaded, sourced or ordered here.
 
 const LABEL = "Example · simulated prices";
 
@@ -114,13 +113,9 @@ export default function LandingDemo() {
                 <p className="label dim">{shown.length} lines · {LABEL}</p>
                 <p className="display-s">{current.priced ? eur(current.total) : "–"}</p>
               </div>
-              <Link className="btn big" href="/dashboard/order">
-                Order your own board
-              </Link>
             </div>
             <p className="notice label dim">
-              {LABEL}: the board and its part positions are real; suppliers, prices and dates are made up. Real
-              offers come from a sourcing run on the order page.
+              {LABEL}: the board and its part positions are real; suppliers, prices and dates are made up.
             </p>
           </>
         ) : (

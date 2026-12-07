@@ -73,11 +73,14 @@ export default function AboutPage() {
 
         <section className="band closing">
           <div className="pro-section">
-            <h2>Send us your next board.</h2>
-            <p className="band-note">Upload it on the order page and watch every part get a price.</p>
+            <h2>A hackathon project.</h2>
+            <p className="band-note">
+              Sourcery was built at the Arctic Express Hackathon in December 2026. The service is no
+              longer running.
+            </p>
             <div className="closing-actions">
-              <Link className="pro-btn" href="/dashboard/order">
-                Upload a board
+              <Link className="pro-btn" href="/">
+                See what we built
               </Link>
             </div>
           </div>
