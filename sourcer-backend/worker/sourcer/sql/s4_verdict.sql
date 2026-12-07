@@ -1,5 +1,5 @@
 -- S4 / S6V verdict per (line_id, search_mpn, role) in pure SQL over normalised offers {{offers}}.
--- For role 'generic_match' (a generic line has up to SOURCER_MAX_GENERIC chosen part numbers under one line_id) only
+-- For roles 'generic_match' and 'spec_match' (a generic or part chat line has up to SOURCER_MAX_GENERIC chosen part numbers under one line_id) only
 -- the best part number's row is kept per line (OK, PRICE_CRAZY, NO_PRICE, UNAVAILABLE, NO_DATA in that order, then
 -- the lowest extended price), so the line has one verdict; its offers of all chosen part numbers stay.
 -- authorised = seller_class in ('standard', 'standard_via_aggregator'). Reference price from the seed {{seed}}
@@ -139,5 +139,5 @@ LEFT JOIN auth_stock AS s ON s.line_id = a.line_id AND s.search_mpn = a.search_m
 LEFT JOIN r ON r.line_id = a.line_id
 )
 )
-WHERE role <> 'generic_match' OR vrank = 1
+WHERE role NOT IN ('generic_match', 'spec_match') OR vrank = 1
 ORDER BY line_id, role, search_mpn
