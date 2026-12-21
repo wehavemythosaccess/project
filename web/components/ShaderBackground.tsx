@@ -132,6 +132,8 @@ export default function ShaderBackground() {
     let frame = 0;
     let textKey = "";
     let readyAt = 0;
+    // The intro waits for the wordmark's font and the mark, so the lettering it reveals is final.
+    let assetsReady = false;
 
     const resize = () => {
       renderer.setSize(window.innerWidth, window.innerHeight);
@@ -211,7 +213,7 @@ export default function ShaderBackground() {
         return;
       }
       running = true;
-      if (!readyAt && "ready" in document.documentElement.dataset) readyAt = now;
+      if (!readyAt && assetsReady && "ready" in document.documentElement.dataset) readyAt = now;
       drawText();
 
       // Feed the cursor into the flowmap; with no movement the wake just dissipates.
@@ -257,12 +259,28 @@ export default function ShaderBackground() {
       textKey = "";
       redraw();
     });
+    const settle = () => {
+      if (assetsReady) return;
+      assetsReady = true;
+      textKey = "";
+      redraw();
+    };
+    Promise.all([
+      ...inks.map((el) => {
+        const style = getComputedStyle(el);
+        return document.fonts.load(`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`, el.textContent ?? "");
+      }),
+      mark.decode().catch(() => undefined),
+    ]).then(settle, settle);
+    // A font or image that never arrives must not keep the hero dark.
+    const giveUp = window.setTimeout(settle, 2000);
     window.addEventListener("resize", resize);
     if (!still) window.addEventListener("pointermove", onMove);
     window.addEventListener("scroll", redraw, { passive: true });
     frame = requestAnimationFrame(draw);
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(giveUp);
       delete document.documentElement.dataset.ink;
       window.removeEventListener("resize", resize);
       window.removeEventListener("pointermove", onMove);
